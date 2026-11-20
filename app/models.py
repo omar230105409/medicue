@@ -6,7 +6,7 @@ from sqlalchemy import Column
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, Relationship, SQLModel
 
-tz_utc_2 = timezone(timedelta(hours=2)) # placeholder code until i figure out how do you do Timezones properly.
+tz_utc_2 = timezone(timedelta(hours=2)) # placeholder code until I figure out how do you do Timezones properly.
 
 class User(SQLModel, table=True):
     __tablename__ = "users"
