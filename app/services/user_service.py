@@ -4,15 +4,20 @@ from sqlalchemy.orm import Session
 
 from app.models import User, UserSettings
 from app.schemas.user import SettingsUpdate, UserUpdate
+from app.services import dose_generation
 
 
 def update_user(db: Session, user: User, data: UserUpdate) -> User:
     changes = data.model_dump(exclude_unset=True)
+    old_timezone = user.timezone
     for field, value in changes.items():
         if field in ("full_name", "timezone") and value is None:
             continue  # required columns: null means "leave as is"
         setattr(user, field, value)
-    # Phase 2: a timezone change must regenerate the user's future pending doses (plan section 6.3).
+    if user.timezone != old_timezone:
+        # Dose times are local wall-clock times, so their UTC instants move with the timezone.
+        db.flush()
+        dose_generation.regenerate_for_user(db, user.id)
     db.commit()
     db.refresh(user)
     return user

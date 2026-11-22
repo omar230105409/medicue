@@ -8,9 +8,11 @@
 """
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+import time_machine
 from sqlalchemy.engine import make_url
 
 from app.config import settings
@@ -36,6 +38,14 @@ from app.services import auth_service  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PASSWORD = "correct-horse-42"
+FROZEN_NOW = datetime(2026, 11, 26, 10, 0, tzinfo=UTC)  # a Thursday; 12:00 in Cairo
+
+
+@pytest.fixture
+def frozen_now() -> Iterator[datetime]:
+    """Freeze the clock. List it FIRST in a test's arguments so login tokens are issued inside it."""
+    with time_machine.travel(FROZEN_NOW, tick=False):
+        yield FROZEN_NOW
 
 
 @pytest.fixture(scope="session", autouse=True)

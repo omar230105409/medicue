@@ -1,0 +1,80 @@
+import uuid
+
+from fastapi import APIRouter, Depends, Path, status
+from sqlalchemy.orm import Session
+
+from app.core.deps import get_current_user
+from app.database import get_db
+from app.models import User
+from app.schemas.device import DeviceOut, DevicePairRequest, DeviceUpdate, SlotAssign, SlotOut, SlotRefill
+from app.services import device_service
+
+router = APIRouter(prefix="/devices", tags=["devices"])
+
+SlotNumber = Path(ge=1, le=32)
+
+
+@router.post("/pair", response_model=DeviceOut)
+def pair_device(
+    data: DevicePairRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    """Pair a bottle using the serial number and the 6-digit code shown on its screen."""
+    return device_service.to_out(device_service.pair_device(db, user, data))
+
+
+@router.get("", response_model=list[DeviceOut])
+def list_devices(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return [device_service.to_out(d) for d in device_service.list_devices(db, user)]
+
+
+@router.get("/{device_id}", response_model=DeviceOut)
+def get_device(device_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return device_service.to_out(device_service.get_device(db, user, device_id))
+
+
+@router.patch("/{device_id}", response_model=DeviceOut)
+def rename_device(
+    device_id: uuid.UUID,
+    data: DeviceUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return device_service.to_out(device_service.rename_device(db, user, device_id, data.name))
+
+
+@router.delete("/{device_id}", status_code=status.HTTP_204_NO_CONTENT)
+def unpair_device(
+    device_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    """Unpair the bottle. Its slots are emptied and their schedules stopped."""
+    device_service.unpair_device(db, user, device_id)
+
+
+@router.get("/{device_id}/slots", response_model=list[SlotOut])
+def list_slots(device_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return [device_service.slot_to_out(s) for s in device_service.list_slots(db, user, device_id)]
+
+
+@router.put("/{device_id}/slots/{slot_number}", response_model=SlotOut)
+def assign_slot(
+    device_id: uuid.UUID,
+    data: SlotAssign,
+    slot_number: int = SlotNumber,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Put a medicine in a slot, or empty it with medicine_id = null."""
+    return device_service.slot_to_out(device_service.assign_slot(db, user, device_id, slot_number, data))
+
+
+@router.patch("/{device_id}/slots/{slot_number}/refill", response_model=SlotOut)
+def refill_slot(
+    device_id: uuid.UUID,
+    data: SlotRefill,
+    slot_number: int = SlotNumber,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Set how many pills are in the slot after a refill."""
+    slot = device_service.refill_slot(db, user, device_id, slot_number, data.pills_remaining)
+    return device_service.slot_to_out(slot)

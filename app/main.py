@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.exceptions import AppError
-from app.routers import auth, users
+from app.routers import auth, catalog, devices, medicine, schedules, users
 
 API_PREFIX = "/api/v1"
 
@@ -50,6 +50,10 @@ def create_app() -> FastAPI:
 
     v1.include_router(auth.router)
     v1.include_router(users.router)
+    v1.include_router(catalog.router)
+    v1.include_router(medicine.router)
+    v1.include_router(devices.router)
+    v1.include_router(schedules.router)
     app.include_router(v1)
 
     @app.get("/health", tags=["ops"], include_in_schema=False)
