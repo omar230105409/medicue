@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 14
 
     cors_origins: str = "*"
+    rate_limit_enabled: bool = True
 
     @property
     def cors_origin_list(self) -> list[str]:

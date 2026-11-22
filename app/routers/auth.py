@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import LOGIN_LIMIT, REGISTER_LIMIT, limiter
 from app.database import get_db
 from app.schemas.auth import LoginRequest, LogoutRequest, RefreshRequest, RegisterRequest, TokenResponse
 from app.schemas.user import UserOut
@@ -10,14 +11,16 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
-def register(data: RegisterRequest, db: Session = Depends(get_db)):
-    """Create an account and its default reminder settings."""
+@limiter.limit(REGISTER_LIMIT)
+def register(request: Request, data: RegisterRequest, db: Session = Depends(get_db)):
+    """Create an account and its default reminder settings. Limited to 5 per minute per IP."""
     return auth_service.register_user(db, data)
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(data: LoginRequest, db: Session = Depends(get_db)):
-    """Returns a 30-minute access token and a 14-day refresh token."""
+@limiter.limit(LOGIN_LIMIT)
+def login(request: Request, data: LoginRequest, db: Session = Depends(get_db)):
+    """Returns a 30-minute access token and a 14-day refresh token. Limited to 5 per minute per IP."""
     return auth_service.login(db, data)
 
 

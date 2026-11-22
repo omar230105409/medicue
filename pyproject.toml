@@ -46,7 +46,7 @@ filterwarnings = [
 # ---------------------------------------------------------------- Coverage
 
 [tool.coverage.run]
-source = ["app"]
+source = ["app", "scripts"]
 branch = true
 omit = ["*/__main__.py"]
 
@@ -58,5 +58,5 @@ exclude_lines = [
     "if TYPE_CHECKING:",
     "if __name__ == .__main__.:",
 ]
-# No fail_under yet: the plan (docs/BACKEND_PLAN.md, section 11 "Coverage slips") reports coverage
-# from Phase 1 and turns on the 95 % gate from Phase 3. Then add:  fail_under = 95
+# Proposal objective: at least 95 % backend test coverage. CI fails below this (line + branch).
+fail_under = 95

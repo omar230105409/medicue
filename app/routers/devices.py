@@ -1,9 +1,10 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, Path, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
+from app.core.rate_limit import PAIR_LIMIT, limiter
 from app.database import get_db
 from app.models import User
 from app.schemas.device import DeviceOut, DevicePairRequest, DeviceUpdate, SlotAssign, SlotOut, SlotRefill
@@ -15,10 +16,15 @@ SlotNumber = Path(ge=1, le=32)
 
 
 @router.post("/pair", response_model=DeviceOut)
+@limiter.limit(PAIR_LIMIT)
 def pair_device(
-    data: DevicePairRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+    request: Request,
+    data: DevicePairRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
-    """Pair a bottle using the serial number and the 6-digit code shown on its screen."""
+    """Pair a bottle using the serial number and the 6-digit code shown on its screen.
+    Limited to 10 tries per minute; a code stops working after 5 wrong tries."""
     return device_service.to_out(device_service.pair_device(db, user, data))
 
 

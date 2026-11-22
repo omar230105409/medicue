@@ -1,13 +1,14 @@
 import uuid
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi import status as http_status
 from sqlalchemy.orm import Session
 
 from app.constants import DoseStatus
 from app.core import timeutil
 from app.core.deps import get_current_user
+from app.core.rate_limit import ADD_CAREGIVER_LIMIT, limiter
 from app.database import get_db
 from app.models import Caregiver, User
 from app.routers.doses import FromDay, ToDay, _day_range, _out
@@ -26,8 +27,14 @@ def _link_view(user: User, link: Caregiver) -> CaregiverOut | PatientLinkOut:
 
 
 @router.post("", response_model=CaregiverOut, status_code=http_status.HTTP_201_CREATED)
-def add_caregiver(body: CaregiverAdd, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Share your dose data with an existing account, found by email."""
+@limiter.limit(ADD_CAREGIVER_LIMIT)
+def add_caregiver(
+    request: Request,
+    body: CaregiverAdd,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Share your dose data with an existing account, found by email. Limited to 10 per minute."""
     link = caregiver_service.add_caregiver(db, user, body.email, body.notify_on_missed)
     db.commit()
     return link

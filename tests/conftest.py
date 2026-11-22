@@ -30,6 +30,7 @@ from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
+from app.core.rate_limit import limiter  # noqa: E402
 from app.database import engine, get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import User  # noqa: E402
@@ -56,6 +57,15 @@ def database_schema() -> Iterator[None]:
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
     yield
+
+
+@pytest.fixture(autouse=True)
+def no_rate_limits() -> Iterator[None]:
+    """Tests log in hundreds of times from one address; rate limits are tested on their own."""
+    limiter.enabled = False
+    yield
+    limiter.enabled = True
+    limiter.reset()
 
 
 @pytest.fixture
