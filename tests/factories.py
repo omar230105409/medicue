@@ -90,3 +90,26 @@ def make_dose_log(
     db.commit()
     db.refresh(dose)
     return dose
+
+
+def make_slot_schedule(
+    db: Session,
+    owner: User,
+    serial: str = "MC-DOSE-0001",
+    name: str = "Panadol",
+    pills_per_dose: int = 1,
+    pills_in_slot: int = 30,
+    **schedule_kwargs,
+) -> Schedule:
+    """A bottle owned by `owner` (serial must be unique per test) with `name` in slot 1 and a schedule."""
+    device = make_device(db, owner=owner, serial=serial, slots=2)
+    medicine = make_medicine(db, owner, name=name, pills=pills_per_dose)
+    slot_one = next(slot for slot in device.slots if slot.slot_number == 1)
+    slot = put_in_slot(db, slot_one, medicine, pills=pills_in_slot)
+    return make_schedule(db, medicine, slot, **schedule_kwargs)
+
+
+def set_missed_after(db: Session, user: User, minutes: int) -> None:
+    db.refresh(user)
+    user.settings.missed_after_min = minutes
+    db.commit()
