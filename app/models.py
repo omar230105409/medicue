@@ -4,7 +4,7 @@ import uuid
 
 from sqlalchemy import Column
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlmodel import Field, Relationship, SQLModel
+from sqlmodel import Field, Relationship, SQLModel,String
 
 tz_utc_2 = timezone(timedelta(hours=2)) # placeholder code until I figure out how do you do Timezones properly.
 
@@ -16,16 +16,17 @@ class User(SQLModel, table=True):
     password_hash: str = Field(nullable=False)
     full_name: str = Field(nullable=False)
     timezone: str = Field(default="UTC+2", nullable=False)
-    Role: str = Field(nullable=False)
+    role: int = Field(nullable=False)
     created_at: datetime = Field(default_factory=datetime.now(tz_utc_2))
 
+    phone_number: Optional[str] = Field(default=None, sa_column=Column(String(20)))
     # table relations
     devices: List["Device"] = Relationship(back_populates="owner")
     medicines: List["Medicine"] = Relationship(back_populates="user", cascade_delete=True)
     refresh_tokens: List["RefreshToken"] = Relationship(back_populates="user", cascade_delete=True)
     settings: Optional["UserSettings"] = Relationship(back_populates="user", sa_relationship_kwargs={"uselist": False})
     notifications: List["Notification"] = Relationship(back_populates="user", cascade_delete=True)
-
+    
 
 class UserSettings(SQLModel, table=True):
     __tablename__ = "user_settings"
