@@ -1,12 +1,62 @@
 #
-# Author(s): Omar Gamal Atta Atta Bishr <https://github.com/omar230105409>,
+# Author(s): Omar Gamal Atta Atta Bishr <https://github.com/omar230105409>, MediCue backend team
 #
-import sys
-from pathlib import Path
-from fastapi import FastAPI, Depends
-from app.routers import users
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.config import settings
+from app.exceptions import AppError
+from app.routers import auth, users
+
+API_PREFIX = "/api/v1"
+
+DESCRIPTION = (
+    "Backend for the MediCue smart pill bottle and mobile app. "
+    "MediCue gives information only and does not replace a doctor or pharmacist."
+)
 
 
-app = FastAPI(title="MediCue API")
+def create_app() -> FastAPI:
+    app = FastAPI(title=settings.app_name, version="0.1.0", description=DESCRIPTION)
 
-app.include_router(users.router)
+    origins = settings.cors_origin_list
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_credentials="*" not in origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.exception_handler(AppError)
+    async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
+        headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+        return JSONResponse(
+            status_code=exc.status_code, content={"detail": exc.detail, "code": exc.code}, headers=headers
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+        errors = [{k: v for k, v in err.items() if k != "ctx"} for err in exc.errors()]
+        return JSONResponse(status_code=422, content={"detail": errors, "code": "VALIDATION_ERROR"})
+
+    v1 = APIRouter(prefix=API_PREFIX)
+
+    @v1.get("/health", tags=["ops"])
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    v1.include_router(auth.router)
+    v1.include_router(users.router)
+    app.include_router(v1)
+
+    @app.get("/health", tags=["ops"], include_in_schema=False)
+    def root_health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    return app
+
+
+app = create_app()

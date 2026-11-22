@@ -1,0 +1,93 @@
+"""Test harness.
+
+* Runs against TEST_DATABASE_URL (never the dev database). The schema is built once per
+  test session with `alembic downgrade base` + `alembic upgrade head`, so tests always see
+  db/mydb.sql plus every migration.
+* Each test runs inside a transaction that is rolled back afterwards. The app's own
+  commits become savepoints, so tests can't leak data into each other.
+"""
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from sqlalchemy.engine import make_url
+
+from app.config import settings
+
+if not settings.test_database_url:
+    raise RuntimeError("Set TEST_DATABASE_URL (see .env.example) before running the tests.")
+if "test" not in (make_url(settings.test_database_url).database or ""):
+    raise RuntimeError("TEST_DATABASE_URL must point at a database whose name contains 'test'.")
+
+# Must happen before app.database is imported, because it builds the engine at import time.
+settings.database_url = settings.test_database_url
+
+from alembic import command  # noqa: E402
+from alembic.config import Config  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy.orm import Session  # noqa: E402
+
+from app.database import engine, get_db  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models import User  # noqa: E402
+from app.schemas.auth import RegisterRequest  # noqa: E402
+from app.services import auth_service  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+PASSWORD = "correct-horse-42"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def database_schema() -> Iterator[None]:
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", settings.test_database_url.replace("%", "%%"))
+    command.downgrade(cfg, "base")
+    command.upgrade(cfg, "head")
+    yield
+
+
+@pytest.fixture
+def db() -> Iterator[Session]:
+    connection = engine.connect()
+    outer = connection.begin()
+    session = Session(bind=connection, join_transaction_mode="create_savepoint", expire_on_commit=False)
+    try:
+        yield session
+    finally:
+        session.close()
+        outer.rollback()
+        connection.close()
+
+
+@pytest.fixture
+def client(db: Session) -> Iterator[TestClient]:
+    app.dependency_overrides[get_db] = lambda: db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+def make_user(db: Session, email: str = "patient@example.com", role: int = 1, **extra) -> User:
+    data = RegisterRequest(
+        email=email, password=PASSWORD, full_name="Test User", role=role, consent=True, **extra
+    )
+    return auth_service.register_user(db, data)
+
+
+@pytest.fixture
+def user(db: Session) -> User:
+    return make_user(db)
+
+
+@pytest.fixture
+def tokens(client: TestClient, user: User) -> dict:
+    response = client.post("/api/v1/auth/login", json={"email": user.email, "password": PASSWORD})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+@pytest.fixture
+def auth_headers(tokens: dict) -> dict[str, str]:
+    return {"Authorization": f"Bearer {tokens['access_token']}"}
