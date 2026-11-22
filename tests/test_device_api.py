@@ -254,3 +254,42 @@ def test_schedule_stops_offering_a_dose_at_its_window_end(frozen_now, client, db
     _, _, _, dose = bottle_with_dose(db, user, scheduled=utc(26, 9))  # window ends 10:00 == now
     body = client.get(f"{API}/schedule", headers=DEV).json()
     assert str(dose.id) not in [d["dose_id"] for d in body["doses"]]
+
+
+# --- security regressions -------------------------------------------------------------
+
+
+def test_previous_owners_doses_are_never_matched_or_sent(frozen_now, client, db, user):
+    """After a bottle changes hands, the old patient's open doses on that slot stay theirs."""
+    old_owner = make_user(db, email="old.owner@example.com")
+    device = make_device(db, owner=user)
+    old_medicine = make_medicine(db, old_owner, name="Old patient's pill")
+    old_schedule = make_schedule(db, old_medicine, device.slots[0])  # left behind on slot 1
+    old_dose = make_dose_log(db, old_schedule, utc(26, 9, 45))
+    new_medicine = make_medicine(db, user, name="New patient's pill")
+    put_in_slot(db, device.slots[0], new_medicine)
+
+    body = client.get(f"{API}/schedule", headers=DEV).json()
+    assert body["doses"] == []
+    result = client.post(f"{API}/events", headers=DEV, json={"events": [opened(1, utc(26, 9, 50))]}).json()
+    assert result["matched_dose_ids"] == []
+    db.expire_all()
+    assert db.get(DoseLog, old_dose.id).status == "pending"
+
+
+def test_unpaired_bottle_is_told_when_it_needs_a_new_code(frozen_now, client, db):
+    device = make_device(db)
+    assert client.get(f"{API}/schedule", headers=DEV).json()["pairing_code_needed"] is False
+    device.pairing_code_hash = None  # e.g. cancelled after 5 wrong tries
+    db.commit()
+    assert client.get(f"{API}/schedule", headers=DEV).json()["pairing_code_needed"] is True
+
+
+def test_bottle_opening_that_reaches_the_threshold_alerts_low_supply(
+    frozen_now, client, db, user, auth_headers
+):
+    _, slot, _, _ = bottle_with_dose(db, user, pills=6, per_dose=1)  # default threshold 5
+    client.post(f"{API}/events", headers=DEV, json={"events": [opened(1, utc(26, 8, 3))]})
+    feed = client.get("/api/v1/notifications", headers=auth_headers).json()
+    assert [(n["type"], n["slot_number"]) for n in feed] == [("low_supply", 1)]
+    assert feed[0]["id"] == f"low_supply:{slot.id}:2026-11-26"

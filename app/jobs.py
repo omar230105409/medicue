@@ -19,12 +19,13 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.models import DoseLog
-from app.services import dose_generation
+from app.services import dose_generation, notification_service
 
 logger = logging.getLogger(__name__)
 
 GENERATE_DOSES = "generate_pending_doses"
 MARK_MISSED = "mark_missed_doses"
+NOTIFY_DEVICES_OFFLINE = "notify_devices_offline"
 
 SessionFactory = Callable[[], Session]
 
@@ -77,9 +78,10 @@ def generate_doses_job(session_factory: SessionFactory = SessionLocal) -> int | 
 def _after_missed(db: Session, doses: list[DoseLog]) -> None:
     """Hook for doses that just became missed; runs inside the job's transaction.
 
-    Phase 4 sends the `dose_missed` / `caregiver_missed` notifications here (plan 6.6), so they
-    commit atomically with the status change and are written in exactly one place.
+    Sends the `dose_missed` / `caregiver_missed` notifications (plan 6.6), so they commit
+    atomically with the status change and are written in exactly one place.
     """
+    notification_service.notify_dose_missed(db, doses)
 
 
 def _mark_missed(db: Session) -> int:
@@ -94,6 +96,18 @@ def _mark_missed(db: Session) -> int:
 def mark_missed_job(session_factory: SessionFactory = SessionLocal) -> int | None:
     """`pending` doses past their window_end -> `missed`. Returns how many changed."""
     return run_locked(MARK_MISSED, _mark_missed, session_factory)
+
+
+# ---------------------------------------------------------------- notify_devices_offline
+
+
+def _notify_offline(db: Session) -> int:
+    return notification_service.notify_devices_offline(db)
+
+
+def notify_devices_offline_job(session_factory: SessionFactory = SessionLocal) -> int | None:
+    """`device_offline` for bottles unseen for 30+ min (once per owner-local day). Returns rows inserted."""
+    return run_locked(NOTIFY_DEVICES_OFFLINE, _notify_offline, session_factory)
 
 
 # ---------------------------------------------------------------- registry
@@ -112,4 +126,5 @@ class JobSpec:
 JOBS: tuple[JobSpec, ...] = (
     JobSpec(GENERATE_DOSES, generate_doses_job, timedelta(minutes=60), run_at_start=True),
     JobSpec(MARK_MISSED, mark_missed_job, timedelta(seconds=60)),
+    JobSpec(NOTIFY_DEVICES_OFFLINE, notify_devices_offline_job, timedelta(minutes=10)),
 )

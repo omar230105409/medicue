@@ -18,8 +18,15 @@ from sqlalchemy.orm import Session
 import app.services
 from app import jobs, worker
 from app.database import SessionLocal, engine
-from app.jobs import JOBS, JobSpec, generate_doses_job, mark_missed_job, run_locked
-from app.models import DoseLog, MedicineCatalog, Schedule, User
+from app.jobs import (
+    JOBS,
+    JobSpec,
+    generate_doses_job,
+    mark_missed_job,
+    notify_devices_offline_job,
+    run_locked,
+)
+from app.models import Caregiver, DoseLog, MedicineCatalog, Notification, Schedule, User
 from tests.conftest import make_user
 from tests.factories import make_device, make_dose_log, make_medicine, make_schedule, put_in_slot
 
@@ -194,8 +201,18 @@ def test_mark_missed_job_failure_is_contained(monkeypatch, factory, caplog) -> N
     assert "job mark_missed_doses failed" in caplog.text
 
 
-def test_after_missed_hook_is_a_no_op(db: Session) -> None:
-    assert jobs._after_missed(db, []) is None
+def test_after_missed_hook_sends_missed_notifications(monkeypatch, db: Session) -> None:
+    seen: list[tuple[Session, list]] = []
+    monkeypatch.setattr(
+        jobs.notification_service, "notify_dose_missed", lambda session, doses: seen.append((session, doses))
+    )
+    doses = [object()]
+    assert jobs._after_missed(db, doses) is None
+    assert seen == [(db, doses)]
+
+
+def notifications_of(db: Session, user: User) -> list[Notification]:
+    return list(db.scalars(select(Notification).where(Notification.user_id == user.id)))
 
 
 @pytest.mark.skipif(not HAS_DOSE_SERVICE, reason="app/services/dose_service.py has not landed yet")
@@ -212,18 +229,68 @@ def test_mark_missed_job_end_to_end(frozen_now, db: Session, factory) -> None:
     assert mark_missed_job(factory) == 0  # idempotent
 
 
+@pytest.mark.skipif(not HAS_DOSE_SERVICE, reason="app/services/dose_service.py has not landed yet")
+def test_mark_missed_job_notifies_patient_and_caregiver_once(frozen_now, db: Session, factory) -> None:
+    owner = make_user(db, timezone="Africa/Cairo")
+    caregiver = make_user(db, email="carer@example.com", role=2)
+    db.add(Caregiver(patient_id=owner.id, caregiver_id=caregiver.id))
+    db.commit()
+    schedule = new_schedule(db, owner, times=["08:00"])
+    dose = make_dose_log(db, schedule, frozen_now - timedelta(hours=4))
+
+    assert mark_missed_job(factory) == 1
+    [mine] = notifications_of(db, owner)
+    [theirs] = notifications_of(db, caregiver)
+    assert (mine.id, mine.type, mine.patient_id) == (f"dose_missed:{dose.id}", "dose_missed", None)
+    assert (theirs.id, theirs.type, theirs.patient_id) == (
+        f"caregiver_missed:{dose.id}:{caregiver.id}",
+        "caregiver_missed",
+        owner.id,
+    )
+    for note in (mine, theirs):
+        assert (note.medicine_name, note.slot_number, note.scheduled_at) == ("Jobs Med", 1, dose.scheduled_at)
+
+    assert mark_missed_job(factory) == 0
+    assert db.scalar(select(func.count()).select_from(Notification)) == 2
+
+
+# ---------------------------------------------------------------- notify_devices_offline
+
+
+def test_notify_devices_offline_job_end_to_end(frozen_now, db: Session, factory) -> None:
+    owner = make_user(db, timezone="Africa/Cairo")
+    device = make_device(db, owner=owner, serial="MC-JOBS-OFF1", slots=1)
+    device.last_seen_at = frozen_now - timedelta(minutes=31)
+    db.commit()
+    assert notify_devices_offline_job(factory) == 1
+    [note] = notifications_of(db, owner)
+    assert (note.id, note.type) == (f"device_offline:{device.id}:2026-11-26", "device_offline")
+    assert notify_devices_offline_job(factory) == 0  # once per local day
+
+
+def test_notify_devices_offline_job_calls_service_with_session(monkeypatch, factory, db: Session) -> None:
+    seen: list[Session] = []
+    monkeypatch.setattr(jobs.notification_service, "notify_devices_offline", lambda s: (seen.append(s), 3)[1])
+    assert notify_devices_offline_job(factory) == 3
+    assert seen == [db]
+
+
 # ---------------------------------------------------------------- registry + worker
 
 
 def test_registry() -> None:
     by_id = {job.id: job for job in JOBS}
-    assert set(by_id) == {"generate_pending_doses", "mark_missed_doses"}
+    assert len(JOBS) == 3
+    assert set(by_id) == {"generate_pending_doses", "mark_missed_doses", "notify_devices_offline"}
     assert by_id["generate_pending_doses"].func is generate_doses_job
     assert by_id["generate_pending_doses"].interval == timedelta(minutes=60)
     assert by_id["generate_pending_doses"].run_at_start is True
     assert by_id["mark_missed_doses"].func is mark_missed_job
     assert by_id["mark_missed_doses"].interval == timedelta(seconds=60)
     assert by_id["mark_missed_doses"].run_at_start is False
+    assert by_id["notify_devices_offline"].func is notify_devices_offline_job
+    assert by_id["notify_devices_offline"].interval == timedelta(minutes=10)
+    assert by_id["notify_devices_offline"].run_at_start is False
 
 
 def test_build_scheduler_registers_jobs() -> None:
@@ -232,12 +299,14 @@ def test_build_scheduler_registers_jobs() -> None:
     assert not scheduler.running
     assert str(scheduler.timezone) == "UTC"
     jobs_by_id = {job.id: job for job in scheduler.get_jobs()}
-    assert set(jobs_by_id) == {"generate_pending_doses", "mark_missed_doses"}
+    assert set(jobs_by_id) == {"generate_pending_doses", "mark_missed_doses", "notify_devices_offline"}
 
     generate, missed = jobs_by_id["generate_pending_doses"], jobs_by_id["mark_missed_doses"]
+    offline = jobs_by_id["notify_devices_offline"]
     assert generate.func is generate_doses_job
     assert missed.func is mark_missed_job
-    for job, seconds in ((generate, 3600), (missed, 60)):
+    assert offline.func is notify_devices_offline_job
+    for job, seconds in ((generate, 3600), (missed, 60), (offline, 600)):
         assert isinstance(job.trigger, IntervalTrigger)
         assert job.trigger.interval == timedelta(seconds=seconds)
         assert str(job.trigger.timezone) == "UTC"
@@ -245,6 +314,7 @@ def test_build_scheduler_registers_jobs() -> None:
     assert scheduler._job_defaults == {"coalesce": True, "max_instances": 1, "misfire_grace_time": 30}
     assert generate.next_run_time == start  # also runs once right away
     assert not hasattr(missed, "next_run_time")  # computed at start: one interval later
+    assert not hasattr(offline, "next_run_time")
 
 
 def test_build_scheduler_defaults_to_now() -> None:
@@ -315,7 +385,7 @@ def test_main_wires_logging_signals_and_scheduler(monkeypatch, caplog) -> None:
     assert installed[signal.SIGINT] is installed[signal.SIGTERM]
     assert logging_calls == [{"level": logging.INFO, "format": worker.LOG_FORMAT}]
     assert (
-        "worker starting: generate_pending_doses every 1:00:00, mark_missed_doses every 0:01:00"
-        in caplog.text
+        "worker starting: generate_pending_doses every 1:00:00, mark_missed_doses every 0:01:00, "
+        "notify_devices_offline every 0:10:00" in caplog.text
     )
     assert "worker stopped" in caplog.text

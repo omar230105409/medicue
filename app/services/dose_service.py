@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session, aliased, contains_eager, selectinload
 
 from app.core import timeutil
 from app.exceptions import Conflict, NotFound
-from app.models import DoseLog, Medicine, Schedule, Slot, User, UserSettings
+from app.models import Device, DoseLog, Medicine, Schedule, Slot, User, UserSettings
+from app.services import notification_service
 from app.services.dose_window import DoseWindow, classify_take, compute_window
 
 DEFAULT_MISSED_AFTER_MIN = 60
@@ -108,6 +109,8 @@ def mark_taken(db: Session, dose: DoseLog, *, taken_at: datetime, source: str) -
     if slot.medicine_id == schedule.medicine_id:
         # Computed in SQL so two takes from the same slot can't overwrite each other.
         slot.pills_remaining = func.greatest(Slot.pills_remaining - schedule.medicine.pills_amount_taken, 0)
+        db.flush()
+        notification_service.notify_low_supply(db, slot)  # reloads pills_remaining after the flush
     db.flush()
     return dose
 
@@ -127,11 +130,21 @@ def find_dose_for_removal(db: Session, slot_id: uuid.UUID, at: datetime) -> Dose
     """The open ('pending' or 'missed') dose of a schedule on `slot_id` whose window contains `at`.
 
     Nearest scheduled_at wins; on a tie the earlier dose. Used by the bottle event matcher.
+    Only active schedules of the bottle's CURRENT owner, for the medicine now in the slot, count,
+    so after a bottle changes hands an opening can never confirm the previous patient's dose.
     """
-    query = _window_query().where(
-        Schedule.slot_id == slot_id,
-        DoseLog.status.in_(OPEN_STATUSES),
-        DoseLog.scheduled_at.between(at - REMOVAL_LOOKAROUND, at + REMOVAL_LOOKAROUND),
+    query = (
+        _window_query()
+        .join(Slot, Slot.id == Schedule.slot_id)
+        .join(Device, Device.id == Slot.device_id)
+        .where(
+            Schedule.slot_id == slot_id,
+            Schedule.is_active.is_(True),
+            Schedule.medicine_id == Slot.medicine_id,
+            Medicine.user_id == Device.owner_id,
+            DoseLog.status.in_(OPEN_STATUSES),
+            DoseLog.scheduled_at.between(at - REMOVAL_LOOKAROUND, at + REMOVAL_LOOKAROUND),
+        )
     )
     matches = [dose for dose, window in _doses_with_windows(db, query) if window.contains(at)]
     if not matches:

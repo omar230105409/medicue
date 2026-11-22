@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.timeutil import utcnow
 from app.exceptions import Conflict
-from app.models import Device, DoseLog, Schedule, ScheduleEvent, Slot, UserSettings
+from app.models import Device, DoseLog, Medicine, Schedule, ScheduleEvent, Slot, UserSettings
 from app.schemas.device_api import (
     DeviceDoseOut,
     DeviceEventIn,
@@ -107,14 +107,23 @@ def get_device_schedule(db: Session, device: Device, now: datetime | None = None
         quiet_hours_end=settings.quiet_hours_end if settings else None,
     )
     if device.owner_id is None:
-        return DeviceScheduleOut(server_time=now, settings=out_settings, doses=[])
+        return DeviceScheduleOut(
+            server_time=now,
+            settings=out_settings,
+            doses=[],
+            pairing_code_needed=device.pairing_code_hash is None,
+        )
 
     doses = db.scalars(
         select(DoseLog)
         .join(Schedule, DoseLog.schedule_id == Schedule.id)
         .join(Slot, Schedule.slot_id == Slot.id)
+        .join(Medicine, Medicine.id == Schedule.medicine_id)
         .where(
             Slot.device_id == device.id,
+            Schedule.is_active.is_(True),
+            Schedule.medicine_id == Slot.medicine_id,
+            Medicine.user_id == device.owner_id,  # never another (previous) owner's doses
             DoseLog.status == "pending",
             DoseLog.scheduled_at >= now - LOOKBACK,
             DoseLog.scheduled_at <= now + LOOKAHEAD,
