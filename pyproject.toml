@@ -1,0 +1,65 @@
+# Project metadata and tool configuration only.
+# Dependencies are installed from requirements.txt / requirements-dev.txt; there is no build backend.
+
+[project]
+name = "medicue-backend"
+version = "0.1.0"
+description = "MediCue backend: FastAPI service for the smart pill bottle and companion app"
+readme = "README.md"
+requires-python = ">=3.12"
+
+# ---------------------------------------------------------------- Ruff
+
+[tool.ruff]
+target-version = "py312"
+line-length = 110
+extend-exclude = [".pgdata"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "F",   # pyflakes
+    "I",   # isort
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "SIM", # flake8-simplify
+]
+ignore = [
+    "B008", # FastAPI dependencies are declared as call defaults: `db: Session = Depends(get_db)`
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+known-third-party = ["alembic"]  # the repo's alembic/ folder would otherwise look first-party
+
+# ---------------------------------------------------------------- Pytest
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = [
+    # Deprecated APIs used by our own code fail the test run; third-party noise stays a warning.
+    "error::DeprecationWarning:app\\.",
+    "error::PendingDeprecationWarning:app\\.",
+]
+
+# ---------------------------------------------------------------- Coverage
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+omit = [
+    "app/worker.py", # process entry point that only starts the scheduler; jobs are tested directly
+    "*/__main__.py",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
+]
+# No fail_under yet: the plan (docs/BACKEND_PLAN.md, section 11 "Coverage slips") reports coverage
+# from Phase 1 and turns on the 95 % gate from Phase 3. Then add:  fail_under = 95

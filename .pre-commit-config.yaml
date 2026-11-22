@@ -1,0 +1,21 @@
+# Install once per clone:  pre-commit install
+# Run on everything:       pre-commit run --all-files
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.5 # keep in step with ruff in requirements-dev.txt
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      # db/mydb.sql is a generated pg_dump: keep it byte-for-byte.
+      - id: end-of-file-fixer
+        exclude: ^db/mydb\.sql$
+      - id: trailing-whitespace
+        exclude: ^db/mydb\.sql$
+      - id: check-yaml
+      - id: check-added-large-files
+      - id: check-merge-conflict

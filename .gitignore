@@ -2,5 +2,11 @@
 .vscode
 .venv
 .idea
-__pycache__
-/tests/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+.pgdata/
