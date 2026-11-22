@@ -1,0 +1,285 @@
+{
+  "_comment": "SAMPLE DATA for development and demos only. Brand names, strengths and the short notes below must be reviewed by the team (ideally a pharmacist) before any real use. This is general information, NOT medical advice: patients must follow their doctor's or pharmacist's instructions and the leaflet in the pack. Loaded by `python -m scripts.seed`; rows are matched on (lower(name), strength), so editing text here does not update rows that already exist.",
+  "items": [
+    {
+      "name": "Glucophage",
+      "generic_name": "Metformin",
+      "strength": "500 mg",
+      "form": "tablet",
+      "uses": "Type 2 diabetes.",
+      "warnings": "Take with meals to reduce stomach upset. Tell your doctor about kidney problems and before scans with contrast dye or surgery."
+    },
+    {
+      "name": "Glucophage",
+      "generic_name": "Metformin",
+      "strength": "1000 mg",
+      "form": "tablet",
+      "uses": "Type 2 diabetes.",
+      "warnings": "Take with meals to reduce stomach upset. Tell your doctor about kidney problems and before scans with contrast dye or surgery."
+    },
+    {
+      "name": "Galvus Met",
+      "generic_name": "Vildagliptin + Metformin",
+      "strength": "50/1000 mg",
+      "form": "tablet",
+      "uses": "Type 2 diabetes.",
+      "warnings": "Take with food. Tell your doctor about liver or kidney problems."
+    },
+    {
+      "name": "Amaryl",
+      "generic_name": "Glimepiride",
+      "strength": "2 mg",
+      "form": "tablet",
+      "uses": "Type 2 diabetes.",
+      "warnings": "Can cause low blood sugar. Take with breakfast and do not skip meals."
+    },
+    {
+      "name": "Diamicron MR",
+      "generic_name": "Gliclazide",
+      "strength": "60 mg",
+      "form": "modified-release tablet",
+      "uses": "Type 2 diabetes.",
+      "warnings": "Can cause low blood sugar. Swallow whole with breakfast; do not crush or chew."
+    },
+    {
+      "name": "Januvia",
+      "generic_name": "Sitagliptin",
+      "strength": "100 mg",
+      "form": "tablet",
+      "uses": "Type 2 diabetes.",
+      "warnings": "Seek medical help for severe, lasting stomach pain."
+    },
+    {
+      "name": "Jardiance",
+      "generic_name": "Empagliflozin",
+      "strength": "10 mg",
+      "form": "tablet",
+      "uses": "Type 2 diabetes; heart failure.",
+      "warnings": "Drink enough fluids. Can increase urinary and genital infections."
+    },
+    {
+      "name": "Concor",
+      "generic_name": "Bisoprolol",
+      "strength": "5 mg",
+      "form": "tablet",
+      "uses": "High blood pressure; heart failure; angina.",
+      "warnings": "Do not stop suddenly. May slow the heart rate; tell your doctor if you have asthma."
+    },
+    {
+      "name": "Norvasc",
+      "generic_name": "Amlodipine",
+      "strength": "5 mg",
+      "form": "tablet",
+      "uses": "High blood pressure; angina.",
+      "warnings": "May cause ankle swelling, flushing or dizziness."
+    },
+    {
+      "name": "Capoten",
+      "generic_name": "Captopril",
+      "strength": "25 mg",
+      "form": "tablet",
+      "uses": "High blood pressure; heart failure.",
+      "warnings": "May cause a dry cough or dizziness. Not for use in pregnancy."
+    },
+    {
+      "name": "Tritace",
+      "generic_name": "Ramipril",
+      "strength": "5 mg",
+      "form": "tablet",
+      "uses": "High blood pressure; heart failure; heart protection.",
+      "warnings": "May cause a dry cough or dizziness. Not for use in pregnancy. Kidney and potassium checks may be needed."
+    },
+    {
+      "name": "Cozaar",
+      "generic_name": "Losartan",
+      "strength": "50 mg",
+      "form": "tablet",
+      "uses": "High blood pressure; kidney protection in diabetes.",
+      "warnings": "May cause dizziness. Not for use in pregnancy. Kidney and potassium checks may be needed."
+    },
+    {
+      "name": "Diovan",
+      "generic_name": "Valsartan",
+      "strength": "80 mg",
+      "form": "tablet",
+      "uses": "High blood pressure; heart failure.",
+      "warnings": "May cause dizziness. Not for use in pregnancy. Kidney and potassium checks may be needed."
+    },
+    {
+      "name": "Lasix",
+      "generic_name": "Furosemide",
+      "strength": "40 mg",
+      "form": "tablet",
+      "uses": "Fluid retention (oedema); high blood pressure.",
+      "warnings": "Increases urination; take in the morning. May lower potassium; blood tests may be needed."
+    },
+    {
+      "name": "Aldactone",
+      "generic_name": "Spironolactone",
+      "strength": "25 mg",
+      "form": "tablet",
+      "uses": "Heart failure; fluid retention; high blood pressure.",
+      "warnings": "Can raise potassium. Avoid potassium supplements or salt substitutes unless your doctor agrees."
+    },
+    {
+      "name": "Lanoxin",
+      "generic_name": "Digoxin",
+      "strength": "0.25 mg",
+      "form": "tablet",
+      "uses": "Heart failure; atrial fibrillation.",
+      "warnings": "Small safety margin. Tell your doctor about nausea, vision changes or a very slow pulse."
+    },
+    {
+      "name": "Plavix",
+      "generic_name": "Clopidogrel",
+      "strength": "75 mg",
+      "form": "tablet",
+      "uses": "Prevents clots after a heart attack, stroke or stent.",
+      "warnings": "Increases bleeding risk. Do not stop without your doctor's advice; tell your dentist or surgeon."
+    },
+    {
+      "name": "Aspocid",
+      "generic_name": "Aspirin (acetylsalicylic acid)",
+      "strength": "75 mg",
+      "form": "tablet",
+      "uses": "Low dose to help prevent heart attack and stroke.",
+      "warnings": "Take after food. Can irritate the stomach and increase bleeding. Not for children under 16."
+    },
+    {
+      "name": "Marevan",
+      "generic_name": "Warfarin",
+      "strength": "5 mg",
+      "form": "tablet",
+      "uses": "Prevents and treats blood clots.",
+      "warnings": "Needs regular INR blood tests. Many medicines and foods interact; report any unusual bleeding."
+    },
+    {
+      "name": "Xarelto",
+      "generic_name": "Rivaroxaban",
+      "strength": "20 mg",
+      "form": "tablet",
+      "uses": "Prevents stroke in atrial fibrillation; treats and prevents blood clots.",
+      "warnings": "Increases bleeding risk. Take with food. Do not stop without your doctor's advice."
+    },
+    {
+      "name": "Eliquis",
+      "generic_name": "Apixaban",
+      "strength": "5 mg",
+      "form": "tablet",
+      "uses": "Prevents stroke in atrial fibrillation; treats and prevents blood clots.",
+      "warnings": "Increases bleeding risk. Do not stop without your doctor's advice."
+    },
+    {
+      "name": "Lipitor",
+      "generic_name": "Atorvastatin",
+      "strength": "20 mg",
+      "form": "tablet",
+      "uses": "High cholesterol; lowers the risk of heart attack and stroke.",
+      "warnings": "Report unexplained muscle pain or weakness. Avoid large amounts of grapefruit juice. Not for use in pregnancy."
+    },
+    {
+      "name": "Crestor",
+      "generic_name": "Rosuvastatin",
+      "strength": "10 mg",
+      "form": "tablet",
+      "uses": "High cholesterol; lowers the risk of heart attack and stroke.",
+      "warnings": "Report unexplained muscle pain or weakness. Not for use in pregnancy."
+    },
+    {
+      "name": "Eltroxin",
+      "generic_name": "Levothyroxine",
+      "strength": "100 mcg",
+      "form": "tablet",
+      "uses": "Underactive thyroid (hypothyroidism).",
+      "warnings": "Take on an empty stomach, 30-60 minutes before breakfast. Keep calcium and iron at least 4 hours apart."
+    },
+    {
+      "name": "Neo-Mercazole",
+      "generic_name": "Carbimazole",
+      "strength": "5 mg",
+      "form": "tablet",
+      "uses": "Overactive thyroid (hyperthyroidism).",
+      "warnings": "Tell your doctor at once about a sore throat, fever or mouth ulcers."
+    },
+    {
+      "name": "Ventolin",
+      "generic_name": "Salbutamol",
+      "strength": "100 mcg/dose",
+      "form": "inhaler",
+      "uses": "Quick relief of asthma and wheezing.",
+      "warnings": "May cause shaking or a fast heartbeat. See your doctor if you need it more often than usual."
+    },
+    {
+      "name": "Symbicort Turbuhaler",
+      "generic_name": "Budesonide + Formoterol",
+      "strength": "160/4.5 mcg/dose",
+      "form": "inhaler",
+      "uses": "Regular control of asthma and COPD.",
+      "warnings": "Rinse your mouth with water after each use."
+    },
+    {
+      "name": "Singulair",
+      "generic_name": "Montelukast",
+      "strength": "10 mg",
+      "form": "tablet",
+      "uses": "Asthma prevention; allergic rhinitis.",
+      "warnings": "Tell your doctor about mood or sleep changes. Not for sudden asthma attacks."
+    },
+    {
+      "name": "Panadol",
+      "generic_name": "Paracetamol",
+      "strength": "500 mg",
+      "form": "tablet",
+      "uses": "Pain and fever.",
+      "warnings": "Do not exceed the daily maximum on the pack. Do not take with other paracetamol products; overdose harms the liver."
+    },
+    {
+      "name": "Abimol",
+      "generic_name": "Paracetamol",
+      "strength": "500 mg",
+      "form": "tablet",
+      "uses": "Pain and fever.",
+      "warnings": "Do not exceed the daily maximum on the pack. Do not take with other paracetamol products; overdose harms the liver."
+    },
+    {
+      "name": "Brufen",
+      "generic_name": "Ibuprofen",
+      "strength": "400 mg",
+      "form": "tablet",
+      "uses": "Pain, inflammation and fever.",
+      "warnings": "Take with food. Can cause stomach bleeding; ask your doctor if you have kidney or heart disease or asthma."
+    },
+    {
+      "name": "Cataflam",
+      "generic_name": "Diclofenac potassium",
+      "strength": "50 mg",
+      "form": "tablet",
+      "uses": "Pain and inflammation.",
+      "warnings": "Take with food. Can cause stomach bleeding; ask your doctor if you have kidney or heart disease."
+    },
+    {
+      "name": "Zyloric",
+      "generic_name": "Allopurinol",
+      "strength": "100 mg",
+      "form": "tablet",
+      "uses": "Prevents gout attacks; high uric acid.",
+      "warnings": "Drink plenty of water. Stop and contact your doctor if a skin rash appears."
+    },
+    {
+      "name": "Controloc",
+      "generic_name": "Pantoprazole",
+      "strength": "40 mg",
+      "form": "gastro-resistant tablet",
+      "uses": "Acid reflux; stomach ulcers; stomach protection.",
+      "warnings": "Take before a meal and swallow whole. Long-term use should be reviewed by your doctor."
+    },
+    {
+      "name": "Tegretol",
+      "generic_name": "Carbamazepine",
+      "strength": "200 mg",
+      "form": "tablet",
+      "uses": "Epilepsy; trigeminal nerve pain.",
+      "warnings": "Do not stop suddenly. Interacts with many medicines. Tell your doctor at once about a skin rash."
+    }
+  ]
+}
