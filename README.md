@@ -103,6 +103,10 @@ alembic upgrade head
 You do not need to migrate `medicue_test` by hand: the test session runs `alembic upgrade head` on
 `TEST_DATABASE_URL` itself.
 
+**After every `git pull`, run `alembic upgrade head` again.** New migrations add columns the code
+expects; skipping this gives 500 errors such as `column devices.pairing_failed_attempts does not exist`
+even though the tests pass (they build a fresh test database).
+
 ## Run the API
 
 ```bash
@@ -114,7 +118,48 @@ uvicorn app.main:app --reload
 - All app routes live under the `/api/v1` prefix, e.g. `/api/v1/auth/login`; the bottle uses `/device-api`.
 
 Background jobs (missed-dose detection, dose generation, device-offline alerts) run in a separate worker
-process, `python -m app.worker`, once `app/worker.py` lands in Phase 3.
+process; see [Background worker](#background-worker).
+
+## Background worker
+
+Scheduled jobs live in `app/jobs.py` (the `JOBS` registry) and run in their own process:
+
+```bash
+python -m app.worker        # uses DATABASE_URL from .env; Ctrl+C (or SIGTERM) stops it gracefully
+```
+
+| Job | When | What |
+|---|---|---|
+| `generate_pending_doses` | at start, then every 60 min | pending doses for today and tomorrow in each patient's timezone |
+| `mark_missed_doses` | every 60 s | `pending` doses past their window → `missed` |
+
+Run **one** worker per database. Each run takes a PostgreSQL advisory lock named after the job
+(`pg_try_advisory_xact_lock`), so if a second worker is started by mistake it logs
+"skipped, another worker holds the lock" instead of doing the work twice. A failing run is rolled back and
+logged; the scheduler keeps going. In Docker Compose the `worker` service does this for you.
+
+## Bottle simulator
+
+`scripts/bottle_sim.py` talks to the device API exactly like the ESP32 firmware, so you can test the
+bottle flow without hardware. Start the API, run `python -m scripts.seed` once and copy a bottle's
+serial (`MC-0001` .. `MC-0003`) and device secret from its output (`--reset-secret MC-0001` prints a new
+one). Pair the bottle and add a schedule in the app (or Swagger) so it has doses.
+
+```bash
+export BOTTLE_SECRET=<device secret>      # or pass --secret on every call
+python -m scripts.bottle_sim --serial MC-0001 schedule                      # settings + doses of the next 24 h
+python -m scripts.bottle_sim --serial MC-0001 heartbeat                     # marks the bottle online
+python -m scripts.bottle_sim --serial MC-0001 take --slot 1                 # open + close slot 1 now
+python -m scripts.bottle_sim --serial MC-0001 take --slot 1 --at 2026-11-26T06:10:00Z
+python -m scripts.bottle_sim --serial MC-0001 offline --slot 1 --minutes-ago 30   # late batch upload
+python -m scripts.bottle_sim --serial MC-0001 resend --slot 1               # same events twice -> duplicates
+python -m scripts.bottle_sim --serial MC-0001 run --every 30 --auto-take    # demo loop, Ctrl+C to stop
+```
+
+`--base-url` defaults to `http://127.0.0.1:8000`. `run --auto-take` takes each due dose a random 0–20 min
+after its time (by the server's clock); add `--max-loops N` to stop after N polls and `--seed N` for
+repeatable delays. The command exits with code 1 and a message on a wrong serial/secret (401), any other
+HTTP error, or when the API cannot be reached.
 
 ## Tests and coverage
 

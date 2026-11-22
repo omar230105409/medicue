@@ -1,0 +1,115 @@
+"""Background jobs (plan decision D2).
+
+Each job runs through `run_locked`, which opens its own session (never `get_db`), takes a
+transaction-scoped PostgreSQL advisory lock named after the job and skips the run if another
+worker holds it. The lock is released automatically at commit/rollback, so a crashed worker
+can never leave it behind. Jobs are idempotent, so a skipped or repeated run is harmless.
+
+`JOBS` is the single source of truth for what runs and how often; `app.worker` schedules it.
+"""
+
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import timedelta
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.database import SessionLocal
+from app.models import DoseLog
+from app.services import dose_generation
+
+logger = logging.getLogger(__name__)
+
+GENERATE_DOSES = "generate_pending_doses"
+MARK_MISSED = "mark_missed_doses"
+
+SessionFactory = Callable[[], Session]
+
+
+def run_locked[T](
+    job_name: str, fn: Callable[[Session], T], session_factory: SessionFactory = SessionLocal
+) -> T | None:
+    """Run `fn(db)` in one transaction while holding the advisory lock `job_name`, then commit.
+
+    Returns fn's result, or None when the lock is held elsewhere or fn raised. Never raises
+    (except for a failure while closing the session): a failing job must not kill the scheduler.
+    """
+    started = time.monotonic()
+    db = session_factory()
+    try:
+        acquired = db.execute(
+            text("SELECT pg_try_advisory_xact_lock(hashtext(:name))"), {"name": job_name}
+        ).scalar_one()
+        if not acquired:
+            db.rollback()
+            logger.info("job %s skipped, another worker holds the lock", job_name)
+            return None
+        result = fn(db)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("job %s failed after %.3f s; rolled back", job_name, time.monotonic() - started)
+        return None
+    finally:
+        db.close()
+    logger.info("job %s finished in %.3f s: %r", job_name, time.monotonic() - started, result)
+    return result
+
+
+# ---------------------------------------------------------------- generate_pending_doses
+
+
+def _generate(db: Session) -> int:
+    return dose_generation.generate_pending_doses(db)
+
+
+def generate_doses_job(session_factory: SessionFactory = SessionLocal) -> int | None:
+    """Pending doses for today and tomorrow in each patient's timezone. Returns rows inserted."""
+    return run_locked(GENERATE_DOSES, _generate, session_factory)
+
+
+# ---------------------------------------------------------------- mark_missed_doses
+
+
+def _after_missed(db: Session, doses: list[DoseLog]) -> None:
+    """Hook for doses that just became missed; runs inside the job's transaction.
+
+    Phase 4 sends the `dose_missed` / `caregiver_missed` notifications here (plan 6.6), so they
+    commit atomically with the status change and are written in exactly one place.
+    """
+
+
+def _mark_missed(db: Session) -> int:
+    # Imported lazily: dose_service lands separately and this module must import without it.
+    from app.services import dose_service
+
+    doses = dose_service.mark_missed_doses(db)
+    _after_missed(db, doses)
+    return len(doses)
+
+
+def mark_missed_job(session_factory: SessionFactory = SessionLocal) -> int | None:
+    """`pending` doses past their window_end -> `missed`. Returns how many changed."""
+    return run_locked(MARK_MISSED, _mark_missed, session_factory)
+
+
+# ---------------------------------------------------------------- registry
+
+
+@dataclass(frozen=True)
+class JobSpec:
+    """One scheduled job: an interval trigger, optionally also fired once when the worker starts."""
+
+    id: str
+    func: Callable[[], object]
+    interval: timedelta
+    run_at_start: bool = False
+
+
+JOBS: tuple[JobSpec, ...] = (
+    JobSpec(GENERATE_DOSES, generate_doses_job, timedelta(minutes=60), run_at_start=True),
+    JobSpec(MARK_MISSED, mark_missed_job, timedelta(seconds=60)),
+)

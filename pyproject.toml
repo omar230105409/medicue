@@ -48,10 +48,7 @@ filterwarnings = [
 [tool.coverage.run]
 source = ["app"]
 branch = true
-omit = [
-    "app/worker.py", # process entry point that only starts the scheduler; jobs are tested directly
-    "*/__main__.py",
-]
+omit = ["*/__main__.py"]
 
 [tool.coverage.report]
 show_missing = true

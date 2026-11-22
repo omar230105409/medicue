@@ -61,7 +61,7 @@ The team doc suggested 15 min for on-time and 30 min before for the early edge. 
 **Evidence.** APScheduler 4.0 is still alpha and not for production ([4.0.0a6](https://newreleases.io/project/pypi/APScheduler/release/4.0.0a6)). A scheduler started in the FastAPI lifespan runs once per uvicorn worker ([FastAPI #10603](https://github.com/tiangolo/fastapi/discussions/10603)); sharing a persistent job store between processes causes duplicate runs ([APScheduler 3.x FAQ](https://apscheduler.readthedocs.io/en/3.x/faq.html)). The team doc itself notes the scheduler must run once.
 
 **Decision.**
-1. **APScheduler 3.11.x** `BackgroundScheduler`, in-memory job store, jobs defined in `app/jobs.py`.
+1. **APScheduler 3.11.x** `BlockingScheduler` in its own process (`app/worker.py`), in-memory job store, jobs defined in `app/jobs.py` (`JOBS` registry).
 2. Jobs run in a **separate worker process** (`python -m app.worker`, its own Docker service). For quick local runs only, `RUN_SCHEDULER_IN_API=true` lets `main.py` start them, and uvicorn must then run with one worker.
 3. Every job takes `pg_try_advisory_xact_lock(<job id>)` first and skips if another process holds it.
 4. Every job is idempotent: `INSERT … ON CONFLICT DO NOTHING` for doses, `UPDATE … WHERE status = 'pending' … RETURNING` for missed doses, and fixed text ids for notifications. Running a job twice never double-alerts.
