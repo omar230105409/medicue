@@ -113,3 +113,14 @@ def set_missed_after(db: Session, user: User, minutes: int) -> None:
     db.refresh(user)
     user.settings.missed_after_min = minutes
     db.commit()
+
+
+def make_link(db: Session, patient: User, caregiver: User, notify_on_missed: bool = True):
+    """A caregiver link: `caregiver` can see `patient`'s doses."""
+    from app.models import Caregiver
+
+    link = Caregiver(patient_id=patient.id, caregiver_id=caregiver.id, notify_on_missed=notify_on_missed)
+    db.add(link)
+    db.commit()
+    db.refresh(link)
+    return link
