@@ -102,6 +102,7 @@ class Device(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     device_secret_hash: Mapped[str] = mapped_column(Text)
     pairing_code_hash: Mapped[str | None] = mapped_column(Text)
+    pairing_failed_attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))  # migration 0003
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
 
     owner: Mapped[User | None] = relationship(back_populates="devices")

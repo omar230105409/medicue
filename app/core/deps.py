@@ -3,15 +3,17 @@
 import uuid
 from collections.abc import Callable
 
-from fastapi import Depends
+from fastapi import Depends, Header
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.constants import Role
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, verify_token_hash
+from app.core.timeutil import utcnow
 from app.database import get_db
 from app.exceptions import Forbidden, Unauthorized
-from app.models import User
+from app.models import Device, User
 
 bearer_scheme = HTTPBearer(auto_error=False, description="JWT access token from /auth/login")
 
@@ -31,6 +33,21 @@ def get_current_user(
     if user is None:
         raise Unauthorized("Account no longer exists.", code="USER_NOT_FOUND")
     return user
+
+
+def get_current_device(
+    serial: str | None = Header(None, alias="X-Device-Serial", description="Bottle serial number"),
+    secret: str | None = Header(None, alias="X-Device-Secret", description="Bottle secret from the firmware"),
+    db: Session = Depends(get_db),
+) -> Device:
+    """Authenticate a bottle by its serial number and secret, and record that it was seen."""
+    if not serial or not secret:
+        raise Unauthorized("Device credentials are missing.", code="DEVICE_AUTH_FAILED")
+    device = db.scalar(select(Device).where(Device.serial_number == serial.strip().upper()))
+    if device is None or not verify_token_hash(secret, device.device_secret_hash):
+        raise Unauthorized("Device credentials are wrong.", code="DEVICE_AUTH_FAILED")
+    device.last_seen_at = utcnow()
+    return device
 
 
 def require_role(*roles: Role) -> Callable[..., User]:

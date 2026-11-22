@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.security import verify_token_hash
+from app.core.security import hash_token, verify_token_hash
 from app.core.timeutil import utcnow
 from app.exceptions import BadRequest, Conflict, NotFound
 from app.models import Device, Slot, User
@@ -14,6 +14,16 @@ from app.schemas.device import DeviceOut, DevicePairRequest, SlotAssign, SlotOut
 from app.services.medicine_service import deactivate_slot_schedules, get_active_medicine
 
 ONLINE_WINDOW = timedelta(minutes=10)
+MAX_PAIRING_ATTEMPTS = 5
+PAIRING_FAILED_MESSAGE = "Serial number or pairing code is wrong. Check the code on the bottle's screen."
+
+
+def set_pairing_code(db: Session, device: Device, code: str) -> None:
+    """The bottle shows a new code on its screen and registers it here (only while unpaired)."""
+    if device.owner_id is not None:
+        raise Conflict("This bottle is already paired with an account.", code="DEVICE_ALREADY_PAIRED")
+    device.pairing_code_hash = hash_token(code)
+    device.pairing_failed_attempts = 0
 
 
 def is_online(device: Device, now: datetime | None = None) -> bool:
@@ -48,13 +58,20 @@ def pair_device(db: Session, user: User, data: DevicePairRequest) -> Device:
     device = db.scalar(select(Device).where(Device.serial_number == serial).with_for_update())
     # Same answer for an unknown serial and a wrong code, so serial numbers can't be probed.
     if device is None or device.pairing_code_hash is None:
-        raise BadRequest("Serial number or pairing code is wrong.", code="PAIRING_FAILED")
+        raise BadRequest(PAIRING_FAILED_MESSAGE, code="PAIRING_FAILED")
     if not verify_token_hash(data.pairing_code, device.pairing_code_hash):
-        raise BadRequest("Serial number or pairing code is wrong.", code="PAIRING_FAILED")
+        # 6 digits is guessable, so a code dies after a few misses and the bottle must show a new one.
+        device.pairing_failed_attempts += 1
+        if device.pairing_failed_attempts >= MAX_PAIRING_ATTEMPTS:
+            device.pairing_code_hash = None
+            device.pairing_failed_attempts = 0
+        db.commit()
+        raise BadRequest(PAIRING_FAILED_MESSAGE, code="PAIRING_FAILED")
     if device.owner_id is not None:
         raise Conflict("This bottle is already paired with an account.", code="DEVICE_ALREADY_PAIRED")
     device.owner_id = user.id
     device.pairing_code_hash = None
+    device.pairing_failed_attempts = 0
     if data.name:
         device.name = data.name
     db.commit()
