@@ -4,5 +4,9 @@
 import sys
 from pathlib import Path
 from fastapi import FastAPI, Depends
-from routers import users
+from app.routers import users
 
+
+app = FastAPI(title="MediCue API")
+
+app.include_router(users.router)

@@ -1,19 +1,19 @@
-from pydantic_settings import BaseSettings, SettingsConfigDict
+import os
+from pathlib import Path
 
-class Settings(BaseSettings):
-    
-    database_url: str
-    secret_key: str
+from dotenv import load_dotenv
 
-    app_name: str = "medicue backend"
-    environment: str = "development"
-    debug: bool = True
+# Load the .env file from the main project folder (next to requirements.txt)
+BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
 
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        env_file_encoding="utf-8",
-        extra="ignore"
-    )
+
+class Settings:
+    DATABASE_URL = os.getenv("DATABASE_URL")
+    TOKEN_EXPIRE_DAYS = int(os.getenv("TOKEN_EXPIRE_DAYS", "30"))
 
 
 settings = Settings()
+
+if not settings.DATABASE_URL:
+    raise RuntimeError("DATABASE_URL is missing. Add it to the .env file.")
