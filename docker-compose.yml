@@ -1,0 +1,55 @@
+# Local stack: PostgreSQL 18 + the API + the background worker.
+#   docker compose up --build
+# JWT_SECRET must be set (compose also reads it from the .env file next to this file).
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: medicue
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      # The postgres:18 image keeps its data under /var/lib/postgresql/18/...; mount the parent.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d medicue"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/medicue
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+    ports:
+      - "8000:8000"
+    healthcheck:  # healthy only after `alembic upgrade head` ran and uvicorn answers
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # Background jobs (dose generation, missed-dose detection). Same image; starts once the api is
+  # healthy, i.e. after its migrations. Run exactly one worker.
+  worker:
+    build: .
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/medicue
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+    restart: unless-stopped
+    stop_signal: SIGTERM
+
+volumes:
+  pgdata:

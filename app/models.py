@@ -1,200 +1,332 @@
-from datetime import date, datetime, time, timezone, timedelta
-from typing import List, Optional
+"""SQLAlchemy models that mirror db/mydb.sql plus the Alembic migrations on top of it.
+
+The database is created by Alembic (0001 = the dump), never by Base.metadata.create_all().
+Defaults are server_default so the model and the database agree.
+"""
+
 import uuid
+from datetime import date, datetime, time
+from typing import Any
 
-from sqlalchemy import Column
-from sqlalchemy.dialects.postgresql import JSONB
-from sqlmodel import Field, Relationship, SQLModel,String
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+    Time,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-tz_utc_2 = timezone(timedelta(hours=2)) # placeholder code until I figure out how do you do Timezones properly.
+from app.database import Base
 
-class User(SQLModel, table=True):
+UUID_PK = {"primary_key": True, "server_default": text("gen_random_uuid()")}
+
+
+class User(Base):
     __tablename__ = "users"
+    __table_args__ = (CheckConstraint("role = ANY (ARRAY[0, 1, 2])", name="users_role_check"),)
 
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    email: str = Field(unique=True, index=True, nullable= False)
-    password_hash: str = Field(nullable=False)
-    full_name: str = Field(nullable=False)
-    timezone: str = Field(default="UTC+2", nullable=False)
-    role: int = Field(nullable=False)
-    created_at: datetime = Field(default_factory=datetime.now(tz_utc_2))
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
+    email: Mapped[str] = mapped_column(Text, unique=True)
+    password_hash: Mapped[str] = mapped_column(Text)
+    full_name: Mapped[str] = mapped_column(Text)
+    timezone: Mapped[str] = mapped_column(Text, server_default=text("'UTC'"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
+    role: Mapped[int] = mapped_column(SmallInteger, server_default=text("1"))
+    phone_number: Mapped[str | None] = mapped_column(String(20))
+    consent_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # migration 0002
 
-    phone_number: Optional[str] = Field(default=None, sa_column=Column(String(20)))
-    # table relations
-    devices: List["Device"] = Relationship(back_populates="owner")
-    medicines: List["Medicine"] = Relationship(back_populates="user", cascade_delete=True)
-    refresh_tokens: List["RefreshToken"] = Relationship(back_populates="user", cascade_delete=True)
-    settings: Optional["UserSettings"] = Relationship(back_populates="user", sa_relationship_kwargs={"uselist": False})
-    notifications: List["Notification"] = Relationship(back_populates="user", cascade_delete=True)
-    
+    settings: Mapped["UserSettings"] = relationship(
+        back_populates="user", uselist=False, cascade="all, delete-orphan"
+    )
+    refresh_tokens: Mapped[list["RefreshToken"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    medicines: Mapped[list["Medicine"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    devices: Mapped[list["Device"]] = relationship(back_populates="owner")
+    notifications: Mapped[list["Notification"]] = relationship(
+        back_populates="user", foreign_keys="Notification.user_id", cascade="all, delete-orphan"
+    )
 
-class UserSettings(SQLModel, table=True):
+
+class UserSettings(Base):
     __tablename__ = "user_settings"
 
-    user_id: uuid.UUID = Field(primary_key=True, foreign_key="users.id", nullable=False, ondelete="CASCADE")
-    snooze_min: int = Field(default=10, nullable=False)
-    missed_after_min: int = Field(default=60, nullable=False)
-    low_supply_pills: int = Field(default=5, nullable=False)
-    buzzer: bool = Field(default=True, nullable=False)
-    led_color: str = Field(default="blue", nullable=False)
-    quiet_hours_start: Optional[time] = None
-    quiet_hours_end: Optional[time] = None
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    snooze_min: Mapped[int] = mapped_column(Integer, server_default=text("10"))
+    missed_after_min: Mapped[int] = mapped_column(Integer, server_default=text("60"))
+    low_supply_pills: Mapped[int] = mapped_column(Integer, server_default=text("5"))
+    buzzer: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    led_color: Mapped[str] = mapped_column(Text, server_default=text("'blue'"))
+    quiet_hours_start: Mapped[time | None] = mapped_column(Time)
+    quiet_hours_end: Mapped[time | None] = mapped_column(Time)
 
-    user: User = Relationship(back_populates="settings")
+    user: Mapped[User] = relationship(back_populates="settings")
 
 
-class RefreshToken(SQLModel, table=True):
+class RefreshToken(Base):
     __tablename__ = "refresh_tokens"
+    __table_args__ = (Index("idx_refresh_user", "user_id"),)
 
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    user_id: uuid.UUID = Field(foreign_key="users.id", nullable=False, ondelete="CASCADE")
-    token_hash: str = Field(unique=True, nullable=False)
-    expires_at: datetime = Field(nullable=False)
-    revoked_at: Optional[datetime] = None
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"))
+    token_hash: Mapped[str] = mapped_column(Text, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    user: User = Relationship(back_populates="refresh_tokens")
+    user: Mapped[User] = relationship(back_populates="refresh_tokens")
 
 
-
-class Device(SQLModel, table=True):
+class Device(Base):
     __tablename__ = "devices"
+    __table_args__ = (Index("idx_devices_owner", "owner_id"),)
 
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    serial_number: str = Field(unique=True, nullable=False)
-    owner_id: Optional[uuid.UUID] = Field(default=None, foreign_key="users.id", ondelete="SET NULL")
-    name: str = Field(default="My bottle", nullable=False)
-    firmware_version: str = Field(default="1.0", nullable=False)
-    last_seen_at: Optional[datetime] = None
-    device_secret_hash: str = Field(nullable=False)
-    schedule_version: int = Field(default=0, nullable=False)
-    acked_version: int = Field(default=0, nullable=False)
-    pairing_code_hash: Optional[str] = None
-    created_at: datetime = Field(default_factory=datetime.utcnow, nullable=False)
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
+    serial_number: Mapped[str] = mapped_column(Text, unique=True)
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    name: Mapped[str] = mapped_column(Text, server_default=text("'My bottle'"))
+    firmware_version: Mapped[str] = mapped_column(Text, server_default=text("'1.0'"))
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    device_secret_hash: Mapped[str] = mapped_column(Text)
+    pairing_code_hash: Mapped[str | None] = mapped_column(Text)
+    pairing_failed_attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))  # migration 0003
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
 
-    # Table relations for Device
-    owner: Optional[User] = Relationship(back_populates="devices")
-    slots: List["Slot"] = Relationship(back_populates="device", cascade_delete=True)
-    events: List["DeviceEvent"] = Relationship(back_populates="device", cascade_delete=True)
-
-
-class DeviceEvent(SQLModel, table=True):
-    __tablename__ = "device_events"
-
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    device_id: uuid.UUID = Field(foreign_key="devices.id", nullable=False, ondelete="CASCADE")
-    slot_number: Optional[int] = None
-    type: str = Field(nullable=False)  # slot_opened, slot_closed, reminder_started, reminder_ignored, sensor_error
-    occurred_at: datetime = Field(nullable=False)
-    schedule_version: Optional[int] = None
-    matched_dose_id: Optional[uuid.UUID] = Field(default=None, foreign_key="dose_logs.id", ondelete="SET NULL")
-
-    # table relations for device event
-    device: Device = Relationship(back_populates="events")
-    matched_dose: Optional["DoseLog"] = Relationship(back_populates="device_events")
+    owner: Mapped[User | None] = relationship(back_populates="devices")
+    slots: Mapped[list["Slot"]] = relationship(back_populates="device", cascade="all, delete-orphan")
+    events: Mapped[list["ScheduleEvent"]] = relationship(
+        back_populates="device", cascade="all, delete-orphan"
+    )
 
 
-
-
-class MedicineCatalog(SQLModel, table=True):
-    __tablename__ = "medicine_catalog"
-
-    id: Optional[int] = Field(default=None, primary_key=True)
-    name: str = Field(nullable=False, index=True)
-    generic_name: Optional[str] = Field(default=None, index=True)
-    strength: Optional[str] = None
-    form: Optional[str] = None
-    uses: Optional[str] = None
-    warnings: Optional[str] = None
-
-    medicines: List["Medicine"] = Relationship(back_populates="catalog")
-
-
-class Medicine(SQLModel, table=True):
-    __tablename__ = "medicines"
-
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    user_id: uuid.UUID = Field(foreign_key="users.id", nullable=False, ondelete="CASCADE")
-    catalog_id: Optional[int] = Field(default=None, foreign_key="medicine_catalog.id", ondelete="SET NULL")
-    name: str = Field(nullable=False)
-    dose_amount: str = Field(nullable=False)
-    pills_per_dose: int = Field(default=1, nullable=False)
-    notes: Optional[str] = None
-
-    # Relationships
-    user: User = Relationship(back_populates="medicines")
-    catalog: Optional[MedicineCatalog] = Relationship(back_populates="medicines")
-    slots: List["Slot"] = Relationship(back_populates="medicine")
-    schedules: List["Schedule"] = Relationship(back_populates="medicine", cascade_delete=True)
-
-
-
-class Slot(SQLModel, table=True):
+class Slot(Base):
     __tablename__ = "slots"
+    __table_args__ = (
+        UniqueConstraint("device_id", "slot_number", name="slots_device_id_slot_number_key"),
+        CheckConstraint("pills_remaining >= 0", name="slots_pills_remaining_check"),
+        CheckConstraint("slot_number >= 1", name="slots_slot_number_check"),
+        Index("idx_slots_medicine", "medicine_id"),
+    )
 
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    device_id: uuid.UUID = Field(foreign_key="devices.id", nullable=False, ondelete="CASCADE")
-    slot_number: int = Field(nullable=False)
-    medicine_id: Optional[uuid.UUID] = Field(default=None, foreign_key="medicines.id", ondelete="SET NULL")
-    pills_remaining: int = Field(default=0, nullable=False)
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
+    device_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("devices.id", ondelete="CASCADE")
+    )
+    slot_number: Mapped[int] = mapped_column(Integer)
+    medicine_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("medicines.id", ondelete="SET NULL")
+    )
+    pills_remaining: Mapped[int] = mapped_column(Integer, server_default=text("0"))
 
-    # Relationships
-    device: Device = Relationship(back_populates="slots")
-    medicine: Optional[Medicine] = Relationship(back_populates="slots")
-    schedules: List["Schedule"] = Relationship(back_populates="slot", cascade_delete=True)
+    device: Mapped[Device] = relationship(back_populates="slots")
+    medicine: Mapped["Medicine | None"] = relationship(back_populates="slots")
+    schedules: Mapped[list["Schedule"]] = relationship(back_populates="slot")
 
 
-class Schedule(SQLModel, table=True):
+class MedicineCatalog(Base):
+    __tablename__ = "medicine_catalog"
+    __table_args__ = (
+        Index(
+            "idx_catalog_generic_trgm",
+            "generic_name",
+            postgresql_using="gin",
+            postgresql_ops={"generic_name": "gin_trgm_ops"},
+        ),
+        Index(
+            "idx_catalog_name_trgm",
+            "name",
+            postgresql_using="gin",
+            postgresql_ops={"name": "gin_trgm_ops"},
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(Text)
+    generic_name: Mapped[str | None] = mapped_column(Text)
+    strength: Mapped[str | None] = mapped_column(Text)
+    form: Mapped[str | None] = mapped_column(Text)
+    uses: Mapped[str | None] = mapped_column(Text)
+    warnings: Mapped[str | None] = mapped_column(Text)
+
+
+class Medicine(Base):
+    __tablename__ = "medicines"
+    __table_args__ = (
+        CheckConstraint("pills_amount_taken > 0", name="medicines_pills_amount_taken_check"),
+        Index("idx_medicines_user", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"))
+    catalog_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("medicine_catalog.id", ondelete="SET NULL")
+    )
+    name: Mapped[str] = mapped_column(Text)
+    pills_amount_taken: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    notes: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))  # migration 0002
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # migration 0002
+
+    user: Mapped[User] = relationship(back_populates="medicines")
+    catalog_item: Mapped[MedicineCatalog | None] = relationship()
+    slots: Mapped[list[Slot]] = relationship(back_populates="medicine")
+    schedules: Mapped[list["Schedule"]] = relationship(
+        back_populates="medicine", cascade="all, delete-orphan"
+    )
+
+
+class Schedule(Base):
     __tablename__ = "schedules"
+    __table_args__ = (
+        CheckConstraint("(end_date IS NULL) OR (end_date >= start_date)", name="schedules_check"),
+        CheckConstraint("jsonb_typeof(days_of_week) = 'array'::text", name="schedules_days_of_week_check"),
+        CheckConstraint("every_n_days >= 1", name="schedules_every_n_days_check"),
+        CheckConstraint("jsonb_typeof(times) = 'array'::text", name="schedules_times_check"),
+        Index("idx_schedules_active", "is_active", postgresql_where=text("is_active")),
+        Index("idx_schedules_slot", "slot_id"),
+    )
 
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    medicine_id: uuid.UUID = Field(foreign_key="medicines.id", nullable=False, ondelete="CASCADE")
-    slot_id: uuid.UUID = Field(foreign_key="slots.id", nullable=False, ondelete="CASCADE")
-    times: list = Field(sa_column=Column(JSONB, nullable=False))  # e.g. ["08:00", "20:00"]
-    days_of_week: list = Field(default_factory=lambda: [1, 2, 3, 4, 5, 6, 7], sa_column=Column(JSONB, nullable=False))
-    start_date: date = Field(nullable=False)
-    end_date: Optional[date] = None
-    every_n_days: int = Field(default=1, nullable=False)
-    is_active: bool = Field(default=True, nullable=False)
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
+    medicine_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("medicines.id", ondelete="CASCADE")
+    )
+    slot_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("slots.id", ondelete="CASCADE"))
+    times: Mapped[list[Any]] = mapped_column(JSONB)
+    days_of_week: Mapped[list[Any]] = mapped_column(
+        JSONB, server_default=text("'[1, 2, 3, 4, 5, 6, 7]'::jsonb")
+    )
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    every_n_days: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
 
-    # table relations for schedule
-    medicine: Medicine = Relationship(back_populates="schedules")
-    slot: Slot = Relationship(back_populates="schedules")
-    dose_logs: List["DoseLog"] = Relationship(back_populates="schedule", cascade_delete=True)
+    medicine: Mapped[Medicine] = relationship(back_populates="schedules")
+    slot: Mapped[Slot] = relationship(back_populates="schedules")
+    dose_logs: Mapped[list["DoseLog"]] = relationship(back_populates="schedule", cascade="all, delete-orphan")
 
 
-class DoseLog(SQLModel, table=True):
+class DoseLog(Base):
     __tablename__ = "dose_logs"
+    __table_args__ = (
+        UniqueConstraint("schedule_id", "scheduled_at", name="dose_logs_schedule_id_scheduled_at_key"),
+        CheckConstraint(
+            "source = ANY (ARRAY['device'::text, 'app'::text, 'auto'::text])", name="dose_logs_source_check"
+        ),
+        CheckConstraint(
+            "status = ANY (ARRAY['pending'::text, 'taken'::text, 'missed'::text, "
+            "'skipped'::text, 'late'::text])",
+            name="dose_logs_status_check",
+        ),
+        Index("idx_dose_logs_due", "scheduled_at", postgresql_where=text("status = 'pending'::text")),
+        Index("idx_dose_logs_history", "schedule_id", text("scheduled_at DESC")),
+    )
 
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    schedule_id: uuid.UUID = Field(foreign_key="schedules.id", nullable=False, ondelete="CASCADE")
-    scheduled_at: datetime = Field(nullable=False)
-    taken_at: Optional[datetime] = None
-    status: str = Field(default="pending", nullable=False)  # pending, taken, missed, skipped, late
-    source: Optional[str] = None  # device, app, auto
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
+    schedule_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("schedules.id", ondelete="CASCADE")
+    )
+    scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(Text, server_default=text("'pending'"))
+    source: Mapped[str | None] = mapped_column(Text)
 
-    # table relations for doseLogs
-    schedule: Schedule = Relationship(back_populates="dose_logs")
-    device_events: List[DeviceEvent] = Relationship(back_populates="matched_dose")
+    schedule: Mapped[Schedule] = relationship(back_populates="dose_logs")
 
 
+class ScheduleEvent(Base):
+    __tablename__ = "schedule_events"
+    # The table was renamed from device_events; its constraint/index names kept the old prefix.
+    __table_args__ = (
+        UniqueConstraint(
+            "device_id",
+            "slot_number",
+            "type",
+            "occurred_at",
+            name="device_events_device_id_slot_number_type_occurred_at_key",
+            postgresql_nulls_not_distinct=True,  # migration 0002
+        ),
+        CheckConstraint(
+            "type = ANY (ARRAY['slot_opened'::text, 'slot_closed'::text, 'reminder_started'::text, "
+            "'reminder_ignored'::text, 'sensor_error'::text])",
+            name="device_events_type_check",
+        ),
+        Index("idx_device_events_schedule", "schedule_id"),
+    )
 
-class Caregiver(SQLModel, table=True):
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
+    device_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("devices.id", ondelete="CASCADE")
+    )
+    slot_number: Mapped[int | None] = mapped_column(Integer)
+    type: Mapped[str] = mapped_column(Text)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    matched_dose_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("dose_logs.id", ondelete="SET NULL")
+    )
+    schedule_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("schedules.id", ondelete="SET NULL")
+    )
+
+    device: Mapped[Device] = relationship(back_populates="events")
+    matched_dose: Mapped[DoseLog | None] = relationship()
+    schedule: Mapped[Schedule | None] = relationship()
+
+
+class Caregiver(Base):
     __tablename__ = "caregivers"
+    __table_args__ = (
+        UniqueConstraint("patient_id", "caregiver_id", name="caregivers_patient_id_caregiver_id_key"),
+        CheckConstraint("patient_id <> caregiver_id", name="caregivers_check"),
+    )
 
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    patient_id: uuid.UUID = Field(foreign_key="users.id", nullable=False, ondelete="CASCADE")
-    caregiver_id: uuid.UUID = Field(foreign_key="users.id", nullable=False, ondelete="CASCADE") 
-    notify_on_missed: bool = Field(default=True, nullable=False)
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE")
+    )
+    caregiver_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE")
+    )
+    notify_on_missed: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+
+    patient: Mapped[User] = relationship(foreign_keys=[patient_id])
+    caregiver: Mapped[User] = relationship(foreign_keys=[caregiver_id])
 
 
-class Notification(SQLModel, table=True):
+class Notification(Base):
     __tablename__ = "notifications"
+    __table_args__ = (
+        CheckConstraint(
+            "type = ANY (ARRAY['dose_due'::text, 'dose_missed'::text, 'low_supply'::text, "
+            "'device_offline'::text, 'caregiver_missed'::text])",
+            name="notifications_type_check",
+        ),
+        Index("idx_notifications_user", "user_id", text("created_at DESC")),
+    )
 
-    id: str = Field(primary_key=True)  
-    user_id: uuid.UUID = Field(foreign_key="users.id", nullable=False, ondelete="CASCADE")
-    type: str = Field(nullable=False)  # dose_due, dose_missed, low_supply, device_offline, caregiver_missed
-    payload: dict = Field(sa_column=Column(JSONB, nullable=False))
-    created_at: datetime = Field(default_factory=datetime.utcnow, nullable=False)
-    read_at: Optional[datetime] = None
+    id: Mapped[str] = mapped_column(Text, primary_key=True)  # fixed key, e.g. dose_missed:<dose_id>
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"))
+    type: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    medicine_name: Mapped[str | None] = mapped_column(Text)
+    slot_number: Mapped[int | None] = mapped_column(Integer)
+    scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    patient_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE")
+    )
 
-    user: User = Relationship(back_populates="notifications")
+    user: Mapped[User] = relationship(back_populates="notifications", foreign_keys=[user_id])
+    patient: Mapped[User | None] = relationship(foreign_keys=[patient_id])

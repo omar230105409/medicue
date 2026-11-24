@@ -1,0 +1,39 @@
+from typing import Literal
+
+from pydantic import BaseModel, EmailStr, Field
+
+from app.schemas.common import FullName, Password, PhoneNumber, Timezone
+
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: Password
+    full_name: FullName
+    timezone: Timezone = "UTC"
+    phone_number: PhoneNumber | None = None
+    role: Literal[1, 2] = Field(
+        1, description="1 = patient, 2 = caregiver. Admin accounts are not self-registered."
+    )
+    consent: bool = Field(
+        description="The user accepts that MediCue stores their health data (Law 151/2020). Must be true."
+    )
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=1)
+
+
+class LogoutRequest(BaseModel):
+    refresh_token: str = Field(min_length=1)
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int = Field(description="Access token lifetime in seconds.")

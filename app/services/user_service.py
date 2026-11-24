@@ -1,52 +1,48 @@
-from datetime import datetime, timedelta, timezone
+"""Profile and reminder settings of the logged-in user."""
 
-from fastapi import HTTPException
-from sqlmodel import Session, select
+from sqlalchemy.orm import Session
 
-from app.config import settings
-from app.core.security import hash_password, hash_token, new_token, verify_password
-from app.models import RefreshToken, User, UserSettings
-from app.schemas.user import UserCreate, UserLogin
+from app.models import User, UserSettings
+from app.schemas.user import SettingsUpdate, UserUpdate
+from app.services import dose_generation
 
 
-def register(db: Session, data: UserCreate) -> User:
-    email = data.email.lower()
-    if db.exec(select(User).where(User.email == email)).first():
-        raise HTTPException(409, "Email is already registered")
-
-    user = User(
-        email=email,
-        password_hash=hash_password(data.password),
-        full_name=data.full_name,
-        timezone=data.timezone,
-        phone_number=data.phone_number,
-        role=1,                                  # the model has no default for role
-        created_at=datetime.now(timezone.utc),   # the model's default for created_at crashes
-    )
-    user.settings = UserSettings()  # default settings row
-    db.add(user)
+def update_user(db: Session, user: User, data: UserUpdate) -> User:
+    changes = data.model_dump(exclude_unset=True)
+    old_timezone = user.timezone
+    for field, value in changes.items():
+        if field in ("full_name", "timezone") and value is None:
+            continue  # required columns: null means "leave as is"
+        setattr(user, field, value)
+    if user.timezone != old_timezone:
+        # Dose times are local wall-clock times, so their UTC instants move with the timezone.
+        db.flush()
+        dose_generation.regenerate_for_user(db, user.id)
     db.commit()
     db.refresh(user)
     return user
 
 
-def login(db: Session, data: UserLogin) -> str:
-    user = db.exec(select(User).where(User.email == data.email.lower())).first()
-    if not user or not verify_password(data.password, user.password_hash):
-        raise HTTPException(401, "Wrong email or password")
-
-    token = new_token()
-    db.add(RefreshToken(
-        user_id=user.id,
-        token_hash=hash_token(token),
-        expires_at=datetime.now(timezone.utc) + timedelta(days=settings.TOKEN_EXPIRE_DAYS),
-    ))
+def delete_user(db: Session, user: User) -> None:
+    """Delete the account and all personal data (Law 151/2020). Bottles are unpaired, not deleted."""
+    db.delete(user)
     db.commit()
-    return token
 
 
-def logout(db: Session, token: str) -> None:
-    row = db.exec(select(RefreshToken).where(RefreshToken.token_hash == hash_token(token))).first()
-    if row and row.revoked_at is None:
-        row.revoked_at = datetime.now(timezone.utc)
+def get_settings(db: Session, user: User) -> UserSettings:
+    if user.settings is None:  # accounts created before settings rows existed
+        user.settings = UserSettings()
         db.commit()
+        db.refresh(user)
+    return user.settings
+
+
+def update_settings(db: Session, user: User, data: SettingsUpdate) -> UserSettings:
+    current = get_settings(db, user)
+    for field, value in data.model_dump(exclude_unset=True).items():
+        if value is None and field not in ("quiet_hours_start", "quiet_hours_end"):
+            continue  # non-nullable columns: null means "leave as is"
+        setattr(current, field, value)
+    db.commit()
+    db.refresh(current)
+    return current

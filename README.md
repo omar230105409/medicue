@@ -1,2 +1,207 @@
-# medicue_backend
-a graduation project backend for a smart healthcare system
+# MediCue backend
+
+MediCue is a graduation project: a smart pill bottle, a Flutter companion app and (in Term 2) a wearable,
+backed by this FastAPI service. The backend stores users, medicines, bottles and their slots, and medication
+schedules; it generates the expected doses, receives open/close events from the bottle, marks doses as
+taken, late or missed, and notifies the patient and linked caregivers. MediCue is an **educational assistive
+monitoring system**: everything it reports is informational, and it never diagnoses.
+
+The full design, API contract and roadmap are in [docs/BACKEND_PLAN.md](docs/BACKEND_PLAN.md); what changed
+from the team design document and why is in [docs/PLAN_CHANGES_REPORT.md](docs/PLAN_CHANGES_REPORT.md).
+
+## Tech stack
+
+- Python 3.12+, FastAPI, Pydantic v2, pydantic-settings
+- SQLAlchemy 2.0 (synchronous) + psycopg 3, Alembic migrations
+- PostgreSQL 18 (`db/mydb.sql` is the team's schema dump; Alembic revision `0001` is that baseline)
+- PyJWT + pwdlib[bcrypt] for auth, APScheduler 3.11 for background jobs
+- pytest + pytest-cov + httpx (`TestClient`) + time-machine; Ruff for lint and format; pre-commit; GitHub Actions
+
+## Project structure
+
+```
+.
+├─ .env.example            settings template (copy to .env)
+├─ pyproject.toml          project metadata + Ruff / pytest / coverage config
+├─ requirements.txt        runtime dependencies
+├─ requirements-dev.txt    runtime + test/lint dependencies
+├─ docker-compose.yml  Dockerfile    db (postgres:18), api, worker
+├─ alembic.ini  alembic/versions/    0001 baseline (= db/mydb.sql), 0002 Term 1 fixes, ...
+├─ db/mydb.sql             PostgreSQL 18 schema dump (generated; do not hand-edit)
+├─ app/
+│  ├─ main.py              FastAPI app, routers under /api/v1, CORS, /health, error handlers
+│  ├─ config.py            settings read from the environment / .env
+│  ├─ database.py          engine, SessionLocal, Base, get_db
+│  ├─ models.py            SQLAlchemy models mirroring the dump
+│  ├─ constants.py
+│  ├─ exceptions.py        domain exceptions (NotFound, Conflict, Forbidden, ...)
+│  ├─ jobs.py, worker.py   background jobs and the worker process (python -m app.worker)
+│  ├─ core/                security.py, deps.py
+│  ├─ schemas/             Pydantic request/response models
+│  ├─ services/            business logic and queries (no HTTP here)
+│  └─ routers/             HTTP endpoints (one service call per route)
+├─ scripts/                seed.py, bottle_sim.py
+├─ tests/                  conftest.py + one test file per area
+└─ docs/                   BACKEND_PLAN.md, PLAN_CHANGES_REPORT.md
+```
+
+Some of these files arrive during Term 1 (see section 8 of the plan); folder ownership is in section 3.
+
+## Local setup
+
+You need Python 3.12 or newer and PostgreSQL 18 (installed locally, or the `db` service from Docker Compose).
+
+**1. Virtual environment and dependencies**
+
+Windows (PowerShell):
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+Copy-Item .env.example .env
+```
+
+Linux / macOS:
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env
+```
+
+Then edit `.env`: set `DATABASE_URL` and `TEST_DATABASE_URL` to your PostgreSQL user and password, and set
+`JWT_SECRET` to a long random string (for example `python -c "import secrets; print(secrets.token_urlsafe(48))"`).
+Never commit `.env`.
+
+**2. Databases**
+
+Create two empty databases, one for development and one for the test suite:
+
+```bash
+psql -U postgres -c "CREATE DATABASE medicue;"
+psql -U postgres -c "CREATE DATABASE medicue_test;"
+```
+
+**3. Schema**
+
+On an empty `medicue` database, let Alembic build everything (revision `0001` loads `db/mydb.sql`):
+
+```bash
+alembic upgrade head
+```
+
+If you already restored `db/mydb.sql` into `medicue` with psql 18, mark the baseline as applied instead of
+running it again, then apply the later migrations:
+
+```bash
+alembic stamp 0001
+alembic upgrade head
+```
+
+You do not need to migrate `medicue_test` by hand: the test session runs `alembic upgrade head` on
+`TEST_DATABASE_URL` itself.
+
+**After every `git pull`, run `alembic upgrade head` again.** New migrations add columns the code
+expects; skipping this gives 500 errors such as `column devices.pairing_failed_attempts does not exist`
+even though the tests pass (they build a fresh test database).
+
+## Run the API
+
+```bash
+uvicorn app.main:app --reload
+```
+
+- Swagger UI: <http://127.0.0.1:8000/docs>
+- Health check: `GET /api/v1/health` (also answered at `/health`, hidden from the docs)
+- All app routes live under the `/api/v1` prefix, e.g. `/api/v1/auth/login`; the bottle uses `/device-api`.
+
+Background jobs (missed-dose detection, dose generation, device-offline alerts) run in a separate worker
+process; see [Background worker](#background-worker).
+
+## Background worker
+
+Scheduled jobs live in `app/jobs.py` (the `JOBS` registry) and run in their own process:
+
+```bash
+python -m app.worker        # uses DATABASE_URL from .env; Ctrl+C (or SIGTERM) stops it gracefully
+```
+
+| Job | When | What |
+|---|---|---|
+| `generate_pending_doses` | at start, then every 60 min | pending doses for today and tomorrow in each patient's timezone |
+| `mark_missed_doses` | every 60 s | `pending` doses past their window → `missed` |
+
+Run **one** worker per database. Each run takes a PostgreSQL advisory lock named after the job
+(`pg_try_advisory_xact_lock`), so if a second worker is started by mistake it logs
+"skipped, another worker holds the lock" instead of doing the work twice. A failing run is rolled back and
+logged; the scheduler keeps going. In Docker Compose the `worker` service does this for you.
+
+## Bottle simulator
+
+`scripts/bottle_sim.py` talks to the device API exactly like the ESP32 firmware, so you can test the
+bottle flow without hardware. Start the API, run `python -m scripts.seed` once and copy a bottle's
+serial (`MC-0001` .. `MC-0003`) and device secret from its output (`--reset-secret MC-0001` prints a new
+one). Pair the bottle and add a schedule in the app (or Swagger) so it has doses.
+
+```bash
+export BOTTLE_SECRET=<device secret>      # or pass --secret on every call
+python -m scripts.bottle_sim --serial MC-0001 schedule                      # settings + doses of the next 24 h
+python -m scripts.bottle_sim --serial MC-0001 heartbeat                     # marks the bottle online
+python -m scripts.bottle_sim --serial MC-0001 take --slot 1                 # open + close slot 1 now
+python -m scripts.bottle_sim --serial MC-0001 take --slot 1 --at 2026-11-26T06:10:00Z
+python -m scripts.bottle_sim --serial MC-0001 offline --slot 1 --minutes-ago 30   # late batch upload
+python -m scripts.bottle_sim --serial MC-0001 resend --slot 1               # same events twice -> duplicates
+python -m scripts.bottle_sim --serial MC-0001 run --every 30 --auto-take    # demo loop, Ctrl+C to stop
+```
+
+`--base-url` defaults to `http://127.0.0.1:8000`. `run --auto-take` takes each due dose a random 0–20 min
+after its time (by the server's clock); add `--max-loops N` to stop after N polls and `--seed N` for
+repeatable delays. The command exits with code 1 and a message on a wrong serial/secret (401), any other
+HTTP error, or when the API cannot be reached.
+
+## Tests and coverage
+
+`TEST_DATABASE_URL` must point to the `medicue_test` database.
+
+```bash
+pytest                                            # all tests
+pytest --cov=app --cov-report=term-missing        # with a coverage report
+pytest --cov=app --cov-report=html                # browsable report in htmlcov/
+```
+
+Coverage settings (branch coverage, omitted files) are in `pyproject.toml`. The target is ≥ 95 %; CI reports
+coverage now and the gate is switched on from Phase 3.
+
+## Lint and format
+
+```bash
+ruff check .            # lint
+ruff check . --fix      # lint and apply safe fixes
+ruff format .           # format
+pre-commit install      # once per clone: run Ruff and basic file checks on every commit
+pre-commit run --all-files
+```
+
+CI runs `ruff check .` and `ruff format --check .`, so run both before pushing.
+
+## Docker Compose
+
+`docker-compose.yml` defines `db` (postgres:18), `api` and `worker`. With a filled-in `.env`:
+
+```bash
+docker compose up --build        # start the stack
+docker compose up -d db          # only PostgreSQL, if you run the API from your venv
+docker compose down              # stop (add -v to also delete the database volume)
+```
+
+Check `docker-compose.yml` for the published ports and the database URL the containers use.
+
+## Team workflow
+
+- Never push straight to `main`. Create a feature branch per task (e.g. `feat/auth-refresh`, `fix/dose-window`).
+- Open a pull request; it needs **one approving review** and a **green CI run** (lint, format, tests) before merge.
+- If a change touches a contract in `docs/BACKEND_PLAN.md` (API, database, domain rules), update the plan in the
+  same PR. Schema changes go in a new Alembic migration; never edit `db/mydb.sql` or an applied migration.
+- Keep secrets out of git: only `.env.example` is committed.
