@@ -300,6 +300,19 @@ def test_rule4_pills_from_a_slot_with_no_dose_due(bottle, db, camera):
     assert fresh(db, Slot, bottle.slot2).pills_remaining == 9
 
 
+def test_rule4_does_not_name_a_dose_taken_in_the_same_photo(bottle, db, camera):
+    baseline(db, bottle.device, {1: 10, 2: 10})
+    open_drawer(db, bottle.device)
+    photo = take_photo(db, camera, bottle.device, {1: (9, 0.95), 2: (9, 0.95)})
+
+    assert fresh(db, DoseLog, bottle.due).status in ("taken", "late")  # Glucophage taken in this photo
+    note = notes(db)[f"wrong_slot:{photo.id}:2"]
+    assert note.details is None
+    assert NotificationOut.model_validate(note).message == (
+        "You took Concor from slot 2, but it isn't due now. Check which medicine is due."
+    )
+
+
 def test_rule4_names_the_earliest_dose_due_elsewhere(frozen_now, db, user, camera):
     bottle = make_bottle(db, user, concor_at="09:50", slots=3)  # Glucophage 09:55, Concor 09:50
     slot3 = next(slot for slot in bottle.device.slots if slot.slot_number == 3)

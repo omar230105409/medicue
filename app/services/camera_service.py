@@ -273,10 +273,14 @@ def _apply_readings(
             continue  # the layout has more slots than this bottle
         dose, moment = _due_dose(db, slot, moments)
         results.append(_SlotResult(row, slot, _previous_count(db, snapshot, row.slot_number), dose, moment))
+    # Doses still due after this photo (for naming them in a wrong-slot warning). A slot that lost pills in
+    # this same photo is being taken now, so it doesn't count as "due elsewhere".
     due = {
         result.slot.slot_number: result.dose
         for result in results
-        if result.dose is not None and result.dose.status in dose_service.OPEN_STATUSES
+        if result.dose is not None
+        and result.dose.status in dose_service.OPEN_STATUSES
+        and not (result.removed is not None and result.removed > 0)
     }
 
     fallback = [
