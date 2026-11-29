@@ -46,9 +46,10 @@ filterwarnings = [
 # ---------------------------------------------------------------- Coverage
 
 [tool.coverage.run]
-source = ["app", "scripts"]
+source = ["app", "scripts", "computer_vision"]
 branch = true
-omit = ["*/__main__.py"]
+# computer_vision/training/ runs on Colab/Kaggle with its own packages; CI never imports it.
+omit = ["*/__main__.py", "computer_vision/training/*"]
 
 [tool.coverage.report]
 show_missing = true

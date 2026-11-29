@@ -1,0 +1,33 @@
+{
+  "_comment": [
+    "Drawer layout for hardware version drawer-v1.",
+    "PLACEHOLDER NUMBERS: the hardware team measures the real drawer and replaces them (task H5).",
+    "All positions are pixels in the canonical (aligned) image: the drawer seen straight from above,",
+    "1000 x 640 px, origin top-left, x to the right, y down: 5.6 px per mm for a 178 x 114 mm drawer.",
+    "markers: ArUco DICT_4X4_50 ids 0-3, one per corner. x, y = top-left corner of the black square,",
+    "size = side of the black square (a white quiet zone of at least 1/4 of the size must surround it).",
+    "slots: the inside of each compartment, excluding the dividers. A pocket belongs to the slot that",
+    "contains the centre of its box.",
+    "floor_max_gray: brightest gray value (0-255) of the empty drawer floor; brighter pixels in a slot",
+    "mean something is lying there."
+  ],
+  "hardware_version": "drawer-v1",
+  "width": 1000,
+  "height": 640,
+  "aruco_dictionary": "DICT_4X4_50",
+  "marker_size_mm": 10,
+  "min_markers": 3,
+  "markers": [
+    {"id": 0, "corner": "top-left", "x": 14, "y": 14, "size": 56},
+    {"id": 1, "corner": "top-right", "x": 930, "y": 14, "size": 56},
+    {"id": 2, "corner": "bottom-right", "x": 930, "y": 570, "size": 56},
+    {"id": 3, "corner": "bottom-left", "x": 14, "y": 570, "size": 56}
+  ],
+  "slots": [
+    {"slot_number": 1, "x": 92, "y": 20, "w": 196, "h": 600},
+    {"slot_number": 2, "x": 300, "y": 20, "w": 196, "h": 600},
+    {"slot_number": 3, "x": 508, "y": 20, "w": 196, "h": 600},
+    {"slot_number": 4, "x": 716, "y": 20, "w": 196, "h": 600}
+  ],
+  "floor_max_gray": 110
+}

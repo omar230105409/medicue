@@ -1,0 +1,150 @@
+"""read_photo and get_counter: the two functions the backend worker calls.
+
+read_photo(jpeg, hardware_version, counter):
+1. load the drawer layout for the bottle's hardware version (unknown version -> LayoutError);
+2. decode the JPEG (bad bytes -> aligned=False, "not a JPEG" / "decode failed");
+3. find the ArUco markers and warp the photo to the canonical layout (too few markers -> aligned=False);
+4. run the counter ONCE on the whole aligned drawer image and give each pocket to the slot that contains
+   the centre of its box. A pocket lying across a divider is therefore counted once, never twice, and a
+   pocket whose centre is outside every slot (on a divider, on a marker) is ignored;
+5. summarise each slot: pills_left = full_front + full_back, pockets_used = empty_front + empty_back, so
+   turning a strip over never changes pills_left.
+
+The backend decides what "unreadable" means with its own threshold (camera_confidence_min): here
+pills_left is None only when the slot is physically unreadable (black or blown-out crop).
+"""
+
+import threading
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Literal
+
+import cv2
+import numpy as np
+
+from computer_vision.runtime.align import align_drawer
+from computer_vision.runtime.layouts import DrawerLayout, SlotRect, load_layout
+from computer_vision.runtime.types import PhotoReading, Pocket, PocketCounter, SlotReading, StripSide
+
+SIDE_MAJORITY = 0.8  # share of pockets that must agree for strip_side "front" / "back"
+LOW_SCORE = 0.5  # pockets below this score make the slot less certain
+LOW_SCORE_FACTOR = 0.9  # confidence is multiplied by this once per low-score pocket
+MIXED_FACTOR = 0.7  # extra penalty when the pockets disagree about the side
+EMPTY_SLOT_CONFIDENCE = 0.95  # no pockets and nothing lying in the slot
+CLUTTERED_SLOT_CONFIDENCE = 0.3  # no pockets found but something is lying in the slot
+CLUTTER_SHARE = 0.08  # share of bright pixels above which a slot without pockets isn't empty
+UNREADABLE_SHARE = 0.3  # share of black (outside the photo, covered lens) or blown-out pixels
+JPEG_MAGIC = b"\xff\xd8\xff"
+
+_counters: dict[tuple[str, Path | None], PocketCounter] = {}
+_counters_lock = threading.Lock()
+
+
+def get_counter(name: Literal["opencv", "onnx"], model_path: Path | None = None) -> PocketCounter:
+    """The counter for VISION_COUNTER / VISION_MODEL_PATH, built once and reused (models are slow to load).
+
+    Raises ValueError for an unknown name or a missing model path, FileNotFoundError if the model file
+    doesn't exist.
+    """
+    if name == "opencv":
+        key: tuple[str, Path | None] = ("opencv", None)
+    elif name == "onnx":
+        if model_path is None:
+            raise ValueError("the onnx counter needs a model path (set VISION_MODEL_PATH)")
+        path = Path(model_path).resolve()
+        if not path.is_file():
+            raise FileNotFoundError(f"ONNX model not found: {path}")
+        key = ("onnx", path)
+    else:
+        raise ValueError(f"unknown counter {name!r} (use 'opencv' or 'onnx')")
+
+    with _counters_lock:
+        if key not in _counters:
+            if name == "opencv":
+                from computer_vision.runtime.counters.opencv_counter import OpenCvCounter
+
+                _counters[key] = OpenCvCounter()
+            else:
+                from computer_vision.runtime.counters.onnx_counter import OnnxCounter
+
+                _counters[key] = OnnxCounter(key[1])
+        return _counters[key]
+
+
+def read_photo(jpeg: bytes, hardware_version: str, counter: PocketCounter) -> PhotoReading:
+    """Count the pills in every slot of one drawer photo. Never raises for a bad photo."""
+    layout = load_layout(hardware_version)
+    version = counter.version
+    image, error = decode_jpeg(jpeg)
+    if image is None:
+        return PhotoReading(model_version=version, aligned=False, error=error)
+
+    alignment = align_drawer(image, layout)
+    if alignment.image is None:
+        return PhotoReading(model_version=version, aligned=False, error=alignment.error)
+
+    pockets = counter.find_pockets(alignment.image)
+    slots = [read_slot(alignment.image, slot, pockets, layout) for slot in layout.slots]
+    return PhotoReading(model_version=version, aligned=True, slots=slots)
+
+
+def decode_jpeg(jpeg: bytes) -> tuple[np.ndarray | None, str | None]:
+    """BGR image, or None and the reason."""
+    if not isinstance(jpeg, bytes | bytearray | memoryview) or bytes(jpeg[:3]) != JPEG_MAGIC:
+        return None, "not a JPEG"
+    image = cv2.imdecode(np.frombuffer(jpeg, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if image is None or image.size == 0:
+        return None, "decode failed"
+    return image, None
+
+
+def read_slot(
+    aligned: np.ndarray, slot: SlotRect, pockets: Sequence[Pocket], layout: DrawerLayout
+) -> SlotReading:
+    """The reading for one slot from the pockets found in the whole aligned image."""
+    crop = aligned[slot.y : slot.y + slot.h, slot.x : slot.x + slot.w]
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    black, blown = float(np.mean(gray <= 3)), float(np.mean(gray >= 252))
+    if black > UNREADABLE_SHARE or blown > UNREADABLE_SHARE:
+        return SlotReading(slot.slot_number, None, None, "none", 0.0)
+
+    mine = [p for p in pockets if slot.contains((p.box[0] + p.box[2]) / 2, (p.box[1] + p.box[3]) / 2)]
+    if not mine:
+        cluttered = float(np.mean(gray > layout.floor_max_gray)) > CLUTTER_SHARE
+        confidence = CLUTTERED_SLOT_CONFIDENCE if cluttered else EMPTY_SLOT_CONFIDENCE
+        return SlotReading(slot.slot_number, 0, 0, "none", confidence)
+    return summarise(slot.slot_number, mine)
+
+
+def summarise(slot_number: int, pockets: Sequence[Pocket]) -> SlotReading:
+    """Counts, strip side and confidence for the pockets of one slot (at least one pocket)."""
+    full = sum(p.cls.startswith("full_") for p in pockets)
+    front = sum(p.cls.endswith("_front") for p in pockets)
+    back = len(pockets) - front
+    side, agreement = strip_side(front, back)
+
+    confidence = sum(p.score for p in pockets) / len(pockets)
+    confidence *= LOW_SCORE_FACTOR ** sum(p.score < LOW_SCORE for p in pockets)
+    confidence *= agreement
+    if side == "mixed":
+        confidence *= MIXED_FACTOR
+    return SlotReading(
+        slot_number=slot_number,
+        pills_left=full,
+        pockets_used=len(pockets) - full,
+        strip_side=side,
+        confidence=round(min(1.0, max(0.0, confidence)), 3),
+    )
+
+
+def strip_side(front: int, back: int) -> tuple[StripSide, float]:
+    """Which side of the strip faces the camera, and the share of pockets that agree with the majority."""
+    total = front + back
+    if total == 0:
+        return "none", 1.0
+    agreement = max(front, back) / total
+    if front / total >= SIDE_MAJORITY:
+        return "front", agreement
+    if back / total >= SIDE_MAJORITY:
+        return "back", agreement
+    return "mixed", agreement
