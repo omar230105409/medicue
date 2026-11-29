@@ -199,6 +199,23 @@ docker compose down              # stop (add -v to also delete the database volu
 
 Check `docker-compose.yml` for the published ports and the database URL the containers use.
 
+## Database on Supabase
+
+The team database is hosted on Supabase (project `jxsxacnphmofawbvgdpt`, region eu-west-1). Supabase is plain
+PostgreSQL, so the backend only needs `DATABASE_URL`:
+
+- Use the **Session pooler** string from Supabase > Connect (`aws-1-eu-west-1.pooler.supabase.com:5432`,
+  user `postgres.jxsxacnphmofawbvgdpt`). The direct `db.jxsxacnphmofawbvgdpt.supabase.co` host is IPv6-only and
+  most home networks and hosting providers can't reach it.
+- Use the `postgresql+psycopg://` prefix and add `?sslmode=require`. Percent-encode special characters in the
+  password (`@` → `%40`).
+- Don't use the Transaction pooler (port 6543): it breaks the prepared statements psycopg uses.
+- Build or update the tables with `alembic upgrade head`, exactly as locally.
+- Migration `0004` turns on row-level security for every table. Supabase exposes the `public` schema through
+  its Data API with a public key, so without RLS anyone could read `users`. The backend connects as the table
+  owner, which RLS doesn't restrict. Every new table must enable RLS in its own migration; a test checks this.
+- Keep `TEST_DATABASE_URL` on a local database: the test suite drops and rebuilds its schema on every run.
+
 ## Flutter app (`frontend/`)
 
 On the `integration-v1` branch, `frontend/` holds the Flutter app from
