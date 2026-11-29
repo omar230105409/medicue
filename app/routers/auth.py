@@ -1,11 +1,26 @@
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
 from sqlalchemy.orm import Session
 
-from app.core.rate_limit import LOGIN_LIMIT, REGISTER_LIMIT, limiter
+from app.core.rate_limit import (
+    FORGOT_PASSWORD_LIMIT,
+    LOGIN_LIMIT,
+    REGISTER_LIMIT,
+    RESET_PASSWORD_LIMIT,
+    limiter,
+)
 from app.database import get_db
-from app.schemas.auth import LoginRequest, LogoutRequest, RefreshRequest, RegisterRequest, TokenResponse
+from app.schemas.auth import (
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
+    LoginRequest,
+    LogoutRequest,
+    RefreshRequest,
+    RegisterRequest,
+    ResetPasswordRequest,
+    TokenResponse,
+)
 from app.schemas.user import UserOut
-from app.services import auth_service
+from app.services import auth_service, password_reset_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -34,3 +49,29 @@ def refresh(data: RefreshRequest, db: Session = Depends(get_db)):
 def logout(data: LogoutRequest, db: Session = Depends(get_db)):
     """Revoke the refresh token. Safe to call twice."""
     auth_service.logout(db, data.refresh_token)
+
+
+@router.post("/forgot-password", response_model=ForgotPasswordResponse, status_code=status.HTTP_202_ACCEPTED)
+@limiter.limit(FORGOT_PASSWORD_LIMIT)
+def forgot_password(
+    request: Request,
+    data: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """Email a 6-digit reset code (valid 15 minutes). Always 202 with the same body, so the answer
+    never reveals whether the email has an account. At most 3 codes per account per hour and
+    5 requests per minute per IP. The email is sent after the response, so timing gives nothing away."""
+    message = password_reset_service.request_reset(db, data.email)
+    if message is not None:
+        background_tasks.add_task(password_reset_service.deliver, message)
+    return ForgotPasswordResponse(message=password_reset_service.FORGOT_PASSWORD_MESSAGE)
+
+
+@router.post("/reset-password", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit(RESET_PASSWORD_LIMIT)
+def reset_password(request: Request, data: ResetPasswordRequest, db: Session = Depends(get_db)):
+    """Set a new password with the emailed code, then log out every session of the account.
+    Any wrong, expired, used or burnt code (or unknown email) gives 400 INVALID_RESET_CODE.
+    A code dies after 5 wrong guesses. Limited to 10 per minute per IP."""
+    password_reset_service.reset_password(db, data)

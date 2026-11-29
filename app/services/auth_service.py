@@ -83,7 +83,8 @@ def login(db: Session, data: LoginRequest) -> TokenResponse:
     return _issue_tokens(db, user)
 
 
-def _revoke_all(db: Session, user_id) -> None:
+def revoke_all_sessions(db: Session, user_id) -> None:
+    """Revoke every live refresh token of the user (log out everywhere). The caller commits."""
     db.execute(
         update(RefreshToken)
         .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
@@ -103,7 +104,7 @@ def refresh(db: Session, raw_token: str) -> TokenResponse:
     if row is None:
         raise Unauthorized("Invalid refresh token.", code="REFRESH_INVALID")
     if row.revoked_at is not None:
-        _revoke_all(db, row.user_id)
+        revoke_all_sessions(db, row.user_id)
         db.commit()
         raise Unauthorized("This refresh token was already used. Please log in again.", code="REFRESH_REUSED")
     if row.expires_at <= _now():
