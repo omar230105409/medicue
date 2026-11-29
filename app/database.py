@@ -1,4 +1,5 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -21,3 +22,9 @@ def get_db() -> Iterator[Session]:
         yield db
     finally:
         db.close()
+
+
+def get_session_factory() -> Callable[[], AbstractContextManager[Session]]:
+    """FastAPI dependency for work that runs after the response (background tasks), which must open its
+    own session because the request's session is closed by then. Tests override it."""
+    return SessionLocal

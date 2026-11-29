@@ -8,7 +8,7 @@ from app.core.rate_limit import (
     RESET_PASSWORD_LIMIT,
     limiter,
 )
-from app.database import get_db
+from app.database import get_db, get_session_factory
 from app.schemas.auth import (
     ForgotPasswordRequest,
     ForgotPasswordResponse,
@@ -57,14 +57,13 @@ def forgot_password(
     request: Request,
     data: ForgotPasswordRequest,
     background_tasks: BackgroundTasks,
-    db: Session = Depends(get_db),
+    session_factory=Depends(get_session_factory),
 ):
     """Email a 6-digit reset code (valid 15 minutes). Always 202 with the same body, so the answer
     never reveals whether the email has an account. At most 3 codes per account per hour and
-    5 requests per minute per IP. The email is sent after the response, so timing gives nothing away."""
-    message = password_reset_service.request_reset(db, data.email)
-    if message is not None:
-        background_tasks.add_task(password_reset_service.deliver, message)
+    5 requests per minute per IP. The account lookup, the code and the email all happen after the
+    response, so timing gives nothing away either."""
+    background_tasks.add_task(password_reset_service.request_and_deliver, session_factory, data.email)
     return ForgotPasswordResponse(message=password_reset_service.FORGOT_PASSWORD_MESSAGE)
 
 

@@ -32,3 +32,9 @@ def test_the_backend_still_reads_and_writes_with_rls_on(db):
     """RLS doesn't limit the table owner, which is the role the backend connects as."""
     db.execute(text("insert into medicine_catalog (name) values ('RLS check')"))
     assert db.execute(text("select count(*) from medicine_catalog where name = 'RLS check'")).scalar() == 1
+
+
+def test_background_tasks_get_their_own_session_factory():
+    from app.database import SessionLocal, get_session_factory
+
+    assert get_session_factory() is SessionLocal

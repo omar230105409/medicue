@@ -9,9 +9,13 @@
 * A successful reset revokes every refresh token of the user (log out everywhere).
 """
 
+import hashlib
+import hmac
 import html
 import logging
 import secrets
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -19,7 +23,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.core.security import hash_password, hash_token, verify_token_hash
+from app.core.security import hash_password
 from app.exceptions import BadRequest
 from app.models import PasswordResetCode, User
 from app.schemas.auth import ResetPasswordRequest
@@ -44,6 +48,17 @@ class OutgoingEmail:
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def hash_code(code: str) -> str:
+    """Keyed hash (HMAC-SHA256 with the server secret) of a reset code.
+
+    A 6-digit code has only a million values, so a plain SHA-256 could be reversed from a leaked database
+    in seconds; without the secret, the stored hash is useless.
+    """
+    return hmac.new(
+        settings.jwt_secret.encode(), b"password-reset:" + code.encode(), hashlib.sha256
+    ).hexdigest()
 
 
 def generate_code() -> str:
@@ -87,7 +102,8 @@ def request_reset(db: Session, email: str) -> OutgoingEmail | None:
     Returns None (and sends nothing) for an unknown email or when the hourly limit is reached;
     the caller answers the same way in every case.
     """
-    user = db.scalar(select(User).where(User.email == email.lower()))
+    # Lock the user row so two simultaneous requests can't both pass the hourly limit below.
+    user = db.scalar(select(User).where(User.email == email.lower()).with_for_update())
     if user is None:
         return None
     now = _now()
@@ -114,13 +130,25 @@ def request_reset(db: Session, email: str) -> OutgoingEmail | None:
     db.add(
         PasswordResetCode(
             user_id=user.id,
-            code_hash=hash_token(code),
+            code_hash=hash_code(code),
             created_at=now,
             expires_at=now + timedelta(minutes=settings.password_reset_code_minutes),
         )
     )
     db.commit()
     return build_reset_email(user, code)
+
+
+def request_and_deliver(session_factory: Callable[[], AbstractContextManager[Session]], email: str) -> None:
+    """Background task behind POST /auth/forgot-password: create the code and send the email.
+
+    Everything that depends on whether the account exists runs here, after the response, so the API
+    answers known and unknown emails with the same work and the same timing.
+    """
+    with session_factory() as db:
+        message = request_reset(db, email)
+    if message is not None:
+        deliver(message)
 
 
 def deliver(message: OutgoingEmail) -> None:
@@ -156,7 +184,7 @@ def reset_password(db: Session, data: ResetPasswordRequest) -> None:
     )
     if row is None:
         raise _invalid()
-    if not verify_token_hash(data.code.strip(), row.code_hash):
+    if not hmac.compare_digest(hash_code(data.code.strip()), row.code_hash):
         row.failed_attempts += 1
         if row.failed_attempts >= settings.password_reset_max_attempts:
             row.expires_at = now  # burnt: the user must ask for a new code

@@ -11,9 +11,9 @@ import time_machine
 from sqlalchemy import select
 
 from app.config import settings
-from app.core.security import hash_token
 from app.models import PasswordResetCode, RefreshToken, User
 from app.services import email_service, password_reset_service
+from app.services.password_reset_service import hash_code
 from tests.conftest import PASSWORD, make_user
 
 FORGOT = "/api/v1/auth/forgot-password"
@@ -86,7 +86,7 @@ def test_forgot_password_emails_a_code_and_stores_only_its_hash(frozen_now, clie
     assert code in mail["html"] and "15 minutes" in mail["html"]
 
     row = db.scalar(select(PasswordResetCode).where(PasswordResetCode.user_id == user.id))
-    assert row.code_hash == hash_token(code) and code not in row.code_hash
+    assert row.code_hash == hash_code(code) and code not in row.code_hash
     assert row.expires_at == frozen_now + timedelta(minutes=15)
     assert row.used_at is None and row.failed_attempts == 0
 
