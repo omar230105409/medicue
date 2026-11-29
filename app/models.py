@@ -88,6 +88,19 @@ class RefreshToken(Base):
     user: Mapped[User] = relationship(back_populates="refresh_tokens")
 
 
+class PasswordResetCode(Base):  # migration 0005
+    __tablename__ = "password_reset_codes"
+    __table_args__ = (Index("idx_password_reset_codes_user", "user_id", text("created_at DESC")),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"))
+    code_hash: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failed_attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+
+
 class Device(Base):
     __tablename__ = "devices"
     __table_args__ = (Index("idx_devices_owner", "owner_id"),)
