@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -24,6 +25,25 @@ class Settings(BaseSettings):
 
     cors_origins: str = "*"
     rate_limit_enabled: bool = True
+
+    # Bottle camera (migration 0006, docs/CAMERA_VISION_PLAN.md).
+    # off: photo uploads are rejected (today's behaviour). shadow: photos are read and stored, but doses
+    # still follow the drawer/lid rule. on: camera readings decide the doses.
+    camera_mode: Literal["off", "shadow", "on"] = "off"
+    vision_counter: Literal["opencv", "onnx"] = "opencv"
+    vision_model_path: Path | None = None  # model.onnx from the ML team (computer_vision/README.md)
+    camera_confidence_min: float = 0.80
+    # No camera result this long after the drawer opened: the drawer rule decides instead.
+    camera_result_timeout_minutes: int = 2
+    default_hardware_version: str = "drawer-v1"  # picks the drawer layout in computer_vision/runtime/layouts
+    snapshot_max_bytes: int = 250_000
+    snapshot_retention_days: int = 7
+    snapshot_signed_url_seconds: int = 300
+    storage_backend: Literal["local", "supabase"] = "local"
+    storage_local_dir: Path = BASE_DIR / "var" / "snapshots"
+    supabase_url: str | None = None
+    supabase_service_role_key: str | None = None  # server only, never sent to the app
+    snapshot_bucket: str = "bottle-snapshots"
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -5,7 +5,7 @@ from datetime import datetime, time
 
 from pydantic import AwareDatetime, BaseModel, Field
 
-from app.constants import EventType
+from app.constants import DeviceEventType
 
 
 class DeviceSettingsOut(BaseModel):
@@ -38,7 +38,7 @@ class DeviceScheduleOut(BaseModel):
 
 class DeviceEventIn(BaseModel):
     slot_number: int | None = Field(None, ge=1, le=32)
-    type: EventType
+    type: DeviceEventType
     occurred_at: AwareDatetime = Field(description="Real time on the bottle, with timezone (UTC 'Z').")
 
 
