@@ -10,4 +10,6 @@ pyjwt==2.10.1
 pwdlib[bcrypt]==0.3.0
 apscheduler==3.11.1
 slowapi==0.1.9
+python-multipart==0.0.34  # multipart/form-data: bottle photo uploads
+httpx==0.28.1  # Supabase Storage client (snapshots)
 tzdata==2025.2

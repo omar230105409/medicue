@@ -1,9 +1,10 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from app.constants import NotificationType
+from app.services.notification_service import describe
 
 
 class NotificationOut(BaseModel):
@@ -17,7 +18,14 @@ class NotificationOut(BaseModel):
     medicine_name: str | None
     slot_number: int | None
     scheduled_at: datetime | None
-    patient_id: uuid.UUID | None = Field(description="Set on caregiver_missed: whose dose was missed.")
+    patient_id: uuid.UUID | None = Field(
+        description="Set on caregiver copies (caregiver_missed, possible_double_dose): whose dose it is."
+    )
+
+    @computed_field(description="The sentence to show, in English. Caregiver copies say 'Your patient'.")
+    @property
+    def message(self) -> str:
+        return describe(self.type, self.medicine_name, self.slot_number, self.patient_id)
 
 
 class UnreadCountOut(BaseModel):

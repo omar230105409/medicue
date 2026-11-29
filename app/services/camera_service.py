@@ -1,0 +1,482 @@
+"""Drawer photos -> pill counts -> dose decisions (docs/CAMERA_VISION_PLAN.md). Runs in the worker.
+
+After the drawer closes the bottle uploads one photo (a queued DeviceSnapshot). `classify_queued`
+reads it with computer_vision.runtime, stores one CameraReading per slot and compares each slot with its
+previous count: removed = previous pills_left - new pills_left. A reading is unreadable when pills_left
+is None or confidence < camera_confidence_min; a slot's first reading is only a baseline.
+
+A dose is "due" in a slot when its window contains the drawer opening before the photo (or, without
+one, the photo's captured_at). With CAMERA_MODE=on:
+
+1. due, removed == dose, readable           -> taken/late, verified_by camera; event pill_removed
+2. due, 0 < removed < dose, or == dose with
+   low confidence                           -> taken + needs_confirmation + dose_unconfirmed
+3. due, removed == 0 (strip only turned)    -> dose stays pending; event intake_not_seen
+4. removed > 0 from a slot with no dose due -> wrong_slot; event pill_removed without a match
+5. due, removed > dose                      -> taken + possible_double_dose (patient + caregivers)
+6. pills_left went up                       -> refill: no dose change
+7. due, unreadable                          -> event strip_unreadable + notification; the slot falls
+                                               back to the drawer rule (so does a first reading)
+8. photo not aligned / processing failed 3x / camera not usable / no result in time -> camera_error and
+   the drawer rule for the whole opening (event_service.decide_by_drawer)
+
+Every readable reading sets slot.pills_remaining to the count (low-supply alerts use it). With
+CAMERA_MODE=shadow the drawer rule already decided at drawer_opened; readings and camera events are
+still stored (matched_dose_id null) so the team can compare, but doses, counts and notifications don't
+change. A camera_error event (no slot) at an opening's time marks an opening the drawer rule decided.
+"""
+
+import logging
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from sqlalchemy import Select, exists, select
+from sqlalchemy.orm import Session, aliased
+
+from app import storage
+from app.config import settings
+from app.core.timeutil import utcnow
+from app.exceptions import Conflict
+from app.models import CameraReading, Device, DeviceSnapshot, DoseLog, ScheduleEvent, Slot
+from app.services import dose_service, event_service, notification_service
+
+logger = logging.getLogger(__name__)
+
+MAX_ATTEMPTS = 3
+BATCH_SIZE = 5
+OPENING_LOOKBACK = timedelta(minutes=30)  # the drawer opening a photo belongs to is at most this old
+FALLBACK_LOOKBACK = event_service.MAX_AGE  # openings synced late from an offline bottle still count
+
+
+# ---------------------------------------------------------------- computer vision (worker only)
+
+
+def read_photo(jpeg: bytes, hardware_version: str, counter: object):
+    """computer_vision.runtime.read_photo, imported on first use: it needs numpy/OpenCV, which only the
+    worker installs (requirements-worker.txt)."""
+    from computer_vision import runtime
+
+    return runtime.read_photo(jpeg, hardware_version, counter)
+
+
+def get_counter(name: str, model_path: Path | None) -> object:
+    from computer_vision import runtime
+
+    return runtime.get_counter(name, model_path)
+
+
+_counters: dict[tuple[str, Path | None], object] = {}
+
+
+def _counter() -> object:
+    """The pocket counter for the current settings, loaded once per worker (the ONNX model is big)."""
+    key = (settings.vision_counter, settings.vision_model_path)
+    if key not in _counters:
+        _counters[key] = get_counter(*key)
+    return _counters[key]
+
+
+# ---------------------------------------------------------------- lookups
+
+
+def _opening_before(db: Session, snapshot: DeviceSnapshot) -> ScheduleEvent | None:
+    """The latest drawer_opened of the bottle at most OPENING_LOOKBACK before the photo."""
+    return db.scalar(
+        select(ScheduleEvent)
+        .where(
+            ScheduleEvent.device_id == snapshot.device_id,
+            ScheduleEvent.type == "drawer_opened",
+            ScheduleEvent.occurred_at <= snapshot.captured_at,
+            ScheduleEvent.occurred_at >= snapshot.captured_at - OPENING_LOOKBACK,
+        )
+        .order_by(ScheduleEvent.occurred_at.desc())
+        .limit(1)
+    )
+
+
+def _decided_by_drawer(db: Session, device_id: uuid.UUID, at: datetime) -> bool:
+    """The drawer rule already decided the opening at `at` (its camera_error marker exists)."""
+    return db.scalar(
+        select(
+            exists().where(
+                ScheduleEvent.device_id == device_id,
+                ScheduleEvent.slot_number.is_(None),
+                ScheduleEvent.type == "camera_error",
+                ScheduleEvent.occurred_at == at,
+            )
+        )
+    )
+
+
+def _superseded(db: Session, snapshot: DeviceSnapshot) -> bool:
+    """A later photo of the bottle was already read: this one arrived out of order and its removals are
+    already counted in the later one."""
+    return db.scalar(
+        select(
+            exists().where(
+                DeviceSnapshot.device_id == snapshot.device_id,
+                DeviceSnapshot.trigger == "drawer_closed",
+                DeviceSnapshot.status == "done",
+                DeviceSnapshot.captured_at > snapshot.captured_at,
+            )
+        )
+    )
+
+
+def _previous_count(db: Session, snapshot: DeviceSnapshot, slot_number: int) -> int | None:
+    """pills_left of the slot's latest earlier reading that had a count."""
+    return db.scalar(
+        select(CameraReading.pills_left)
+        .join(DeviceSnapshot, DeviceSnapshot.id == CameraReading.snapshot_id)
+        .where(
+            CameraReading.device_id == snapshot.device_id,
+            CameraReading.slot_number == slot_number,
+            CameraReading.pills_left.is_not(None),
+            CameraReading.snapshot_id != snapshot.id,
+            DeviceSnapshot.captured_at < snapshot.captured_at,
+        )
+        .order_by(DeviceSnapshot.captured_at.desc())
+        .limit(1)
+    )
+
+
+def _due_dose(db: Session, slot: Slot, moments: list[datetime]) -> tuple[DoseLog | None, datetime]:
+    """The dose of `slot` whose window contains the first of `moments` that has one. Any status, so a
+    dose already taken in the app is not mistaken for 'no dose due'."""
+    for moment in moments:
+        dose = dose_service.find_dose_for_removal(db, slot.id, moment, any_status=True)
+        if dose is not None:
+            return dose, moment
+    return None, moments[0]
+
+
+# ---------------------------------------------------------------- one photo
+
+
+def camera_error(db: Session, snapshot: DeviceSnapshot, reason: str) -> None:
+    """No usable result for this photo: a camera_error event at the opening and, with CAMERA_MODE=on,
+    the drawer rule for that opening (once: the event is the marker)."""
+    snapshot.last_error = reason[:500]
+    if settings.camera_mode == "off":
+        return
+    opening = _opening_before(db, snapshot)
+    at = opening.occurred_at if opening is not None else snapshot.captured_at
+    marker = event_service.record_event(db, snapshot.device_id, "camera_error", at)
+    if marker is None or settings.camera_mode != "on" or snapshot.device.owner_id is None:
+        return
+    if opening is not None:
+        event_service.apply_drawer_rule(db, snapshot.device, opening)
+    else:
+        event_service.decide_by_drawer(db, event_service.due_doses(db, snapshot.device, at))
+
+
+def _finish(snapshot: DeviceSnapshot, status: str = "done") -> None:
+    snapshot.status = status
+    snapshot.processed_at = utcnow()
+
+
+def process_snapshot(db: Session, snapshot: DeviceSnapshot) -> None:
+    """Read one drawer photo and apply the camera rules (module docstring). Sets the snapshot's final
+    status. Raises when the photo can't be fetched or read (the caller retries)."""
+    device = snapshot.device
+    if snapshot.trigger != "drawer_closed":
+        _finish(snapshot)  # data-collection photos are for training, not doses
+        return
+    if not event_service.camera_usable(device):
+        _finish(snapshot, "failed")
+        camera_error(db, snapshot, "camera not usable (mode off, camera disabled or no photo consent)")
+        return
+
+    try:
+        jpeg = storage.get_storage().get(snapshot.storage_key)
+    except storage.ObjectNotFound:  # deleted (consent withdrawn, retention): retrying can't help
+        _finish(snapshot, "failed")
+        camera_error(db, snapshot, "photo missing from storage")
+        return
+    photo = read_photo(jpeg, device.hardware_version, _counter())
+    if not photo.aligned:
+        _finish(snapshot)
+        camera_error(db, snapshot, photo.error or "photo not aligned")
+        return
+
+    opening = _opening_before(db, snapshot)
+    moments = [opening.occurred_at, snapshot.captured_at] if opening is not None else [snapshot.captured_at]
+    live = settings.camera_mode == "on" and device.owner_id is not None and not _superseded(db, snapshot)
+    decide = live and not _decided_by_drawer(db, device.id, moments[0])
+    _apply_readings(db, snapshot, photo, moments, decide=decide, count=live)
+    _finish(snapshot)
+
+
+@dataclass
+class _SlotResult:
+    """One slot of one photo, with what is needed to decide it."""
+
+    row: CameraReading
+    slot: Slot
+    previous: int | None  # the slot's last known count; None for a first reading
+    dose: DoseLog | None  # the dose due in the slot (any status)
+    moment: datetime  # when the dose was found due (the drawer opening or the photo)
+
+    @property
+    def readable(self) -> bool:
+        return self.row.pills_left is not None and self.row.confidence >= settings.camera_confidence_min
+
+    @property
+    def removed(self) -> int | None:
+        if self.row.pills_left is None or self.previous is None:
+            return None
+        return self.previous - self.row.pills_left
+
+
+def _apply_readings(
+    db: Session,
+    snapshot: DeviceSnapshot,
+    photo,
+    moments: list[datetime],
+    *,
+    decide: bool,
+    count: bool,
+) -> None:
+    """Store the readings and their events; with `decide` change doses and notify, with `count` set the
+    slots' pill counts."""
+    slots = {slot.slot_number: slot for slot in snapshot.device.slots}
+    rows = [
+        CameraReading(
+            snapshot_id=snapshot.id,
+            device_id=snapshot.device_id,
+            slot_number=reading.slot_number,
+            pills_left=reading.pills_left,
+            pockets_used=reading.pockets_used,
+            strip_side=reading.strip_side,
+            confidence=reading.confidence,
+            model_version=photo.model_version,
+        )
+        for reading in photo.slots
+    ]
+    db.add_all(rows)
+    db.flush()
+
+    results = []
+    for row in rows:
+        slot = slots.get(row.slot_number)
+        if slot is None:
+            continue  # the layout has more slots than this bottle
+        dose, moment = _due_dose(db, slot, moments)
+        results.append(_SlotResult(row, slot, _previous_count(db, snapshot, row.slot_number), dose, moment))
+    due_at = {
+        result.slot.slot_number: result.dose.scheduled_at
+        for result in results
+        if result.dose is not None and result.dose.status in dose_service.OPEN_STATUSES
+    }
+
+    fallback = [
+        (result.dose, result.moment)
+        for result in results
+        if _decide_slot(db, snapshot, result, due_at, decide=decide)
+    ]
+    if fallback:
+        event_service.decide_by_drawer(db, fallback)
+    if count:
+        for result in results:
+            if result.readable:
+                result.slot.pills_remaining = result.row.pills_left
+                db.flush()
+                notification_service.notify_low_supply(db, result.slot)
+
+
+def _event_writer(
+    db: Session, snapshot: DeviceSnapshot, result: _SlotResult
+) -> Callable[[str, DoseLog | None], None]:
+    """Writes this slot's camera events: at the photo's time, with the reading and the due schedule."""
+
+    def write(type: str, matched: DoseLog | None = None) -> None:
+        event_service.record_event(
+            db,
+            snapshot.device_id,
+            type,
+            snapshot.captured_at,
+            result.slot.slot_number,
+            matched_dose_id=matched.id if matched is not None else None,
+            schedule_id=result.dose.schedule_id if result.dose is not None else None,
+            confidence=result.row.confidence,
+            pills_seen=result.row.pills_left,
+            reading_id=result.row.id,
+        )
+
+    return write
+
+
+def _decide_slot(
+    db: Session, snapshot: DeviceSnapshot, result: _SlotResult, due_at: dict[int, datetime], *, decide: bool
+) -> bool:
+    """Apply rules 1-7 to one slot. True when the slot falls back to the drawer rule."""
+    event = _event_writer(db, snapshot, result)
+    dose, removed, confident = result.dose, result.removed, result.readable
+    is_open = dose is not None and dose.status in dose_service.OPEN_STATUSES
+    open_dose = dose if decide and is_open else None
+
+    if removed is not None and removed < 0:
+        return False  # rule 6: a new strip; only the count changes
+    if dose is None:
+        if removed is not None and removed > 0 and confident:  # rule 4
+            event("pill_removed")
+            if decide:
+                others = [at for number, at in due_at.items() if number != result.slot.slot_number]
+                notification_service.notify_wrong_slot(
+                    db,
+                    snapshot_id=snapshot.id,
+                    slot=result.slot,
+                    user_id=snapshot.device.owner_id,
+                    due_at=min(others, default=None),
+                )
+        return False
+    if removed is None and result.row.pills_left is not None:
+        return open_dose is not None  # a first reading is only a baseline: the drawer rule decides
+
+    per_dose = dose.schedule.medicine.pills_amount_taken
+    if removed is None or (not confident and (removed == 0 or removed > per_dose)):
+        # Rule 7: no count, or a low-confidence count that would mean "nothing taken" or "too much".
+        event("strip_unreadable")
+        if open_dose is None:
+            return False
+        notification_service.notify_strip_unreadable(db, snapshot_id=snapshot.id, dose=open_dose)
+        return True
+    if removed == 0:  # rule 3
+        event("intake_not_seen")
+    elif removed < per_dose or not confident:  # rule 2
+        event("pill_removed", _take(db, open_dose, result.moment, result.row.confidence, unsure=True))
+    elif removed == per_dose:  # rule 1
+        event("pill_removed", _take(db, open_dose, result.moment, result.row.confidence))
+    else:  # rule 5
+        matched = _take(db, open_dose, result.moment, result.row.confidence)
+        if matched is not None:
+            notification_service.notify_possible_double_dose(db, matched)
+        event("pill_removed", matched)
+    return False
+
+
+def _take(
+    db: Session, dose: DoseLog | None, at: datetime, confidence: float, *, unsure: bool = False
+) -> DoseLog | None:
+    """Record a camera-verified take (rules 1, 2, 5); None when there is nothing to record."""
+    if dose is None:
+        return None
+    try:
+        dose_service.mark_taken(
+            db,
+            dose,
+            taken_at=at,
+            source="device",
+            verified_by="camera",
+            confidence=confidence,
+            needs_confirmation=unsure,
+            count_pills=False,
+        )
+    except Conflict:
+        return None
+    if unsure:
+        notification_service.notify_dose_unconfirmed(db, dose)
+    return dose
+
+
+# ---------------------------------------------------------------- worker entry points
+
+
+def _claimable() -> Select:
+    """Queued photos, at most one per bottle (its oldest), so a bottle's photos are read in order."""
+    earlier = aliased(DeviceSnapshot)
+    return (
+        select(DeviceSnapshot)
+        .where(
+            DeviceSnapshot.status == "queued",
+            ~exists().where(
+                earlier.device_id == DeviceSnapshot.device_id,
+                earlier.status.in_(("queued", "processing")),
+                (earlier.captured_at < DeviceSnapshot.captured_at)
+                | ((earlier.captured_at == DeviceSnapshot.captured_at) & (earlier.id < DeviceSnapshot.id)),
+            ),
+        )
+        .order_by(DeviceSnapshot.received_at, DeviceSnapshot.id)
+        .limit(BATCH_SIZE)
+        .with_for_update(of=DeviceSnapshot, skip_locked=True)
+        .execution_options(populate_existing=True)  # the locked row's status, not a stale cached one
+    )
+
+
+def _give_up(db: Session, snapshot: DeviceSnapshot, reason: str) -> None:
+    """A photo failed MAX_ATTEMPTS times: failed, then camera_error -> drawer rule. A failure here is
+    logged, not raised, so one bad photo can't block the queue."""
+    _finish(snapshot, "failed")
+    try:
+        with db.begin_nested():
+            camera_error(db, snapshot, reason)
+    except Exception:
+        logger.exception("snapshot %s: camera_error fallback failed", snapshot.id)
+    snapshot.last_error = reason[:500]
+
+
+def classify_queued(db: Session) -> int:
+    """Read a small batch of queued photos. Each is marked processing (attempts + 1) and read in a
+    savepoint; on an error it goes back to queued with last_error, or after MAX_ATTEMPTS to failed
+    (camera_error -> drawer rule). Returns how many photos were handled."""
+    # Only rows still 'queued' once locked (Postgres re-checks the WHERE after taking the lock): a photo
+    # marked 'deleted' (consent withdrawn, retention purge) is never picked up or brought back, and the
+    # purge waits for this lock before marking a claimed one deleted.
+    snapshots = list(db.scalars(_claimable()))
+    for snapshot in snapshots:
+        snapshot.status = "processing"
+        snapshot.attempts += 1
+        db.flush()
+        try:
+            with db.begin_nested():
+                process_snapshot(db, snapshot)
+        except Exception as exc:
+            logger.exception("snapshot %s: attempt %d failed", snapshot.id, snapshot.attempts)
+            reason = f"{type(exc).__name__}: {exc}"
+            if snapshot.attempts >= MAX_ATTEMPTS:
+                _give_up(db, snapshot, reason)
+            else:
+                snapshot.status = "queued"
+                snapshot.last_error = reason[:500]
+        db.flush()
+    return len(snapshots)
+
+
+def apply_drawer_fallback(db: Session, now: datetime | None = None) -> int:
+    """CAMERA_MODE=on: drawer openings older than camera_result_timeout_minutes with no camera result
+    (no photo read since, no camera_error marker) are decided by the drawer rule. Returns how many."""
+    if settings.camera_mode != "on":
+        return 0
+    now = now or utcnow()
+    cutoff = now - timedelta(minutes=settings.camera_result_timeout_minutes)
+    marker = aliased(ScheduleEvent)
+    openings = db.scalars(
+        select(ScheduleEvent)
+        .join(Device, Device.id == ScheduleEvent.device_id)
+        .where(
+            ScheduleEvent.type == "drawer_opened",
+            ScheduleEvent.occurred_at <= cutoff,
+            ScheduleEvent.occurred_at >= now - FALLBACK_LOOKBACK,
+            Device.owner_id.is_not(None),
+            ~exists().where(
+                marker.device_id == ScheduleEvent.device_id,
+                marker.slot_number.is_(None),
+                marker.type == "camera_error",
+                marker.occurred_at == ScheduleEvent.occurred_at,
+            ),
+            ~exists().where(
+                DeviceSnapshot.device_id == ScheduleEvent.device_id,
+                DeviceSnapshot.trigger == "drawer_closed",
+                DeviceSnapshot.status == "done",
+                DeviceSnapshot.captured_at >= ScheduleEvent.occurred_at,
+            ),
+        )
+        .order_by(ScheduleEvent.occurred_at, ScheduleEvent.id)
+    ).all()
+    for opening in openings:
+        event_service.record_event(db, opening.device_id, "camera_error", opening.occurred_at)
+        event_service.apply_drawer_rule(db, opening.device, opening)
+    return len(openings)

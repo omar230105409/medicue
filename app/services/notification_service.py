@@ -7,6 +7,13 @@ Every notification has a fixed text id that doubles as its dedup key, so writers
 * `caregiver_missed:<dose_id>:<caregiver_id>`       -> each caregiver with notify_on_missed
 * `low_supply:<slot_id>:<owner local YYYY-MM-DD>`   -> the bottle owner, at most once per local day
 * `device_offline:<device_id>:<owner local YYYY-MM-DD>` -> the bottle owner, at most once per local day
+* `dose_unconfirmed:<dose_id>`                      -> the patient: a take the bottle isn't sure about
+* `possible_double_dose:<dose_id>`                  -> the patient; `...:<caregiver_id>` -> caregivers
+  with notify_on_missed
+* `wrong_slot:<snapshot_id>:<slot_number>`          -> the patient: pills left a slot with no dose due
+* `strip_unreadable:<snapshot_id>:<slot_number>`    -> the patient: the camera couldn't count a strip
+
+`describe()` turns a notification into the sentence the app shows.
 
 Services never commit; routers and jobs do.
 """
@@ -60,15 +67,8 @@ def create_notification(
     return db.execute(statement).scalar_one_or_none() is not None
 
 
-def notify_dose_missed(db: Session, doses: list[DoseLog]) -> int:
-    """`dose_missed` for each dose's patient and `caregiver_missed` for each caregiver who wants it.
-
-    Doses must have schedule, medicine and slot loaded (dose_service.mark_missed_doses does that).
-    Returns how many notifications were inserted.
-    """
-    if not doses:
-        return 0
-    patient_ids = {dose.schedule.medicine.user_id for dose in doses}
+def _caregivers_to_alert(db: Session, patient_ids: set[uuid.UUID]) -> dict[uuid.UUID, list[uuid.UUID]]:
+    """Caregiver ids per patient, for caregivers with notify_on_missed."""
     caregivers: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
     links = db.execute(
         select(Caregiver.patient_id, Caregiver.caregiver_id)
@@ -77,15 +77,30 @@ def notify_dose_missed(db: Session, doses: list[DoseLog]) -> int:
     )
     for patient_id, caregiver_id in links:
         caregivers[patient_id].append(caregiver_id)
+    return caregivers
 
+
+def _dose_details(dose: DoseLog) -> dict:
+    return {
+        "medicine_name": dose.schedule.medicine.name,
+        "slot_number": dose.schedule.slot.slot_number,
+        "scheduled_at": dose.scheduled_at,
+    }
+
+
+def notify_dose_missed(db: Session, doses: list[DoseLog]) -> int:
+    """`dose_missed` for each dose's patient and `caregiver_missed` for each caregiver who wants it.
+
+    Doses must have schedule, medicine and slot loaded (dose_service.mark_missed_doses does that).
+    Returns how many notifications were inserted.
+    """
+    if not doses:
+        return 0
+    caregivers = _caregivers_to_alert(db, {dose.schedule.medicine.user_id for dose in doses})
     inserted = 0
     for dose in doses:
         patient_id = dose.schedule.medicine.user_id
-        details = {
-            "medicine_name": dose.schedule.medicine.name,
-            "slot_number": dose.schedule.slot.slot_number,
-            "scheduled_at": dose.scheduled_at,
-        }
+        details = _dose_details(dose)
         inserted += create_notification(
             db, key=f"dose_missed:{dose.id}", user_id=patient_id, type="dose_missed", **details
         )
@@ -99,6 +114,69 @@ def notify_dose_missed(db: Session, doses: list[DoseLog]) -> int:
                 **details,
             )
     return inserted
+
+
+def notify_dose_unconfirmed(db: Session, dose: DoseLog) -> bool:
+    """`dose_unconfirmed` for the patient: the dose was recorded but the bottle isn't sure, so the app
+    asks "Did you take it?" (answered with POST /doses/{id}/confirm)."""
+    return create_notification(
+        db,
+        key=f"dose_unconfirmed:{dose.id}",
+        user_id=dose.schedule.medicine.user_id,
+        type="dose_unconfirmed",
+        **_dose_details(dose),
+    )
+
+
+def notify_possible_double_dose(db: Session, dose: DoseLog) -> int:
+    """`possible_double_dose` for the patient and each caregiver with notify_on_missed: the camera saw
+    more pills leave the slot than one dose. Returns how many notifications were inserted."""
+    patient_id = dose.schedule.medicine.user_id
+    details = _dose_details(dose)
+    inserted = create_notification(
+        db, key=f"possible_double_dose:{dose.id}", user_id=patient_id, type="possible_double_dose", **details
+    )
+    for caregiver_id in _caregivers_to_alert(db, {patient_id})[patient_id]:
+        inserted += create_notification(
+            db,
+            key=f"possible_double_dose:{dose.id}:{caregiver_id}",
+            user_id=caregiver_id,
+            type="possible_double_dose",
+            patient_id=patient_id,
+            **details,
+        )
+    return inserted
+
+
+def notify_wrong_slot(
+    db: Session, *, snapshot_id: uuid.UUID, slot: Slot, user_id: uuid.UUID, due_at: datetime | None = None
+) -> bool:
+    """`wrong_slot` for the patient: pills left `slot` although none of its doses is due.
+
+    medicine_name / slot_number name what was taken; scheduled_at is the dose due in another slot, if any.
+    """
+    return create_notification(
+        db,
+        key=f"wrong_slot:{snapshot_id}:{slot.slot_number}",
+        user_id=user_id,
+        type="wrong_slot",
+        medicine_name=slot.medicine.name if slot.medicine else None,
+        slot_number=slot.slot_number,
+        scheduled_at=due_at,
+    )
+
+
+def notify_strip_unreadable(db: Session, *, snapshot_id: uuid.UUID, dose: DoseLog) -> bool:
+    """`strip_unreadable` for the patient: the camera couldn't count the strip of a due dose (usually
+    it lies bubbles down)."""
+    details = _dose_details(dose)
+    return create_notification(
+        db,
+        key=f"strip_unreadable:{snapshot_id}:{details['slot_number']}",
+        user_id=dose.schedule.medicine.user_id,
+        type="strip_unreadable",
+        **details,
+    )
 
 
 def notify_low_supply(db: Session, slot: Slot, now: datetime | None = None) -> bool:
@@ -151,6 +229,36 @@ def notify_devices_offline(db: Session, now: datetime | None = None) -> int:
     return inserted
 
 
+# ---------------------------------------------------------------- texts
+
+
+def describe(
+    type: str, medicine_name: str | None, slot_number: int | None, patient_id: uuid.UUID | None = None
+) -> str:
+    """The sentence the app shows for a notification. Caregiver copies (patient_id set) say
+    "Your patient"; the app may swap in the patient's name."""
+    medicine = medicine_name or "your medicine"
+    in_slot = f" in slot {slot_number}" if slot_number is not None else ""
+    from_slot = f" from slot {slot_number}" if slot_number is not None else ""
+    if type == "possible_double_dose" and patient_id is not None:
+        return f"Your patient may have taken a double dose of {medicine}."
+    texts = {
+        "dose_due": f"It's time to take {medicine}{in_slot}.",
+        "dose_missed": f"You missed {medicine}.",
+        "caregiver_missed": f"Your patient missed {medicine}.",
+        "low_supply": f"{medicine} is running low{in_slot}. Refill soon.",
+        "device_offline": "Your MediCue bottle is offline. Check its power and Wi-Fi.",
+        "dose_unconfirmed": f"Did you take your {medicine}? Tap to confirm.",
+        "wrong_slot": f"You took {medicine}{from_slot}, but it isn't due now. Check which medicine is due.",
+        "strip_unreadable": f"Turn the {medicine} strip{in_slot} bubbles up, then close the drawer.",
+        "possible_double_dose": (
+            f"More {medicine} than one dose left the bottle. "
+            "If you took extra, call your doctor or pharmacist."
+        ),
+    }
+    return texts.get(type, "New notification.")
+
+
 # ---------------------------------------------------------------- reading
 
 
@@ -191,6 +299,16 @@ def mark_read(db: Session, user_id: uuid.UUID, notification_id: str) -> Notifica
         notification.read_at = timeutil.utcnow()
         db.flush()
     return notification
+
+
+def mark_key_read(db: Session, key: str) -> None:
+    """Mark the notification `key` read if it exists and is unread (e.g. once the question it asks is
+    answered)."""
+    db.execute(
+        update(Notification)
+        .where(Notification.id == key, Notification.read_at.is_(None))
+        .values(read_at=timeutil.utcnow())
+    )
 
 
 def mark_all_read(db: Session, user_id: uuid.UUID) -> int:

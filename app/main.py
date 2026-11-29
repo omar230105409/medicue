@@ -12,6 +12,7 @@ from app.core.rate_limit import limiter, rate_limit_exceeded_handler
 from app.exceptions import AppError
 from app.routers import (
     auth,
+    camera,
     caregivers,
     catalog,
     device_api,
@@ -48,9 +49,9 @@ def create_app() -> FastAPI:
     @app.exception_handler(AppError)
     async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
         headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
-        return JSONResponse(
-            status_code=exc.status_code, content={"detail": exc.detail, "code": exc.code}, headers=headers
-        )
+        # Some errors add fields, e.g. DUPLICATE_SNAPSHOT carries the stored snapshot_id.
+        content = {**getattr(exc, "extra", {}), "detail": exc.detail, "code": exc.code}
+        return JSONResponse(status_code=exc.status_code, content=content, headers=headers)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
@@ -71,6 +72,7 @@ def create_app() -> FastAPI:
     v1.include_router(schedules.router)
     v1.include_router(doses.router)
     v1.include_router(device_api.router)
+    v1.include_router(camera.router)
     v1.include_router(caregivers.router)
     v1.include_router(notifications.router)
     app.include_router(v1)

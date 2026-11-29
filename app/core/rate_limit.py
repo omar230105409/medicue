@@ -1,4 +1,5 @@
-"""Per-IP rate limits on endpoints that can be abused by guessing (slowapi, in-memory).
+"""Rate limits (slowapi, in-memory): per IP on endpoints that can be abused by guessing, per bottle
+on photo uploads.
 
 In-memory counters are per process: with several API workers each has its own budget, which is
 fine for the prototype. Use a shared store (Redis) if the API is scaled out.
@@ -16,6 +17,14 @@ LOGIN_LIMIT = "5/minute"  # password guessing
 REGISTER_LIMIT = "5/minute"  # account spam
 PAIR_LIMIT = "10/minute"  # pairing-code guessing (codes also die after 5 misses)
 ADD_CAREGIVER_LIMIT = "10/minute"  # probing which emails have accounts
+SNAPSHOT_LIMIT = "10/minute"  # photo uploads, per bottle (one photo per drawer close is far below this)
+
+
+def device_key(request: Request) -> str:
+    """Rate-limit key of the authenticated bottle (set by the route's device dependency), else the IP."""
+    device_id = getattr(request.state, "rate_limit_device_id", None)
+    return f"device:{device_id}" if device_id else get_remote_address(request)
+
 
 limiter = Limiter(key_func=get_remote_address, enabled=settings.rate_limit_enabled)
 

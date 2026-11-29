@@ -19,21 +19,31 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.models import DoseLog
-from app.services import dose_generation, notification_service
+from app.services import camera_service, dose_generation, notification_service, snapshot_service
 
 logger = logging.getLogger(__name__)
 
 GENERATE_DOSES = "generate_pending_doses"
 MARK_MISSED = "mark_missed_doses"
 NOTIFY_DEVICES_OFFLINE = "notify_devices_offline"
+CLASSIFY_SNAPSHOTS = "classify_snapshots"
+DRAWER_FALLBACK = "drawer_fallback"
+PURGE_SNAPSHOTS = "purge_snapshots"
+# Both camera jobs decide doses of drawer openings, so they share one lock and never run at once
+# (otherwise a photo being read and the timeout could both decide the same opening).
+CAMERA_LOCK = "camera_decisions"
 
 SessionFactory = Callable[[], Session]
 
 
 def run_locked[T](
-    job_name: str, fn: Callable[[Session], T], session_factory: SessionFactory = SessionLocal
+    job_name: str,
+    fn: Callable[[Session], T],
+    session_factory: SessionFactory = SessionLocal,
+    lock_name: str | None = None,
 ) -> T | None:
-    """Run `fn(db)` in one transaction while holding the advisory lock `job_name`, then commit.
+    """Run `fn(db)` in one transaction while holding the advisory lock `lock_name` (default: `job_name`),
+    then commit.
 
     Returns fn's result, or None when the lock is held elsewhere or fn raised. Never raises
     (except for a failure while closing the session): a failing job must not kill the scheduler.
@@ -42,7 +52,7 @@ def run_locked[T](
     db = session_factory()
     try:
         acquired = db.execute(
-            text("SELECT pg_try_advisory_xact_lock(hashtext(:name))"), {"name": job_name}
+            text("SELECT pg_try_advisory_xact_lock(hashtext(:name))"), {"name": lock_name or job_name}
         ).scalar_one()
         if not acquired:
             db.rollback()
@@ -110,6 +120,37 @@ def notify_devices_offline_job(session_factory: SessionFactory = SessionLocal) -
     return run_locked(NOTIFY_DEVICES_OFFLINE, _notify_offline, session_factory)
 
 
+# ---------------------------------------------------------------- camera (docs/CAMERA_VISION_PLAN.md)
+
+
+def _classify(db: Session) -> int:
+    return camera_service.classify_queued(db)
+
+
+def classify_snapshots_job(session_factory: SessionFactory = SessionLocal) -> int | None:
+    """Read a small batch of queued drawer photos and apply the camera rules. Returns photos handled."""
+    return run_locked(CLASSIFY_SNAPSHOTS, _classify, session_factory, lock_name=CAMERA_LOCK)
+
+
+def _drawer_fallback(db: Session) -> int:
+    return camera_service.apply_drawer_fallback(db)
+
+
+def drawer_fallback_job(session_factory: SessionFactory = SessionLocal) -> int | None:
+    """CAMERA_MODE=on: drawer openings with no camera result in time -> the drawer rule. Returns how many."""
+    return run_locked(DRAWER_FALLBACK, _drawer_fallback, session_factory, lock_name=CAMERA_LOCK)
+
+
+def _purge_snapshots(db: Session) -> int:
+    return snapshot_service.purge_old_snapshots(db)
+
+
+def purge_snapshots_job(session_factory: SessionFactory = SessionLocal) -> int | None:
+    """Law 151/2020 retention: delete bottle photos older than SNAPSHOT_RETENTION_DAYS (readings stay).
+    Returns photos deleted."""
+    return run_locked(PURGE_SNAPSHOTS, _purge_snapshots, session_factory)
+
+
 # ---------------------------------------------------------------- registry
 
 
@@ -127,4 +168,7 @@ JOBS: tuple[JobSpec, ...] = (
     JobSpec(GENERATE_DOSES, generate_doses_job, timedelta(minutes=60), run_at_start=True),
     JobSpec(MARK_MISSED, mark_missed_job, timedelta(seconds=60)),
     JobSpec(NOTIFY_DEVICES_OFFLINE, notify_devices_offline_job, timedelta(minutes=10)),
+    JobSpec(CLASSIFY_SNAPSHOTS, classify_snapshots_job, timedelta(seconds=10)),
+    JobSpec(DRAWER_FALLBACK, drawer_fallback_job, timedelta(seconds=60)),
+    JobSpec(PURGE_SNAPSHOTS, purge_snapshots_job, timedelta(hours=1), run_at_start=True),
 )
