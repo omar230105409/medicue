@@ -15,6 +15,7 @@ from the team design document and why is in [docs/PLAN_CHANGES_REPORT.md](docs/P
 - SQLAlchemy 2.0 (synchronous) + psycopg 3, Alembic migrations
 - PostgreSQL 18 (`db/mydb.sql` is the team's schema dump; Alembic revision `0001` is that baseline)
 - PyJWT + pwdlib[bcrypt] for auth, APScheduler 3.11 for background jobs
+- Brevo HTTP API (via httpx) for password reset emails
 - pytest + pytest-cov + httpx (`TestClient`) + time-machine; Ruff for lint and format; pre-commit; GitHub Actions
 
 ## Project structure
@@ -120,6 +121,39 @@ uvicorn app.main:app --reload
 
 Background jobs (missed-dose detection, dose generation, device-offline alerts) run in a separate worker
 process; see [Background worker](#background-worker).
+
+## Password reset email (Brevo)
+
+"Forgot password" emails a 6-digit code through [Brevo](https://www.brevo.com) (free plan: 300 emails/day).
+
+| Endpoint | Body | Answer |
+|---|---|---|
+| `POST /api/v1/auth/forgot-password` | `{"email"}` | always `202 {"message"}`, whether or not the email has an account |
+| `POST /api/v1/auth/reset-password` | `{"email", "code", "new_password"}` | `204`; any wrong, expired, used or burnt code gives `400 INVALID_RESET_CODE` |
+
+- The code expires after `PASSWORD_RESET_CODE_MINUTES` (15) and works once; asking again invalidates the
+  earlier code. After `PASSWORD_RESET_MAX_ATTEMPTS` (5) wrong guesses the code is burnt.
+- At most 3 codes per account per hour (extra requests still answer 202 but send nothing); per IP,
+  5 forgot-password and 10 reset-password requests per minute (`429 RATE_LIMITED`).
+- A successful reset revokes every refresh token of the account (logged out on every device).
+- Only a SHA-256 hash of the code is stored (`password_reset_codes`, migration 0005).
+
+**Without `BREVO_API_KEY` (local development) nothing is sent**: the API logs the email, code included,
+at INFO (`... BREVO_API_KEY is not set, so this email was NOT sent ...`). To send real emails:
+
+1. Create a free Brevo account.
+2. Verify the sender: *Senders, Domains & Dedicated IPs* > add and confirm the sender email (or
+   authenticate your domain).
+3. Create an API key: *SMTP & API* > *API Keys* > *Generate a new API key*.
+4. Put them in `.env` (never commit the key):
+
+   ```dotenv
+   BREVO_API_KEY=xkeysib-...
+   EMAIL_FROM=the-verified-sender@example.com
+   EMAIL_FROM_NAME=MediCue
+   ```
+
+If Brevo refuses an email (bad key, unverified sender) the API logs the error and still answers 202.
 
 ## Background worker
 
