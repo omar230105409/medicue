@@ -348,14 +348,40 @@ def test_account_deletion_removes_photos_from_storage(client, db, storage, user,
     assert storage.get(other.storage_key) == JPEG_BYTES
 
 
-def test_account_deletion_survives_a_storage_outage(client, db, user, auth_headers, monkeypatch, caplog):
+def test_account_without_photos_is_deleted_even_without_storage(client, db, user, auth_headers, monkeypatch):
     def no_storage():
         raise RuntimeError("STORAGE_BACKEND=supabase needs SUPABASE_URL")
 
     monkeypatch.setattr(snapshot_service, "get_storage", no_storage)
     assert client.delete("/api/v1/users/me", headers=auth_headers).status_code == 204
     assert db.get(User, user.id) is None
-    assert "deleting the photos of user" in caplog.text
+
+
+@pytest.mark.parametrize("broken", ["no_storage", "delete_fails"])
+def test_account_is_kept_when_its_photos_cannot_be_deleted(
+    client, db, storage, user, auth_headers, monkeypatch, caplog, broken
+):
+    device = make_device(db, owner=user)
+    snapshot = make_snapshot(db, device, CAPTURED, "capture-0001", storage)
+    if broken == "no_storage":
+
+        def no_storage():
+            raise RuntimeError("STORAGE_BACKEND=supabase needs SUPABASE_URL")
+
+        monkeypatch.setattr(snapshot_service, "get_storage", no_storage)
+    else:
+
+        def fail(key):
+            raise StorageError("Supabase Storage unreachable")
+
+        monkeypatch.setattr(storage, "delete", fail)
+
+    response = client.delete("/api/v1/users/me", headers=auth_headers)
+    assert response.status_code == 503 and response.json()["code"] == "STORAGE_UNAVAILABLE"
+    db.expire_all()
+    assert db.get(User, user.id) is not None
+    assert db.get(DeviceSnapshot, snapshot.id).status != "deleted"
+    assert "not deleted" in caplog.text or "will retry" in caplog.text
 
 
 # ---------------------------------------------------------------- bottle camera switch in the app

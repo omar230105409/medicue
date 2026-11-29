@@ -146,14 +146,22 @@ def save_snapshot(
 # ---------------------------------------------------------------- deletion
 
 
-def _delete_and_mark(db: Session, query: Select, now: datetime) -> int:
+def _delete_and_mark(db: Session, query: Select, now: datetime) -> tuple[int, int]:
     """Delete each snapshot's photo from storage and mark the row deleted (its readings stay).
 
-    A storage failure is logged and that snapshot is left for the next run.
+    A storage failure is logged and that snapshot is left as it was, so a later run retries it.
+    Returns (deleted, failed). Storage is only touched when there is something to delete.
     """
-    storage = get_storage()
+    snapshots = list(db.scalars(query))
+    if not snapshots:
+        return 0, 0
+    try:
+        storage = get_storage()
+    except Exception:
+        logger.exception("photo storage is not available; %d photo(s) not deleted", len(snapshots))
+        return 0, len(snapshots)
     deleted = 0
-    for snapshot in db.scalars(query):
+    for snapshot in snapshots:
         try:
             storage.delete(snapshot.storage_key)
         except Exception:
@@ -163,7 +171,7 @@ def _delete_and_mark(db: Session, query: Select, now: datetime) -> int:
         snapshot.deleted_at = now
         deleted += 1
     db.flush()
-    return deleted
+    return deleted, len(snapshots) - deleted
 
 
 def purge_old_snapshots(db: Session, now: datetime | None = None) -> int:
@@ -173,15 +181,28 @@ def purge_old_snapshots(db: Session, now: datetime | None = None) -> int:
     query = select(DeviceSnapshot).where(
         DeviceSnapshot.captured_at < cutoff, DeviceSnapshot.status != "deleted"
     )
-    return _delete_and_mark(db, query, now)
+    return _delete_and_mark(db, query, now)[0]
 
 
-def delete_user_snapshots(db: Session, user_id: uuid.UUID, now: datetime | None = None) -> int:
-    """Delete every stored photo of this user (consent withdrawn, account deleted). The caller commits."""
+def delete_user_snapshots(
+    db: Session, user_id: uuid.UUID, now: datetime | None = None, *, strict: bool = False
+) -> int:
+    """Delete every stored photo of this user (consent withdrawn, account deleted). The caller commits.
+
+    strict=True (account deletion) raises StorageUnavailable if any photo could not be deleted: the rows
+    would disappear with the account and leave the photos behind for good. Otherwise the rows stay and
+    the retention job deletes the photos later.
+    """
     query = select(DeviceSnapshot).where(
         DeviceSnapshot.user_id == user_id, DeviceSnapshot.status != "deleted"
     )
-    return _delete_and_mark(db, query, now or utcnow())
+    deleted, failed = _delete_and_mark(db, query, now or utcnow())
+    if strict and failed:
+        raise StorageUnavailable(
+            "Your photos could not be deleted right now, so the account was not deleted. "
+            "Try again in a minute."
+        )
+    return deleted
 
 
 # ---------------------------------------------------------------- viewing
