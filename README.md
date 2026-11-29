@@ -42,7 +42,8 @@ from the team design document and why is in [docs/PLAN_CHANGES_REPORT.md](docs/P
 │  └─ routers/             HTTP endpoints (one service call per route)
 ├─ scripts/                seed.py, bottle_sim.py
 ├─ tests/                  conftest.py + one test file per area
-└─ docs/                   BACKEND_PLAN.md, PLAN_CHANGES_REPORT.md
+├─ docs/                   BACKEND_PLAN.md, PLAN_CHANGES_REPORT.md, CAMERA_VISION_PLAN.md
+└─ frontend/               the Flutter app connected to this API (integration-v1 only, see below)
 ```
 
 Some of these files arrive during Term 1 (see section 8 of the plan); folder ownership is in section 3.
@@ -197,6 +198,31 @@ docker compose down              # stop (add -v to also delete the database volu
 ```
 
 Check `docker-compose.yml` for the published ports and the database URL the containers use.
+
+## Flutter app (`frontend/`)
+
+On the `integration-v1` branch, `frontend/` holds the Flutter app from
+[Medicue_flutter](https://github.com/mohamedneyazy/Medicue_flutter) branch `integrated-v1`, already connected
+to this API. It was imported with `git subtree`, so its history is kept. How the app talks to the API is in
+[frontend/INTEGRATION.md](frontend/INTEGRATION.md).
+
+```bash
+# 1. backend: listen on all interfaces so an emulator or phone can reach it
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+python -m app.worker
+
+# 2. app
+cd frontend
+flutter pub get
+flutter run                                                        # Android emulator uses 10.0.2.2
+flutter run --dart-define=API_BASE_URL=http://<laptop-ip>:8000/api/v1   # real phone on the same Wi-Fi
+```
+
+The Flutter repo is still where the app team works. To bring their newer commits into this branch:
+
+```bash
+git subtree pull --prefix=frontend https://github.com/mohamedneyazy/Medicue_flutter.git integrated-v1
+```
 
 ## Team workflow
 

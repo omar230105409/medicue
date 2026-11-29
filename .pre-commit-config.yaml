@@ -12,10 +12,11 @@ repos:
     rev: v5.0.0
     hooks:
       # db/mydb.sql is a generated pg_dump: keep it byte-for-byte.
+      # frontend/ is the Flutter app imported with git subtree: keep it identical to its own repo.
       - id: end-of-file-fixer
-        exclude: ^db/mydb\.sql$
+        exclude: ^(db/mydb\.sql|frontend/)
       - id: trailing-whitespace
-        exclude: ^db/mydb\.sql$
+        exclude: ^(db/mydb\.sql|frontend/)
       - id: check-yaml
       - id: check-added-large-files
       - id: check-merge-conflict
