@@ -154,7 +154,7 @@ def test_supabase_put():
     assert str(request.url) == f"{SUPABASE_URL}/storage/v1/object/bottle-snapshots/{KEY}"
     assert request.headers["Authorization"] == f"Bearer {SERVICE_KEY}"
     assert request.headers["apikey"] == SERVICE_KEY
-    assert request.headers["x-upsert"] == "false"
+    assert request.headers["x-upsert"] == "true"  # a resend after a failed commit
     assert request.headers["Content-Type"] == "image/jpeg"
     assert request.content == b"\xff\xd8\xffjpeg"
 

@@ -10,7 +10,8 @@ Every notification has a fixed text id that doubles as its dedup key, so writers
 * `dose_unconfirmed:<dose_id>`                      -> the patient: a take the bottle isn't sure about
 * `possible_double_dose:<dose_id>`                  -> the patient; `...:<caregiver_id>` -> caregivers
   with notify_on_missed
-* `wrong_slot:<snapshot_id>:<slot_number>`          -> the patient: pills left a slot with no dose due
+* `wrong_slot:<snapshot_id>:<slot_number>`          -> the patient: pills left a slot with no dose due;
+  details names the dose due in another slot, if any
 * `strip_unreadable:<snapshot_id>:<slot_number>`    -> the patient: the camera couldn't count a strip
 
 `describe()` turns a notification into the sentence the app shows.
@@ -47,6 +48,7 @@ def create_notification(
     slot_number: int | None = None,
     scheduled_at: datetime | None = None,
     patient_id: uuid.UUID | None = None,
+    details: dict | None = None,
 ) -> bool:
     """Insert the notification `key` unless it already exists. True if a row was inserted."""
     statement = (
@@ -60,6 +62,7 @@ def create_notification(
             slot_number=slot_number,
             scheduled_at=scheduled_at,
             patient_id=patient_id,
+            details=details,
         )
         .on_conflict_do_nothing(index_elements=[Notification.id])
         .returning(Notification.id)
@@ -149,12 +152,19 @@ def notify_possible_double_dose(db: Session, dose: DoseLog) -> int:
 
 
 def notify_wrong_slot(
-    db: Session, *, snapshot_id: uuid.UUID, slot: Slot, user_id: uuid.UUID, due_at: datetime | None = None
+    db: Session, *, snapshot_id: uuid.UUID, slot: Slot, user_id: uuid.UUID, due: DoseLog | None = None
 ) -> bool:
     """`wrong_slot` for the patient: pills left `slot` although none of its doses is due.
 
-    medicine_name / slot_number name what was taken; scheduled_at is the dose due in another slot, if any.
+    medicine_name / slot_number name what was taken. `due` is the dose due in another slot, if any: its
+    time goes in scheduled_at, its medicine and slot in details (due_medicine_name, due_slot_number).
     """
+    details = None
+    if due is not None:
+        details = {
+            "due_medicine_name": due.schedule.medicine.name,
+            "due_slot_number": due.schedule.slot.slot_number,
+        }
     return create_notification(
         db,
         key=f"wrong_slot:{snapshot_id}:{slot.slot_number}",
@@ -162,7 +172,8 @@ def notify_wrong_slot(
         type="wrong_slot",
         medicine_name=slot.medicine.name if slot.medicine else None,
         slot_number=slot.slot_number,
-        scheduled_at=due_at,
+        scheduled_at=due.scheduled_at if due is not None else None,
+        details=details,
     )
 
 
@@ -233,15 +244,26 @@ def notify_devices_offline(db: Session, now: datetime | None = None) -> int:
 
 
 def describe(
-    type: str, medicine_name: str | None, slot_number: int | None, patient_id: uuid.UUID | None = None
+    type: str,
+    medicine_name: str | None,
+    slot_number: int | None,
+    patient_id: uuid.UUID | None = None,
+    details: dict | None = None,
 ) -> str:
     """The sentence the app shows for a notification. Caregiver copies (patient_id set) say
-    "Your patient"; the app may swap in the patient's name."""
+    "Your patient"; the app may swap in the patient's name. `details` adds facts some types use
+    (wrong_slot: the medicine due instead)."""
     medicine = medicine_name or "your medicine"
     in_slot = f" in slot {slot_number}" if slot_number is not None else ""
     from_slot = f" from slot {slot_number}" if slot_number is not None else ""
     if type == "possible_double_dose" and patient_id is not None:
         return f"Your patient may have taken a double dose of {medicine}."
+    due = details or {}
+    if type == "wrong_slot" and due.get("due_medicine_name") and due.get("due_slot_number") is not None:
+        return (
+            f"You took {medicine}{from_slot}, but {due['due_medicine_name']} "
+            f"in slot {due['due_slot_number']} is due."
+        )
     texts = {
         "dose_due": f"It's time to take {medicine}{in_slot}.",
         "dose_missed": f"You missed {medicine}.",

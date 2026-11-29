@@ -10,6 +10,9 @@ once (unique key), processed in time order, and an opening confirms the dose it 
 
 Drawer rule: the open doses due at the opening across the bottle's slots. Exactly one -> taken
 (verified_by 'device'); several -> each taken, flagged needs_confirmation, and the patient is asked.
+
+An opening is decided once. A camera_error event with no slot at the opening's time is the marker that the
+drawer rule decided it (mark_decided); the camera and the drawer_fallback job skip marked openings.
 """
 
 import uuid
@@ -136,13 +139,21 @@ def apply_drawer_rule(db: Session, device: Device, opening: ScheduleEvent) -> li
     return doses
 
 
+def mark_decided(db: Session, device_id: uuid.UUID, at: datetime) -> ScheduleEvent | None:
+    """Mark the drawer opening at `at` as decided by the drawer rule (or not to be decided at all): a
+    camera_error event with no slot. None if it was already marked."""
+    return record_event(db, device_id, "camera_error", at)
+
+
 def _drawer_opened(db: Session, device: Device, stored: ScheduleEvent) -> list[DoseLog]:
     if camera_decides(device):
         return []  # the photo after the drawer closes decides, or drawer_fallback after the timeout
-    if settings.camera_mode == "on":
-        # The camera can't be used for this bottle (disabled, or no photo consent): record that, which
-        # also tells the drawer_fallback job this opening is decided.
-        record_event(db, device.id, "camera_error", stored.occurred_at)
+    # The drawer rule decides now, so mark the opening decided in every mode, not only CAMERA_MODE=on
+    # (camera disabled or no photo consent). drawer_fallback looks back 7 days for unmarked openings:
+    # without the marker, switching CAMERA_MODE from off/shadow to on would run the drawer rule again on
+    # openings it already decided and re-take doses the patient has since answered "not taken". So only
+    # openings the camera was meant to decide stay unmarked.
+    mark_decided(db, device.id, stored.occurred_at)
     return apply_drawer_rule(db, device, stored)
 
 
@@ -175,6 +186,8 @@ def ingest_events(
             continue
         saved += 1
         if device.owner_id is None:
+            if event.type == "drawer_opened":
+                mark_decided(db, device.id, event.occurred_at)  # no doses now; never decide it after pairing
             continue
         slot = slots.get(event.slot_number)
         if event.type == "slot_opened" and slot is not None:

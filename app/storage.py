@@ -151,11 +151,15 @@ class SupabaseStorage:
         return response
 
     def put(self, key: str, data: bytes, content_type: str = "image/jpeg") -> None:
+        """Upload, replacing an object already stored under the key. If the upload worked but the database
+        commit after it failed, the bottle's resend of the same capture_id must succeed, not get 409/503.
+        Duplicates are still impossible: device_snapshots is unique on (device_id, capture_id), and the key
+        is made from those, so a key is only overwritten when no row points at it."""
         self._send(
             "POST",
             f"/object/{self._bucket_key(key)}",
             content=data,
-            headers={"Content-Type": content_type, "x-upsert": "false"},
+            headers={"Content-Type": content_type, "x-upsert": "true"},
         )
 
     def get(self, key: str) -> bytes:

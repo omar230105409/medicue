@@ -15,7 +15,7 @@ from app.jobs import JOBS, classify_snapshots_job, drawer_fallback_job
 from app.models import CameraReading, DeviceSnapshot, DoseLog
 from app.services import camera_service, event_service
 from computer_vision import runtime
-from tests.conftest import make_user
+from tests.conftest import FROZEN_NOW, make_user
 from tests.factories import make_device
 from tests.test_camera_rules import (
     Bottle,
@@ -95,7 +95,7 @@ def test_classify_job_reads_a_queued_photo(bottle, db, camera, factory):
     assert classify_snapshots_job(factory) == 1
     snap = fresh(db, DeviceSnapshot, photo)
     assert (snap.status, snap.attempts, snap.last_error) == ("done", 1, None)
-    assert snap.processed_at is not None
+    assert (snap.claimed_at, snap.processed_at) == (FROZEN_NOW, FROZEN_NOW)
     assert fresh(db, DoseLog, bottle.due).verified_by == "camera"
     assert classify_snapshots_job(factory) == 0  # nothing queued any more
 
@@ -196,6 +196,89 @@ def test_giving_up_survives_a_broken_fallback(bottle, db, camera, monkeypatch):
     assert camera_service.classify_queued(db) == 1
     snap = fresh(db, DeviceSnapshot, photo)
     assert (snap.status, snap.attempts, snap.last_error) == ("failed", 3, "RuntimeError: no photo")
+
+
+# ---------------------------------------------------------------- worker crashes and stuck photos
+
+
+def age_claim(db: Session, photo: DeviceSnapshot, minutes: int = 6) -> None:
+    """Pretend the photo was claimed `minutes` ago."""
+    snap = fresh(db, DeviceSnapshot, photo)
+    snap.claimed_at -= timedelta(minutes=minutes)
+    db.commit()
+
+
+def test_a_worker_crash_still_counts_the_attempt_and_the_photo_is_reclaimed(
+    bottle, db, camera, factory, monkeypatch
+):
+    open_drawer(db, bottle.device)
+    photo = queued(db, camera, bottle, {1: (9, 0.95)})
+
+    def killed(db, snapshot_ids):  # the read's transaction is rolled back, like a killed worker's
+        raise RuntimeError("worker killed")
+
+    monkeypatch.setattr(camera_service, "process_claimed", killed)
+    for attempt in (1, 2, 3):
+        assert classify_snapshots_job(factory) is None
+        snap = fresh(db, DeviceSnapshot, photo)
+        assert (snap.status, snap.attempts) == ("processing", attempt)  # the claim was committed
+        if attempt > 1:
+            assert snap.last_error == camera_service.STUCK_ERROR
+        assert classify_snapshots_job(factory) == 0  # claimed recently: maybe still being read
+        assert fresh(db, DeviceSnapshot, photo).status == "processing"
+        age_claim(db, photo, minutes=4)
+        assert classify_snapshots_job(factory) == 0  # 4 minutes is not stuck yet
+        age_claim(db, photo, minutes=2)
+    assert fresh(db, DoseLog, bottle.due).status == "pending"
+
+    assert classify_snapshots_job(factory) == 0  # third attempt stuck: give up
+    snap = fresh(db, DeviceSnapshot, photo)
+    assert (snap.status, snap.attempts, snap.last_error) == ("failed", 3, camera_service.STUCK_ERROR)
+    [marker] = events(db, "camera_error")
+    assert marker.occurred_at == utc(9, 58)
+    dose = fresh(db, DoseLog, bottle.due)
+    assert (dose.status, dose.verified_by) == ("taken", "device")
+
+
+def test_a_reclaimed_photo_is_read_on_the_next_run(bottle, db, camera, factory):
+    baseline(db, bottle.device, {1: 10})
+    open_drawer(db, bottle.device)
+    photo = queued(db, camera, bottle, {1: (9, 0.95)})
+    later = queued(db, camera, bottle, {1: (9, 0.95)}, at=utc(9, 59, 30))
+    assert camera_service.claim_queued(db) == [photo.id]  # then the worker died
+    db.commit()
+    assert camera_service.classify_queued(db) == 0  # `later` waits behind the photo being read
+    age_claim(db, photo)
+
+    assert classify_snapshots_job(factory) == 1
+    snap = fresh(db, DeviceSnapshot, photo)
+    assert (snap.status, snap.attempts) == ("done", 2)
+    assert fresh(db, DoseLog, bottle.due).verified_by == "camera"
+    assert fresh(db, DeviceSnapshot, later).status == "queued"
+
+
+def test_reclaim_never_touches_deleted_or_finished_photos(bottle, db, camera):
+    old = utc(9, 0)
+    deleted = snapshot(db, bottle.device, utc(9, 1), status="deleted", attempts=1, claimed_at=old)
+    done = snapshot(db, bottle.device, utc(9, 2), status="done", attempts=1, claimed_at=old)
+    legacy = snapshot(db, bottle.device, utc(9, 3), status="processing", attempts=1)  # no claimed_at
+    assert camera_service.reclaim_stuck(db) == 1
+    db.commit()
+    assert fresh(db, DeviceSnapshot, deleted).status == "deleted"
+    assert fresh(db, DeviceSnapshot, done).status == "done"
+    assert fresh(db, DeviceSnapshot, legacy).status == "queued"
+
+
+def test_a_photo_deleted_after_its_claim_is_not_read(bottle, db, camera):
+    photo = queued(db, camera, bottle, {1: (9, 0.95)})
+    claimed = camera_service.claim_queued(db)
+    db.commit()
+    snap = fresh(db, DeviceSnapshot, photo)
+    snap.status = "deleted"  # consent withdrawn meanwhile
+    db.commit()
+    assert camera_service.process_claimed(db, claimed) == 0
+    assert fresh(db, DeviceSnapshot, photo).status == "deleted"
+    assert db.scalars(select(CameraReading)).all() == []
 
 
 # ---------------------------------------------------------------- drawer_fallback

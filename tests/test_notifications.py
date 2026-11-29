@@ -403,6 +403,7 @@ def test_list_newest_first_only_mine(frozen_now, client, auth_headers, feed, use
         "slot_number",
         "scheduled_at",
         "patient_id",
+        "details",
         "message",
     }
     assert first["user_id"] == str(user.id)
@@ -542,6 +543,22 @@ def test_describe(type, medicine, slot, patient, expected) -> None:
     assert notification_service.describe(type, medicine, slot, patient_id).startswith(expected)
 
 
+@pytest.mark.parametrize(
+    ("details", "expected"),
+    [
+        (
+            {"due_medicine_name": "Glucophage", "due_slot_number": 1},
+            "You took Concor from slot 2, but Glucophage in slot 1 is due.",
+        ),
+        (None, "You took Concor from slot 2, but it isn't due now. Check which medicine is due."),
+        ({}, "You took Concor from slot 2, but it isn't due now. Check which medicine is due."),
+        ({"due_medicine_name": "Glucophage"}, "You took Concor from slot 2, but it isn't due now."),
+    ],
+)
+def test_describe_wrong_slot_names_the_due_medicine(details, expected) -> None:
+    assert notification_service.describe("wrong_slot", "Concor", 2, None, details).startswith(expected)
+
+
 def test_feed_includes_the_message(frozen_now, client, db, auth_headers, user: User) -> None:
     notification_service.create_notification(
         db, key="wrong_slot:snap:2", user_id=user.id, type="wrong_slot", medicine_name="Concor", slot_number=2
@@ -549,6 +566,24 @@ def test_feed_includes_the_message(frozen_now, client, db, auth_headers, user: U
     db.commit()
     [note] = client.get(NOTIFICATIONS, headers=auth_headers).json()
     assert note["message"].startswith("You took Concor from slot 2")
+    assert note["details"] is None
+
+
+def test_feed_message_uses_the_details(frozen_now, client, db, auth_headers, user: User) -> None:
+    details = {"due_medicine_name": "Glucophage", "due_slot_number": 1}
+    notification_service.create_notification(
+        db,
+        key="wrong_slot:snap:2",
+        user_id=user.id,
+        type="wrong_slot",
+        medicine_name="Concor",
+        slot_number=2,
+        details=details,
+    )
+    db.commit()
+    [note] = client.get(NOTIFICATIONS, headers=auth_headers).json()
+    assert note["message"] == "You took Concor from slot 2, but Glucophage in slot 1 is due."
+    assert note["details"] == details
 
 
 def test_mark_key_read_only_touches_unread(frozen_now, db, user: User) -> None:

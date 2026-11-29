@@ -25,6 +25,7 @@ from app.models import (
     User,
 )
 from app.schemas.device_api import DeviceEventIn
+from app.schemas.notification import NotificationOut
 from app.services import camera_service, event_service
 from computer_vision.runtime.types import PhotoReading, SlotReading
 from tests.conftest import FROZEN_NOW, make_user
@@ -94,11 +95,13 @@ class Bottle:
     later: DoseLog  # the Concor dose
 
 
-def make_bottle(db: Session, user: User, per_dose: int = 1, concor_at: str = "14:00") -> Bottle:
+def make_bottle(
+    db: Session, user: User, per_dose: int = 1, concor_at: str = "14:00", slots: int = 2
+) -> Bottle:
     user.photo_consent_at = FROZEN_NOW
     db.commit()
-    device = make_device(db, owner=user, serial="MC-CAM-0001", slots=2)
-    slot1, slot2 = sorted(device.slots, key=lambda slot: slot.slot_number)
+    device = make_device(db, owner=user, serial="MC-CAM-0001", slots=slots)
+    slot1, slot2 = sorted(device.slots, key=lambda slot: slot.slot_number)[:2]
     glucophage = make_medicine(db, user, name="Glucophage", pills=per_dose)
     concor = make_medicine(db, user, name="Concor")
     put_in_slot(db, slot1, glucophage, pills=10)
@@ -290,7 +293,27 @@ def test_rule4_pills_from_a_slot_with_no_dose_due(bottle, db, camera):
         2,
         utc(9, 55),  # the dose that is due elsewhere
     )
+    assert note.details == {"due_medicine_name": "Glucophage", "due_slot_number": 1}
+    assert NotificationOut.model_validate(note).message == (
+        "You took Concor from slot 2, but Glucophage in slot 1 is due."
+    )
     assert fresh(db, Slot, bottle.slot2).pills_remaining == 9
+
+
+def test_rule4_names_the_earliest_dose_due_elsewhere(frozen_now, db, user, camera):
+    bottle = make_bottle(db, user, concor_at="09:50", slots=3)  # Glucophage 09:55, Concor 09:50
+    slot3 = next(slot for slot in bottle.device.slots if slot.slot_number == 3)
+    put_in_slot(db, slot3, make_medicine(db, user, name="Aspirin"), pills=10)
+    baseline(db, bottle.device, {1: 10, 2: 10, 3: 10})
+    open_drawer(db, bottle.device)
+    photo = take_photo(db, camera, bottle.device, {1: (10, 0.95), 2: (10, 0.95), 3: (9, 0.95)})
+
+    note = notes(db)[f"wrong_slot:{photo.id}:3"]
+    assert (note.medicine_name, note.scheduled_at) == ("Aspirin", utc(9, 50))
+    assert note.details == {"due_medicine_name": "Concor", "due_slot_number": 2}
+    assert NotificationOut.model_validate(note).message == (
+        "You took Aspirin from slot 3, but Concor in slot 2 is due."
+    )
 
 
 def test_rule4_without_any_dose_due(frozen_now, db, user, camera):
@@ -300,7 +323,11 @@ def test_rule4_without_any_dose_due(frozen_now, db, user, camera):
     baseline(db, bottle.device, {2: 10})
     open_drawer(db, bottle.device)
     photo = take_photo(db, camera, bottle.device, {2: (9, 0.95)})
-    assert notes(db)[f"wrong_slot:{photo.id}:2"].scheduled_at is None
+    note = notes(db)[f"wrong_slot:{photo.id}:2"]
+    assert (note.scheduled_at, note.details) == (None, None)
+    assert NotificationOut.model_validate(note).message == (
+        "You took Concor from slot 2, but it isn't due now. Check which medicine is due."
+    )
 
 
 def test_rule4_low_confidence_removal_is_not_reported(bottle, db, camera):
@@ -567,7 +594,37 @@ def test_mode_off_drawer_rule_applies_immediately(bottle, db, monkeypatch):
         utc(9, 58),
     )
     assert events(db, "drawer_opened")[0].matched_dose_id == dose.id
-    assert events(db, "camera_error") == []
+    [marker] = events(db, "camera_error")  # decided: drawer_fallback never decides it again
+    assert (marker.slot_number, marker.occurred_at) == (None, utc(9, 58))
+
+
+@pytest.mark.parametrize("old_mode", ["off", "shadow"])
+def test_switching_camera_mode_on_does_not_decide_old_openings_again(
+    bottle, db, camera, monkeypatch, old_mode
+):
+    from app.services import dose_service
+
+    monkeypatch.setattr(settings, "camera_mode", old_mode)
+    assert open_drawer(db, bottle.device, at=utc(9, 55)).matched_dose_ids == [bottle.due.id]
+    dose = fresh(db, DoseLog, bottle.due)
+    dose.needs_confirmation = True  # e.g. the app asked "Did you take it?"
+    dose_service.confirm_dose(db, dose, taken=False)  # the patient: "not taken"
+    db.commit()
+    assert fresh(db, DoseLog, bottle.due).status == "pending"
+
+    monkeypatch.setattr(settings, "camera_mode", "on")
+    assert camera_service.apply_drawer_fallback(db) == 0
+    assert fresh(db, DoseLog, bottle.due).status == "pending"
+
+
+def test_unpaired_bottle_openings_are_never_decided_after_pairing(frozen_now, db, user, camera):
+    device = make_device(db, serial="MC-CAM-LATE", slots=1)
+    open_drawer(db, device, at=utc(9, 55))
+    device.owner_id = user.id
+    db.commit()
+    assert camera_service.apply_drawer_fallback(db) == 0
+    [marker] = events(db, "camera_error")
+    assert (marker.device_id, marker.occurred_at) == (device.id, utc(9, 55))
 
 
 def test_drawer_rule_with_two_doses_due_asks_about_each(frozen_now, db, user, monkeypatch):
@@ -628,6 +685,9 @@ def test_unpaired_bottle_drawer_events_are_only_stored(frozen_now, db, monkeypat
     device = make_device(db, serial="MC-CAM-FREE")
     result = open_drawer(db, device)
     assert (result.saved, result.matched_dose_ids) == (1, [])
+    slot_closed = DeviceEventIn(type="slot_closed", occurred_at=utc(9, 59), slot_number=1)
+    assert event_service.ingest_events(db, device, [slot_closed]).saved == 1
+    assert sorted(event.type for event in events(db)) == ["camera_error", "drawer_opened", "slot_closed"]
 
 
 def test_camera_usable_needs_mode_camera_and_consent(bottle, db, monkeypatch):

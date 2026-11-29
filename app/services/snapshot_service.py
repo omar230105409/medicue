@@ -127,7 +127,9 @@ def save_snapshot(
     )
     try:
         # The row is inserted first (it holds the unique (device, capture_id) slot), then the bytes are
-        # stored; any failure rolls the savepoint back, so a row never points at a missing photo.
+        # stored; any failure rolls the savepoint back, so a row never points at a missing photo. If the
+        # caller's commit fails after the upload, the photo is left without a row; the bottle's resend
+        # overwrites it (storage put replaces an existing key).
         with db.begin_nested():
             db.add(snapshot)
             db.flush()

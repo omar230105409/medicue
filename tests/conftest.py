@@ -50,11 +50,17 @@ def frozen_now() -> Iterator[datetime]:
         yield FROZEN_NOW
 
 
-@pytest.fixture(scope="session", autouse=True)
-def database_schema() -> Iterator[None]:
+def alembic_config() -> Config:
+    """Alembic pointed at the test database."""
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "alembic"))
     cfg.set_main_option("sqlalchemy.url", settings.test_database_url.replace("%", "%%"))
+    return cfg
+
+
+@pytest.fixture(scope="session", autouse=True)
+def database_schema() -> Iterator[None]:
+    cfg = alembic_config()
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
     yield

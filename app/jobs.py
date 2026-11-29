@@ -10,6 +10,7 @@ can never leave it behind. Jobs are idempotent, so a skipped or repeated run is 
 
 import logging
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
@@ -41,9 +42,11 @@ def run_locked[T](
     fn: Callable[[Session], T],
     session_factory: SessionFactory = SessionLocal,
     lock_name: str | None = None,
+    *,
+    wait: bool = False,
 ) -> T | None:
     """Run `fn(db)` in one transaction while holding the advisory lock `lock_name` (default: `job_name`),
-    then commit.
+    then commit. With `wait`, wait for the lock instead of skipping the run.
 
     Returns fn's result, or None when the lock is held elsewhere or fn raised. Never raises
     (except for a failure while closing the session): a failing job must not kill the scheduler.
@@ -51,9 +54,14 @@ def run_locked[T](
     started = time.monotonic()
     db = session_factory()
     try:
-        acquired = db.execute(
-            text("SELECT pg_try_advisory_xact_lock(hashtext(:name))"), {"name": lock_name or job_name}
-        ).scalar_one()
+        params = {"name": lock_name or job_name}
+        if wait:
+            db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:name))"), params)
+            acquired = True
+        else:
+            acquired = db.execute(
+                text("SELECT pg_try_advisory_xact_lock(hashtext(:name))"), params
+            ).scalar_one()
         if not acquired:
             db.rollback()
             logger.info("job %s skipped, another worker holds the lock", job_name)
@@ -123,13 +131,28 @@ def notify_devices_offline_job(session_factory: SessionFactory = SessionLocal) -
 # ---------------------------------------------------------------- camera (docs/CAMERA_VISION_PLAN.md)
 
 
-def _classify(db: Session) -> int:
-    return camera_service.classify_queued(db)
+def _claim(db: Session) -> list[uuid.UUID]:
+    return camera_service.claim_queued(db)
 
 
 def classify_snapshots_job(session_factory: SessionFactory = SessionLocal) -> int | None:
-    """Read a small batch of queued drawer photos and apply the camera rules. Returns photos handled."""
-    return run_locked(CLASSIFY_SNAPSHOTS, _classify, session_factory, lock_name=CAMERA_LOCK)
+    """Read a small batch of queued drawer photos and apply the camera rules. Returns photos handled.
+
+    Two transactions: the claim (stuck photos reclaimed, the batch marked processing, attempts + 1) is
+    committed before any photo is read, so a worker killed mid-photo still used up an attempt and
+    camera_service.reclaim_stuck picks the photo up later. Both hold the camera lock; the read waits for it
+    so a claimed batch is not left waiting for the reclaim.
+    """
+    claimed = run_locked(CLASSIFY_SNAPSHOTS, _claim, session_factory, lock_name=CAMERA_LOCK)
+    if not claimed:
+        return None if claimed is None else 0
+    return run_locked(
+        CLASSIFY_SNAPSHOTS,
+        lambda db: camera_service.process_claimed(db, claimed),
+        session_factory,
+        lock_name=CAMERA_LOCK,
+        wait=True,
+    )
 
 
 def _drawer_fallback(db: Session) -> int:

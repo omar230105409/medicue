@@ -23,7 +23,12 @@ one, the photo's captured_at). With CAMERA_MODE=on:
 Every readable reading sets slot.pills_remaining to the count (low-supply alerts use it). With
 CAMERA_MODE=shadow the drawer rule already decided at drawer_opened; readings and camera events are
 still stored (matched_dose_id null) so the team can compare, but doses, counts and notifications don't
-change. A camera_error event (no slot) at an opening's time marks an opening the drawer rule decided.
+change. A camera_error event (no slot) at an opening's time marks an opening the drawer rule decided
+(event_service.mark_decided, written at drawer_opened in every mode where the camera doesn't decide).
+
+The worker claims photos in their own committed transaction (claim_queued: processing, attempts + 1),
+then reads them (process_claimed). Photos whose worker died stay 'processing' and are reclaimed after
+STUCK_AFTER (reclaim_stuck).
 """
 
 import logging
@@ -47,6 +52,8 @@ logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
 BATCH_SIZE = 5
+STUCK_AFTER = timedelta(minutes=5)  # a photo 'processing' this long lost its worker (a read takes seconds)
+STUCK_ERROR = "the worker stopped while reading this photo"
 OPENING_LOOKBACK = timedelta(minutes=30)  # the drawer opening a photo belongs to is at most this old
 FALLBACK_LOOKBACK = event_service.MAX_AGE  # openings synced late from an offline bottle still count
 
@@ -164,7 +171,7 @@ def camera_error(db: Session, snapshot: DeviceSnapshot, reason: str) -> None:
         return
     opening = _opening_before(db, snapshot)
     at = opening.occurred_at if opening is not None else snapshot.captured_at
-    marker = event_service.record_event(db, snapshot.device_id, "camera_error", at)
+    marker = event_service.mark_decided(db, snapshot.device_id, at)
     if marker is None or settings.camera_mode != "on" or snapshot.device.owner_id is None:
         return
     if opening is not None:
@@ -266,8 +273,8 @@ def _apply_readings(
             continue  # the layout has more slots than this bottle
         dose, moment = _due_dose(db, slot, moments)
         results.append(_SlotResult(row, slot, _previous_count(db, snapshot, row.slot_number), dose, moment))
-    due_at = {
-        result.slot.slot_number: result.dose.scheduled_at
+    due = {
+        result.slot.slot_number: result.dose
         for result in results
         if result.dose is not None and result.dose.status in dose_service.OPEN_STATUSES
     }
@@ -275,7 +282,7 @@ def _apply_readings(
     fallback = [
         (result.dose, result.moment)
         for result in results
-        if _decide_slot(db, snapshot, result, due_at, decide=decide)
+        if _decide_slot(db, snapshot, result, due, decide=decide)
     ]
     if fallback:
         event_service.decide_by_drawer(db, fallback)
@@ -310,9 +317,10 @@ def _event_writer(
 
 
 def _decide_slot(
-    db: Session, snapshot: DeviceSnapshot, result: _SlotResult, due_at: dict[int, datetime], *, decide: bool
+    db: Session, snapshot: DeviceSnapshot, result: _SlotResult, due: dict[int, DoseLog], *, decide: bool
 ) -> bool:
-    """Apply rules 1-7 to one slot. True when the slot falls back to the drawer rule."""
+    """Apply rules 1-7 to one slot (`due`: the open dose of each slot that has one). True when the slot
+    falls back to the drawer rule."""
     event = _event_writer(db, snapshot, result)
     dose, removed, confident = result.dose, result.removed, result.readable
     is_open = dose is not None and dose.status in dose_service.OPEN_STATUSES
@@ -324,13 +332,15 @@ def _decide_slot(
         if removed is not None and removed > 0 and confident:  # rule 4
             event("pill_removed")
             if decide:
-                others = [at for number, at in due_at.items() if number != result.slot.slot_number]
+                # Name the dose due elsewhere ("... but Glucophage in slot 1 is due"); several: the earliest.
+                elsewhere = [(dose.scheduled_at, number, dose) for number, dose in due.items()]
+                earliest = min(elsewhere, key=lambda item: item[:2], default=None)
                 notification_service.notify_wrong_slot(
                     db,
                     snapshot_id=snapshot.id,
                     slot=result.slot,
                     user_id=snapshot.device.owner_id,
-                    due_at=min(others, default=None),
+                    due=earliest[2] if earliest is not None else None,
                 )
         return False
     if removed is None and result.row.pills_left is not None:
@@ -386,7 +396,8 @@ def _take(
 
 
 def _claimable() -> Select:
-    """Queued photos, at most one per bottle (its oldest), so a bottle's photos are read in order."""
+    """Queued photos, at most one per bottle (its oldest), so a bottle's photos are read in order. A photo
+    another worker is reading ('processing', committed at claim time) holds back the bottle's later ones."""
     earlier = aliased(DeviceSnapshot)
     return (
         select(DeviceSnapshot)
@@ -418,18 +429,66 @@ def _give_up(db: Session, snapshot: DeviceSnapshot, reason: str) -> None:
     snapshot.last_error = reason[:500]
 
 
-def classify_queued(db: Session) -> int:
-    """Read a small batch of queued photos. Each is marked processing (attempts + 1) and read in a
-    savepoint; on an error it goes back to queued with last_error, or after MAX_ATTEMPTS to failed
-    (camera_error -> drawer rule). Returns how many photos were handled."""
-    # Only rows still 'queued' once locked (Postgres re-checks the WHERE after taking the lock): a photo
-    # marked 'deleted' (consent withdrawn, retention purge) is never picked up or brought back, and the
-    # purge waits for this lock before marking a claimed one deleted.
+def reclaim_stuck(db: Session, now: datetime | None = None) -> int:
+    """Photos left 'processing' for more than STUCK_AFTER: their worker died while reading them (the
+    attempt was already counted at claim time). Back to queued, or after MAX_ATTEMPTS failed ->
+    camera_error -> drawer rule, like a third failed read. Rows a live worker has locked are skipped;
+    'deleted' rows are never touched. Returns how many were reclaimed."""
+    cutoff = (now or utcnow()) - STUCK_AFTER
+    stuck = db.scalars(
+        select(DeviceSnapshot)
+        .where(
+            DeviceSnapshot.status == "processing",
+            DeviceSnapshot.claimed_at.is_(None) | (DeviceSnapshot.claimed_at < cutoff),
+        )
+        .order_by(DeviceSnapshot.captured_at, DeviceSnapshot.id)
+        .with_for_update(skip_locked=True)
+        .execution_options(populate_existing=True)
+    ).all()
+    for snapshot in stuck:
+        logger.warning("snapshot %s: stuck in processing after attempt %d", snapshot.id, snapshot.attempts)
+        if snapshot.attempts >= MAX_ATTEMPTS:
+            _give_up(db, snapshot, STUCK_ERROR)
+        else:
+            snapshot.status = "queued"
+            snapshot.last_error = STUCK_ERROR
+    db.flush()
+    return len(stuck)
+
+
+def claim_queued(db: Session, now: datetime | None = None) -> list[uuid.UUID]:
+    """Reclaim stuck photos, then mark a small batch of queued photos 'processing' (attempts + 1,
+    claimed_at). The caller commits this before reading them (process_claimed), so a worker that dies
+    while reading still used up an attempt and a photo that kills the worker can't be retried forever.
+    Returns the claimed ids."""
+    now = now or utcnow()
+    reclaim_stuck(db, now)
+    # Postgres re-checks the WHERE once a row is locked, so a photo marked 'deleted' meanwhile (consent
+    # withdrawn, retention purge) is never claimed or brought back.
     snapshots = list(db.scalars(_claimable()))
     for snapshot in snapshots:
         snapshot.status = "processing"
         snapshot.attempts += 1
-        db.flush()
+        snapshot.claimed_at = now
+    db.flush()
+    return [snapshot.id for snapshot in snapshots]
+
+
+def process_claimed(db: Session, snapshot_ids: list[uuid.UUID]) -> int:
+    """Read claimed photos, each in a savepoint. On an error a photo goes back to queued with last_error,
+    or after MAX_ATTEMPTS to failed (camera_error -> drawer rule). Photos no longer 'processing' (deleted
+    meanwhile, or reclaimed and read by another worker) are skipped. Returns how many were handled."""
+    if not snapshot_ids:
+        return 0
+    # Locked until the caller commits: the retention purge and reclaim_stuck wait for (or skip) them.
+    snapshots = db.scalars(
+        select(DeviceSnapshot)
+        .where(DeviceSnapshot.id.in_(snapshot_ids), DeviceSnapshot.status == "processing")
+        .order_by(DeviceSnapshot.received_at, DeviceSnapshot.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
+    for snapshot in snapshots:
         try:
             with db.begin_nested():
                 process_snapshot(db, snapshot)
@@ -445,9 +504,18 @@ def classify_queued(db: Session) -> int:
     return len(snapshots)
 
 
+def classify_queued(db: Session) -> int:
+    """Claim and read a batch in the caller's transaction (tests, scripts). The worker job commits the
+    claim first (jobs.classify_snapshots_job). Returns how many photos were handled."""
+    return process_claimed(db, claim_queued(db))
+
+
 def apply_drawer_fallback(db: Session, now: datetime | None = None) -> int:
     """CAMERA_MODE=on: drawer openings older than camera_result_timeout_minutes with no camera result
-    (no photo read since, no camera_error marker) are decided by the drawer rule. Returns how many."""
+    (no photo read since, no camera_error marker) are decided by the drawer rule. Returns how many.
+
+    Openings the drawer rule decided when they arrived (CAMERA_MODE off/shadow, camera unusable, unpaired
+    bottle) carry the marker, so switching to on never decides them again."""
     if settings.camera_mode != "on":
         return 0
     now = now or utcnow()
@@ -477,6 +545,6 @@ def apply_drawer_fallback(db: Session, now: datetime | None = None) -> int:
         .order_by(ScheduleEvent.occurred_at, ScheduleEvent.id)
     ).all()
     for opening in openings:
-        event_service.record_event(db, opening.device_id, "camera_error", opening.occurred_at)
+        event_service.mark_decided(db, opening.device_id, opening.occurred_at)
         event_service.apply_drawer_rule(db, opening.device, opening)
     return len(openings)

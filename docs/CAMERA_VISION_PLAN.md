@@ -83,6 +83,12 @@ account deletes its photos first.
 `dose_unconfirmed`, `wrong_slot`, `strip_unreadable`, `possible_double_dose`; `devices.hardware_version`,
 `camera_enabled`; `users.photo_consent_at`.
 
+Migration `0007_camera_polish`: `notifications.details` (wrong_slot names the medicine due instead: "You took
+Concor from slot 2, but Glucophage in slot 1 is due."), `device_snapshots.claimed_at` (the worker commits its
+claim before reading, so a crashed worker's photo is reclaimed after 5 minutes and fails for good after 3
+attempts), and a "decided" marker for every past drawer opening, so switching `CAMERA_MODE` to `on` never
+re-decides openings the drawer rule already decided.
+
 ## 8. Where the code lives
 
 - `computer_vision/`: everything vision-specific (runtime used by the worker, synthetic test images, marker

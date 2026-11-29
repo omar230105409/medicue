@@ -359,6 +359,9 @@ class Notification(Base):
     patient_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE")
     )
+    details: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB
+    )  # migration 0007, e.g. wrong_slot's due dose
 
     user: Mapped[User] = relationship(back_populates="notifications", foreign_keys=[user_id])
     patient: Mapped[User | None] = relationship(foreign_keys=[patient_id])
@@ -401,6 +404,7 @@ class DeviceSnapshot(Base):  # migration 0006
     sha256: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, server_default=text("'queued'"))
     attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # migration 0007
     last_error: Mapped[str | None] = mapped_column(Text)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

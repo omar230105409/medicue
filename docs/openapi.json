@@ -4267,6 +4267,19 @@
             "title": "Patient Id",
             "description": "Set on caregiver copies (caregiver_missed, possible_double_dose): whose dose it is."
           },
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details",
+            "description": "Extra facts, by type. wrong_slot: {due_medicine_name, due_slot_number} of the dose due in another slot (absent when nothing is due), e.g. to highlight that slot."
+          },
           "message": {
             "type": "string",
             "title": "Message",
