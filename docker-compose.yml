@@ -26,6 +26,9 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/medicue
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      CAMERA_MODE: ${CAMERA_MODE:-off}
+    volumes:
+      - snapshots:/app/var/snapshots  # bottle photos (STORAGE_BACKEND=local), shared with the worker
     ports:
       - "8000:8000"
     healthcheck:  # healthy only after `alembic upgrade head` ran and uvicorn answers
@@ -35,10 +38,14 @@ services:
       retries: 20
       start_period: 10s
 
-  # Background jobs (dose generation, missed-dose detection). Same image; starts once the api is
-  # healthy, i.e. after its migrations. Run exactly one worker.
+  # Background jobs (dose generation, missed-dose detection, reading the bottle's photos). Built with
+  # the computer-vision packages; starts once the api is healthy, i.e. after its migrations.
+  # Run exactly one worker.
   worker:
-    build: .
+    build:
+      context: .
+      args:
+        REQUIREMENTS: requirements-worker.txt
     command: ["python", "-m", "app.worker"]
     depends_on:
       db:
@@ -48,8 +55,12 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/medicue
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      CAMERA_MODE: ${CAMERA_MODE:-off}
+    volumes:
+      - snapshots:/app/var/snapshots
     restart: unless-stopped
     stop_signal: SIGTERM
 
 volumes:
   pgdata:
+  snapshots:

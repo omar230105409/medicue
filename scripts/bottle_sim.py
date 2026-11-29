@@ -6,6 +6,12 @@
     python -m scripts.bottle_sim --serial MC-0001 --secret <secret> offline --slot 1 --minutes-ago 30
     python -m scripts.bottle_sim --serial MC-0001 --secret <secret> resend --slot 1
     python -m scripts.bottle_sim --serial MC-0001 --secret <secret> run --every 30 --auto-take
+    python -m scripts.bottle_sim --serial MC-0001 --secret <secret> drawer --strips 10/9,10/10,0,10/10:back
+    python -m scripts.bottle_sim --serial MC-0001 --secret <secret> drawer --image photo.jpg
+
+drawer simulates the camera bottle (one drawer, 4 slots, camera on top): drawer_opened + drawer_closed, then
+one photo of the drawer uploaded to /snapshots. --strips draws a synthetic photo (needs the worker packages
+numpy and OpenCV): per slot "pockets/full", "0" for an empty slot, ":back" for a strip lying foil up.
 
 --base-url defaults to http://127.0.0.1:8000; --secret may come from the BOTTLE_SECRET environment
 variable instead (keeps it out of shell history). Serials and secrets come from `python -m scripts.seed`.
@@ -17,6 +23,7 @@ import os
 import random
 import sys
 import time
+import uuid
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -77,11 +84,17 @@ def _error_detail(response: httpx.Response) -> str:
 
 
 def _request(
-    client: httpx.Client, method: str, path: str, serial: str, secret: str, body: Any = None
+    client: httpx.Client,
+    method: str,
+    path: str,
+    serial: str,
+    secret: str,
+    body: Any = None,
+    **multipart: Any,
 ) -> httpx.Response:
     url = API_PREFIX + path
     try:
-        response = client.request(method, url, headers=_headers(serial, secret), json=body)
+        response = client.request(method, url, headers=_headers(serial, secret), json=body, **multipart)
     except httpx.HTTPError as exc:
         raise SimError(f"cannot reach {client.base_url}: {exc}") from exc
     if response.status_code == 401:
@@ -123,6 +136,65 @@ def send_events(
 def heartbeat(client: httpx.Client, serial: str, secret: str, firmware: str = DEFAULT_FIRMWARE) -> None:
     """POST /heartbeat: the server updates last_seen_at and answers 204."""
     _request(client, "POST", "/heartbeat", serial, secret, {"firmware_version": firmware})
+
+
+def upload_snapshot(
+    client: httpx.Client,
+    serial: str,
+    secret: str,
+    jpeg: bytes,
+    captured_at: datetime,
+    capture_id: str | None = None,
+    trigger: str = "drawer_closed",
+) -> dict[str, Any]:
+    """POST /snapshots (multipart): one JPEG of the whole drawer. Returns {snapshot_id, status}."""
+    data = {"capture_id": capture_id or uuid.uuid4().hex, "captured_at": iso(captured_at), "trigger": trigger}
+    files = {"image": ("drawer.jpg", jpeg, "image/jpeg")}
+    return _json(_request(client, "POST", "/snapshots", serial, secret, data=data, files=files))
+
+
+def drawer_events(at: datetime | None = None) -> list[dict[str, Any]]:
+    """Drawer opened at `at` and closed 15 s later (no slot number: one drawer holds all 4 slots)."""
+    opened = at if at is not None else utcnow() - CLOSE_AFTER
+    return [event("drawer_opened", opened, None), event("drawer_closed", opened + CLOSE_AFTER, None)]
+
+
+def parse_strips(text: str) -> list[tuple[int, int, str]]:
+    """'10/9,0,10/10:back' -> [(pockets, full, side), ...] for slots 1, 2, 3, ..."""
+    slots = []
+    for part in text.split(","):
+        spec, _, side = part.strip().partition(":")
+        side = side or "front"
+        if side not in ("front", "back"):
+            raise argparse.ArgumentTypeError(f"side must be front or back, got {side!r}")
+        try:
+            pockets, _, full = spec.partition("/")
+            pockets_n = int(pockets)
+            full_n = int(full) if full else pockets_n
+        except ValueError as exc:
+            raise argparse.ArgumentTypeError(f"bad slot {part!r}: use pockets/full, e.g. 10/9") from exc
+        if not 0 <= full_n <= pockets_n:
+            raise argparse.ArgumentTypeError(f"bad slot {part!r}: need 0 <= full <= pockets")
+        slots.append((pockets_n, full_n, side))
+    return slots
+
+
+def synthetic_photo(slots: list[tuple[int, int, str]], seed: int = 0) -> bytes:
+    """A synthetic drawer photo (computer_vision.tools.synthetic), imported only when used."""
+    from computer_vision.tools.synthetic import EMPTY_SLOT, SlotSpec, make_drawer_photo
+
+    specs = [SlotSpec(pockets=p, full=f, side=side) if p else EMPTY_SLOT for p, f, side in slots]
+    return make_drawer_photo(specs, seed=seed).jpeg
+
+
+def drawer_take(
+    client: httpx.Client, serial: str, secret: str, jpeg: bytes, at: datetime | None = None
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Open and close the drawer, then upload the photo taken after it closed."""
+    events = drawer_events(at)
+    result = send_events(client, serial, secret, events)
+    closed = iso_datetime(events[-1]["occurred_at"])
+    return result, upload_snapshot(client, serial, secret, jpeg, closed + timedelta(seconds=1))
 
 
 def take_events(slot: int, at: datetime | None = None) -> list[dict[str, Any]]:
@@ -286,6 +358,17 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--auto-take", action="store_true", help="take each due dose 0-20 min after its time")
     run.add_argument("--max-loops", type=int, default=None, help="stop after this many polls")
     run.add_argument("--seed", type=int, default=None, help="random seed for --auto-take delays")
+
+    drawer = commands.add_parser(
+        "drawer", help="camera bottle: open + close the drawer, then upload one photo of the 4 slots"
+    )
+    photo = drawer.add_mutually_exclusive_group(required=True)
+    photo.add_argument("--image", help="JPEG file to upload as the drawer photo")
+    photo.add_argument(
+        "--strips", type=parse_strips, help="draw a synthetic photo, e.g. 10/9,10/10,0,10/10:back"
+    )
+    drawer.add_argument("--at", type=iso_datetime, help="when the drawer opened (default: 15 s ago)")
+    drawer.add_argument("--seed", type=int, default=0, help="random seed for the synthetic photo")
     return parser
 
 
@@ -331,6 +414,20 @@ def _cmd_run(client: httpx.Client, args: argparse.Namespace, sleep: Sleep) -> No
     print(f"stopped after {args.max_loops} poll(s); took {taken} dose(s)")
 
 
+def _cmd_drawer(client: httpx.Client, args: argparse.Namespace, sleep: Sleep) -> None:
+    if args.image:
+        try:
+            with open(args.image, "rb") as fh:
+                jpeg = fh.read()
+        except OSError as exc:
+            raise SimError(f"cannot read {args.image}: {exc}") from exc
+    else:
+        jpeg = synthetic_photo(args.strips, args.seed)
+    events, snapshot = drawer_take(client, args.serial, args.secret, jpeg, args.at)
+    print(format_result(events))
+    print(f"photo uploaded ({len(jpeg)} bytes): snapshot {snapshot['snapshot_id']} {snapshot['status']}")
+
+
 COMMANDS: dict[str, Callable[[httpx.Client, argparse.Namespace, Sleep], None]] = {
     "schedule": _cmd_schedule,
     "heartbeat": _cmd_heartbeat,
@@ -338,6 +435,7 @@ COMMANDS: dict[str, Callable[[httpx.Client, argparse.Namespace, Sleep], None]] =
     "offline": _cmd_offline,
     "resend": _cmd_resend,
     "run": _cmd_run,
+    "drawer": _cmd_drawer,
 }
 
 

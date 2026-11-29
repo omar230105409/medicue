@@ -95,6 +95,10 @@ class FakeDeviceApi:
                     "matched_dose_ids": matched,
                 },
             )
+        if path == "/api/v1/device-api/snapshots" and request.method == "POST":
+            assert request.headers["content-type"].startswith("multipart/form-data")
+            snapshot = {"snapshot_id": "11111111-2222-4333-8444-555555555555", "status": "queued"}
+            return httpx.Response(202, json=snapshot)
         return httpx.Response(404, json={"detail": "Not Found"})
 
 
@@ -490,3 +494,67 @@ def test_make_client() -> None:
     with bottle_sim.make_client("http://example.test:8000") as c:
         assert str(c.base_url) == "http://example.test:8000"
         assert c.timeout.read == 10.0
+
+
+# ---------------------------------------------------------------- camera bottle (drawer + photo)
+
+
+def test_drawer_events_have_no_slot_number() -> None:
+    events = bottle_sim.drawer_events(NOW)
+    assert [e["type"] for e in events] == ["drawer_opened", "drawer_closed"]
+    assert all(e["slot_number"] is None for e in events)
+    assert events[1]["occurred_at"] == iso(NOW + bottle_sim.CLOSE_AFTER)
+
+
+def test_parse_strips() -> None:
+    assert bottle_sim.parse_strips("10/9, 0,8:back,6/0:front") == [
+        (10, 9, "front"),
+        (0, 0, "front"),
+        (8, 8, "back"),
+        (6, 0, "front"),
+    ]
+    for bad in ("10/11", "x/1", "10/9:sideways"):
+        with pytest.raises(Exception, match="slot|side"):
+            bottle_sim.parse_strips(bad)
+
+
+def test_upload_snapshot_sends_one_multipart_photo(api: FakeDeviceApi, client: httpx.Client) -> None:
+    result = bottle_sim.upload_snapshot(
+        client, SERIAL, SECRET, b"\xff\xd8\xffjpeg", NOW, capture_id="cap-0001"
+    )
+    assert result["status"] == "queued"
+    body = api.requests[-1].content
+    for part in (
+        b'name="capture_id"',
+        b"cap-0001",
+        b'name="captured_at"',
+        b"2026-11-26T10:00:00Z",
+        b'name="trigger"',
+        b"drawer_closed",
+        b'name="image"; filename="drawer.jpg"',
+        b"\xff\xd8\xffjpeg",
+    ):
+        assert part in body
+
+
+def test_cli_drawer_with_an_image_file(api: FakeDeviceApi, tmp_path, capsys) -> None:
+    photo = tmp_path / "drawer.jpg"
+    photo.write_bytes(b"\xff\xd8\xff" + b"0" * 100)
+    assert cli(api, "drawer", "--image", str(photo), "--at", "2026-11-26T09:59:00Z") == 0
+    events = api.bodies("/api/v1/device-api/events")[0]["events"]
+    assert [e["type"] for e in events] == ["drawer_opened", "drawer_closed"]
+    upload = [r for r in api.requests if r.url.path.endswith("/snapshots")][0]
+    assert b"2026-11-26T09:59:16Z" in upload.content  # 1 s after the drawer closed
+    assert "photo uploaded (103 bytes)" in capsys.readouterr().out
+
+
+def test_cli_drawer_with_a_missing_file(api: FakeDeviceApi, tmp_path, capsys) -> None:
+    assert cli(api, "drawer", "--image", str(tmp_path / "nope.jpg")) == 1
+    assert "cannot read" in capsys.readouterr().err
+    assert api.requests == []
+
+
+def test_cli_drawer_draws_a_synthetic_photo(api: FakeDeviceApi) -> None:
+    assert cli(api, "drawer", "--strips", "10/9,10/10,0,10/10:back") == 0
+    upload = [r for r in api.requests if r.url.path.endswith("/snapshots")][0]
+    assert b"\xff\xd8\xff" in upload.content

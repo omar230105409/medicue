@@ -10,3 +10,6 @@ __pycache__/
 coverage.xml
 htmlcov/
 .pgdata/
+
+# Bottle photos stored locally (STORAGE_BACKEND=local)
+var/

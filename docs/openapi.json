@@ -838,8 +838,9 @@
         "tags": [
           "devices"
         ],
-        "summary": "Rename Device",
-        "operationId": "rename_device_api_v1_devices__device_id__patch",
+        "summary": "Update Device",
+        "description": "Rename the bottle and/or switch its camera on or off. Send only the fields that change.",
+        "operationId": "update_device_api_v1_devices__device_id__patch",
         "security": [
           {
             "HTTPBearer": []
@@ -1643,6 +1644,68 @@
         }
       }
     },
+    "/api/v1/doses/{dose_id}/confirm": {
+      "post": {
+        "tags": [
+          "doses"
+        ],
+        "summary": "Confirm Dose",
+        "description": "Answer \"Did you take it?\" for a dose with needs_confirmation (the camera or the drawer wasn't\nsure). taken=true keeps the take; taken=false makes the dose pending again while its window is open,\notherwise missed. Patient only.",
+        "operationId": "confirm_dose_api_v1_doses__dose_id__confirm_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dose_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Dose Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DoseConfirmIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DoseOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DOSE_CONFIRMATION_NOT_NEEDED: the dose isn't flagged."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/doses/{dose_id}/skip": {
       "post": {
         "tags": [
@@ -1974,6 +2037,218 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/device-api/snapshots": {
+      "post": {
+        "tags": [
+          "device api (bottle)"
+        ],
+        "summary": "Upload Snapshot",
+        "description": "Upload one photo of the drawer, taken after it closed (only while /schedule says camera_active).\nThe photo is stored privately and queued for the vision worker; 202 means it was accepted.",
+        "operationId": "upload_snapshot_api_v1_device_api_snapshots_post",
+        "parameters": [
+          {
+            "name": "X-Device-Serial",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Bottle serial number",
+              "title": "X-Device-Serial"
+            },
+            "description": "Bottle serial number"
+          },
+          {
+            "name": "X-Device-Secret",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Bottle secret from the firmware",
+              "title": "X-Device-Secret"
+            },
+            "description": "Bottle secret from the firmware"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_snapshot_api_v1_device_api_snapshots_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotAccepted"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DUPLICATE_SNAPSHOT (body has snapshot_id: stop retrying), CAMERA_OFF, CAMERA_DISABLED, DEVICE_NOT_PAIRED or PHOTO_CONSENT_MISSING.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotDuplicate"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "SNAPSHOT_TOO_LARGE: larger than SNAPSHOT_MAX_BYTES (250 KB)."
+          },
+          "415": {
+            "description": "NOT_A_JPEG."
+          },
+          "429": {
+            "description": "RATE_LIMITED: more than 10 uploads a minute from this bottle."
+          },
+          "503": {
+            "description": "STORAGE_UNAVAILABLE: try again later."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/doses/{dose_id}/photos": {
+      "get": {
+        "tags": [
+          "photos"
+        ],
+        "summary": "List Dose Photos",
+        "description": "Photos the bottle took around this dose, with what the camera saw in each slot, oldest first.\nOnly the patient can see them (not caregivers). Each url works for a few minutes only; ask\nagain for fresh links. Photos are deleted after 7 days.",
+        "operationId": "list_dose_photos_api_v1_doses__dose_id__photos_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dose_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Dose Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DosePhotoOut"
+                  },
+                  "title": "Response List Dose Photos Api V1 Doses  Dose Id  Photos Get"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "DOSE_NOT_FOUND: no such dose, or it is not yours."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/snapshots/file": {
+      "get": {
+        "tags": [
+          "photos"
+        ],
+        "summary": "Get Snapshot File",
+        "description": "The photo behind a signed link, when photos are stored on the API server's disk (development).\nIn production the links point straight at the private Supabase bucket instead.",
+        "operationId": "get_snapshot_file_api_v1_snapshots_file_get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From a photo url returned by /doses/{dose_id}/photos.",
+              "title": "Token"
+            },
+            "description": "From a photo url returned by /doses/{dose_id}/photos."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The JPEG.",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "401": {
+            "description": "NOT_AUTHENTICATED (no token) or PHOTO_LINK_INVALID (forged or expired)."
+          },
+          "404": {
+            "description": "PHOTO_NOT_FOUND: deleted, or the server stores photos in Supabase."
           },
           "422": {
             "description": "Validation Error",
@@ -2736,6 +3011,45 @@
         ],
         "title": "AdherenceOut"
       },
+      "Body_upload_snapshot_api_v1_device_api_snapshots_post": {
+        "properties": {
+          "capture_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,64}$",
+            "title": "Capture Id",
+            "description": "Unique per photo on this bottle (8-64 of A-Z a-z 0-9 _ -). Resending it is safe."
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Captured At",
+            "description": "When the photo was taken, with timezone (UTC 'Z')."
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "drawer_closed",
+              "data_collection"
+            ],
+            "title": "Trigger",
+            "description": "drawer_closed normally; data_collection for training."
+          },
+          "image": {
+            "type": "string",
+            "format": "binary",
+            "title": "Image",
+            "description": "1024x768 JPEG, at most 250 KB."
+          }
+        },
+        "type": "object",
+        "required": [
+          "capture_id",
+          "captured_at",
+          "trigger",
+          "image"
+        ],
+        "title": "Body_upload_snapshot_api_v1_device_api_snapshots_post"
+      },
       "CaregiverAdd": {
         "properties": {
           "email": {
@@ -2948,7 +3262,8 @@
                 "type": "null"
               }
             ],
-            "title": "Slot Number"
+            "title": "Slot Number",
+            "description": "Required for slot_opened / slot_closed; must be null for drawer_opened / drawer_closed (the drawer bottle has one drawer for all slots)."
           },
           "type": {
             "type": "string",
@@ -2957,7 +3272,9 @@
               "slot_closed",
               "reminder_started",
               "reminder_ignored",
-              "sensor_error"
+              "sensor_error",
+              "drawer_opened",
+              "drawer_closed"
             ],
             "title": "Type"
           },
@@ -3063,6 +3380,16 @@
             "type": "boolean",
             "title": "Is Online",
             "description": "Seen by the server in the last 10 minutes."
+          },
+          "hardware_version": {
+            "type": "string",
+            "title": "Hardware Version",
+            "description": "Bottle model, e.g. drawer-v1 (one drawer with 4 slots)."
+          },
+          "camera_enabled": {
+            "type": "boolean",
+            "title": "Camera Enabled",
+            "description": "The camera may take photos (with the patient's consent)."
           }
         },
         "type": "object",
@@ -3072,7 +3399,9 @@
           "name",
           "firmware_version",
           "last_seen_at",
-          "is_online"
+          "is_online",
+          "hardware_version",
+          "camera_enabled"
         ],
         "title": "DeviceOut"
       },
@@ -3143,6 +3472,12 @@
             "title": "Pairing Code Needed",
             "description": "Unpaired and no valid code (never set, or cancelled after 5 wrong tries): generate a new 6-digit code, show it on the OLED and POST it to /device-api/pairing-code.",
             "default": false
+          },
+          "camera_active": {
+            "type": "boolean",
+            "title": "Camera Active",
+            "description": "Take a photo after every drawer close and POST it to /device-api/snapshots. False when the server's camera mode is off, the camera is switched off for this bottle, or the owner has not allowed photos.",
+            "default": false
           }
         },
         "type": "object",
@@ -3211,17 +3546,48 @@
       "DeviceUpdate": {
         "properties": {
           "name": {
-            "type": "string",
-            "maxLength": 60,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 60,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Name"
+          },
+          "camera_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Enabled",
+            "description": "Switch the bottle's camera on or off (it also needs the patient's photo consent)."
+          }
+        },
+        "type": "object",
+        "title": "DeviceUpdate",
+        "description": "Send only the fields that change."
+      },
+      "DoseConfirmIn": {
+        "properties": {
+          "taken": {
+            "type": "boolean",
+            "title": "Taken",
+            "description": "true: I took it. false: I didn't (the dose is open again, or missed)."
           }
         },
         "type": "object",
         "required": [
-          "name"
+          "taken"
         ],
-        "title": "DeviceUpdate"
+        "title": "DoseConfirmIn"
       },
       "DoseOut": {
         "properties": {
@@ -3297,6 +3663,41 @@
               }
             ],
             "title": "Source"
+          },
+          "verified_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "camera",
+                  "device",
+                  "app",
+                  "auto"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified By",
+            "description": "What confirmed the take: camera (the bottle saw the pills leave), device (the drawer or lid opened in the dose window), app (the patient) or auto."
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence",
+            "description": "0..1, how sure the camera was. Null unless verified_by=camera."
+          },
+          "needs_confirmation": {
+            "type": "boolean",
+            "title": "Needs Confirmation",
+            "description": "The bottle isn't sure this dose was taken: ask the patient (POST /doses/{id}/confirm)."
           }
         },
         "type": "object",
@@ -3310,9 +3711,53 @@
           "window_end",
           "taken_at",
           "status",
-          "source"
+          "source",
+          "verified_by",
+          "confidence",
+          "needs_confirmation"
         ],
         "title": "DoseOut"
+      },
+      "DosePhotoOut": {
+        "properties": {
+          "snapshot_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Snapshot Id"
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Captured At"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "Open this to download the JPEG. It stops working at expires_at."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "readings": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoReadingOut"
+            },
+            "type": "array",
+            "title": "Readings",
+            "description": "What the camera saw in each slot of this photo."
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot_id",
+          "captured_at",
+          "url",
+          "expires_at",
+          "readings"
+        ],
+        "title": "DosePhotoOut"
       },
       "HTTPValidationError": {
         "properties": {
@@ -3646,7 +4091,11 @@
               "dose_missed",
               "low_supply",
               "device_offline",
-              "caregiver_missed"
+              "caregiver_missed",
+              "dose_unconfirmed",
+              "wrong_slot",
+              "strip_unreadable",
+              "possible_double_dose"
             ],
             "title": "Type"
           },
@@ -3712,7 +4161,13 @@
               }
             ],
             "title": "Patient Id",
-            "description": "Set on caregiver_missed: whose dose was missed."
+            "description": "Set on caregiver copies (caregiver_missed, possible_double_dose): whose dose it is."
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "The sentence to show, in English. Caregiver copies say 'Your patient'.",
+            "readOnly": true
           }
         },
         "type": "object",
@@ -3725,7 +4180,8 @@
           "medicine_name",
           "slot_number",
           "scheduled_at",
-          "patient_id"
+          "patient_id",
+          "message"
         ],
         "title": "NotificationOut"
       },
@@ -3810,6 +4266,60 @@
         ],
         "title": "PersonOut",
         "description": "What a caregiver sees about a patient: the patient chose to add them, so contact details\nand the timezone (needed to read dose times) are shared."
+      },
+      "PhotoReadingOut": {
+        "properties": {
+          "slot_number": {
+            "type": "integer",
+            "title": "Slot Number"
+          },
+          "pills_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pills Left",
+            "description": "None when the slot could not be read."
+          },
+          "pockets_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pockets Used"
+          },
+          "strip_side": {
+            "type": "string",
+            "enum": [
+              "front",
+              "back",
+              "mixed",
+              "none"
+            ],
+            "title": "Strip Side"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slot_number",
+          "pills_left",
+          "pockets_used",
+          "strip_side",
+          "confidence"
+        ],
+        "title": "PhotoReadingOut"
       },
       "RefreshRequest": {
         "properties": {
@@ -4402,6 +4912,53 @@
         ],
         "title": "SlotRefill"
       },
+      "SnapshotAccepted": {
+        "properties": {
+          "snapshot_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Snapshot Id"
+          },
+          "status": {
+            "type": "string",
+            "const": "queued",
+            "title": "Status",
+            "description": "The photo is stored and waits for the vision worker."
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot_id",
+          "status"
+        ],
+        "title": "SnapshotAccepted"
+      },
+      "SnapshotDuplicate": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "code": {
+            "type": "string",
+            "const": "DUPLICATE_SNAPSHOT",
+            "title": "Code"
+          },
+          "snapshot_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Snapshot Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail",
+          "code",
+          "snapshot_id"
+        ],
+        "title": "SnapshotDuplicate",
+        "description": "409 DUPLICATE_SNAPSHOT: this capture_id was already received. Stop retrying it."
+      },
       "TokenResponse": {
         "properties": {
           "access_token": {
@@ -4483,6 +5040,19 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "photo_consent_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Consent At",
+            "description": "When the patient allowed the bottle's camera; null means no photos are taken."
           }
         },
         "type": "object",
@@ -4535,6 +5105,18 @@
               }
             ],
             "title": "Phone Number"
+          },
+          "photo_consent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Consent",
+            "description": "true allows the bottle's camera to photograph the drawer (health data, Law 151/2020). false withdraws consent and deletes every stored photo of this account."
           }
         },
         "type": "object",
