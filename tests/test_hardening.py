@@ -20,6 +20,8 @@ PUBLIC = {
     "/api/v1/auth/login",
     "/api/v1/auth/refresh",
     "/api/v1/auth/logout",
+    "/api/v1/auth/forgot-password",
+    "/api/v1/auth/reset-password",
 }
 SAMPLE_UUID = "00000000-0000-4000-8000-000000000000"
 
@@ -79,6 +81,21 @@ def test_register_is_rate_limited(rate_limits_on, client):
         return client.post("/api/v1/auth/register", json=body).status_code
 
     assert [register(n) for n in range(6)] == [201] * 5 + [429]
+
+
+def test_password_reset_is_rate_limited(rate_limits_on, client, monkeypatch):
+    from app.services import email_service
+
+    monkeypatch.setattr(email_service, "send_email", lambda *a, **k: None)
+    forgot = [
+        client.post("/api/v1/auth/forgot-password", json={"email": f"x{n}@example.com"}).status_code
+        for n in range(6)
+    ]
+    assert forgot == [202] * 5 + [429]
+
+    body = {"email": "x@example.com", "code": "000000", "new_password": PASSWORD}
+    guesses = [client.post("/api/v1/auth/reset-password", json=body).status_code for _ in range(11)]
+    assert guesses == [400] * 10 + [429]
 
 
 def test_pairing_and_caregiver_lookup_are_rate_limited(rate_limits_on, client, db, auth_headers):

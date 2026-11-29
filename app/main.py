@@ -1,6 +1,8 @@
 #
 # Author(s): Omar Gamal Atta Atta Bishr <https://github.com/omar230105409>, MediCue backend team
 #
+import logging
+
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -32,7 +34,13 @@ DESCRIPTION = (
 )
 
 
+LOG_FORMAT = "%(asctime)s %(levelname)s [%(name)s] %(message)s"
+
+
 def create_app() -> FastAPI:
+    # uvicorn configures only its own loggers, so the app's INFO logs (for example the password
+    # reset email in dev mode, when no Brevo key is set) would be dropped. No-op if already set up.
+    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
     app = FastAPI(title=settings.app_name, version="0.1.0", description=DESCRIPTION)
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)

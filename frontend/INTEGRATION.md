@@ -44,10 +44,20 @@ Every screen shows real data. Nothing is hard-coded any more.
 - **Times:** the backend stores UTC. The app shows `toLocal()` and sends reminder times as
   `"HH:MM"` in the patient's timezone, which is taken from the phone at sign-up.
 - **Errors:** the backend's `detail` text is written for users. The app shows it as is.
-- **Not available yet in the backend:** password reset, Google sign-in, push notifications.
+- **Forgot password** (`lib/pages/password_pages.dart`): the email page calls
+  `POST /auth/forgot-password`, which always answers 202 (it never says whether the email has an
+  account) and emails a 6-digit code through Brevo. The reset page takes the code and the new
+  password (same rules as sign-up: 8+ characters, at most 72 bytes) and calls
+  `POST /auth/reset-password`. On success the backend logs the account out everywhere and the app
+  returns to login with the email filled in. A wrong or expired code (`INVALID_RESET_CODE`) is shown
+  under the form; `RATE_LIMITED` asks the user to wait. "Resend code" is disabled for 30 seconds
+  after each code (the backend sends at most 3 codes per account per hour).
+  Without `BREVO_API_KEY` in the backend's `.env` no email is sent: the code is in the API log.
+- **Not available yet in the backend:** Google sign-in, push notifications.
   Those buttons say so.
 
 ## Tests
 
 `flutter test` runs `test/api_client_test.dart`: login, token refresh (including a single shared
-refresh), session expiry, error mapping and request shapes.
+refresh), session expiry, error mapping and request shapes. `test/password_reset_test.dart` covers the
+forgot/reset API calls and the two pages (validation, wrong code, resend cooldown, rate limiting).
