@@ -40,6 +40,13 @@ FOIL_SIDE_MAX_CONFIDENCE = 0.5
 EMPTY_SLOT_CONFIDENCE = 0.95  # no pockets and nothing lying in the slot
 CLUTTERED_SLOT_CONFIDENCE = 0.3  # no pockets found but something is lying in the slot
 CLUTTER_SHARE = 0.08  # share of bright pixels above which a slot without pockets isn't empty
+# Dark foil in dim light has few bright pixels, so a slot without pockets also isn't empty when more than
+# DEVIATION_SHARE of its pixels differ from the slot's median gray by more than FLOOR_DEVIATION (light-
+# independent). Calibrated on 480 aligned slots, normal and harsh light: real strips 11% or more, the empty
+# floor 0%. Check it on real drawer photos.
+FLOOR_DEVIATION = 25
+DEVIATION_SHARE = 0.05
+SLOT_INNER_MARGIN = 6  # px left out at the slot edge for that check (a divider may show after alignment)
 UNREADABLE_SHARE = 0.3  # share of black (outside the photo, covered lens) or blown-out pixels
 JPEG_MAGIC = b"\xff\xd8\xff"
 
@@ -128,10 +135,18 @@ def read_slot(
 
     mine = [p for p in pockets if slot.contains((p.box[0] + p.box[2]) / 2, (p.box[1] + p.box[3]) / 2)]
     if not mine:
-        cluttered = float(np.mean(gray > layout.floor_max_gray)) > CLUTTER_SHARE
+        cluttered = float(np.mean(gray > layout.floor_max_gray)) > CLUTTER_SHARE or floor_disturbed(gray)
         confidence = CLUTTERED_SLOT_CONFIDENCE if cluttered else EMPTY_SLOT_CONFIDENCE
         return SlotReading(slot.slot_number, 0, 0, "none", confidence)
     return summarise(slot.slot_number, mine)
+
+
+def floor_disturbed(gray: np.ndarray) -> bool:
+    """Something lies in the slot: enough pixels stand out from the slot's own median gray (any light)."""
+    m = SLOT_INNER_MARGIN
+    inner = gray[m:-m, m:-m] if min(gray.shape) > 4 * m else gray
+    deviation = np.abs(inner.astype(np.int16) - int(np.median(inner)))
+    return float(np.mean(deviation > FLOOR_DEVIATION)) > DEVIATION_SHARE
 
 
 def summarise(slot_number: int, pockets: Sequence[Pocket]) -> SlotReading:

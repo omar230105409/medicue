@@ -61,6 +61,31 @@ def test_baseline_is_unsure_about_strips_lying_foil_up() -> None:
     assert two_torn.confidence < 0.8
 
 
+def test_dark_strip_in_dim_light_is_not_an_empty_slot() -> None:
+    """No pockets found and hardly any bright pixels (dark foil, weak LED): still not "empty, confident"."""
+    rect = LAYOUT.slots[0]
+    aligned = np.full((LAYOUT.height, LAYOUT.width, 3), 30, np.uint8)
+    strip = aligned[rect.y + 100 : rect.y + 500, rect.x + 40 : rect.x + 150]
+    strip[:] = 75  # dim foil: below floor_max_gray, so the bright-pixel check sees nothing
+    strip[::20] = 95  # pocket rims
+    reading = read_slot(aligned, rect, [], LAYOUT)
+    assert (reading.pills_left, reading.confidence) == (0, pipeline.CLUTTERED_SLOT_CONFIDENCE)
+
+
+def test_empty_floor_with_noise_and_light_falloff_stays_empty() -> None:
+    rect = LAYOUT.slots[0]
+    rng = np.random.default_rng(0)
+    yy = np.linspace(0, 1, LAYOUT.height)[:, None]
+    floor = 40 - 12 * yy + rng.normal(0, 3, (LAYOUT.height, LAYOUT.width))
+    aligned = np.repeat(np.clip(floor, 0, 255).astype(np.uint8)[..., None], 3, axis=2)
+    reading = read_slot(aligned, rect, [], LAYOUT)
+    assert reading.confidence == pipeline.EMPTY_SLOT_CONFIDENCE
+
+
+def test_tiny_slot_crop_uses_all_pixels() -> None:
+    assert pipeline.floor_disturbed(np.zeros((10, 10), np.uint8)) is False
+
+
 def test_photo_without_markers_is_not_aligned() -> None:
     photo = make_drawer_photo([EMPTY_SLOT] * 4, seed=14, hide_markers=[0, 1, 2, 3])
     reading = read_photo(photo.jpeg, "drawer-v1", COUNTER)
