@@ -206,6 +206,8 @@ HTTP error, or when the API cannot be reached.
 The camera bottle (one drawer, 4 slots, camera on top) is simulated with `drawer`: it sends
 `drawer_opened` / `drawer_closed` and uploads one photo. `--strips` draws a synthetic photo (per slot
 `pockets/full`, `0` for empty, `:back` for a strip lying foil up); `--image` uploads a real JPEG.
+The synthetic photos are drawings, not photos: read them with `VISION_COUNTER=opencv`. The trained
+model (`VISION_COUNTER=onnx`) is for real drawer photos and doesn't recognise drawn pills.
 
 ```bash
 python -m scripts.bottle_sim --serial MC-0001 drawer --strips 10/10,8/8,0,0     # baseline photo

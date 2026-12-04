@@ -712,3 +712,16 @@ def test_camera_usable_needs_mode_camera_and_consent(bottle, db, monkeypatch):
     bottle.device.camera_enabled = True
     monkeypatch.setattr(settings, "camera_mode", "off")
     assert event_service.camera_usable(bottle.device) is False
+
+
+def test_an_implausible_drop_is_treated_as_unreadable_not_as_taken(bottle, db, camera):
+    """A confident count that says 6 pills vanished at once (dose 1) is far likelier a miscount by the model
+    than a real overdose: no double-dose alarm, the drawer rule decides and the patient is asked."""
+    baseline(db, bottle.device, {1: 10})
+    open_drawer(db, bottle.device)
+    photo = take_photo(db, camera, bottle.device, {1: (4, 0.95)})
+
+    assert [event.type for event in events(db, "strip_unreadable", "pill_removed")] == ["strip_unreadable"]
+    assert f"strip_unreadable:{photo.id}:1" in notes(db)
+    assert not any(key.startswith("possible_double_dose") for key in notes(db))
+    assert fresh(db, DoseLog, bottle.due).verified_by == "device"

@@ -13,7 +13,9 @@ one, the photo's captured_at). With CAMERA_MODE=on:
    low confidence                           -> taken + needs_confirmation + dose_unconfirmed
 3. due, removed == 0 (strip only turned)    -> dose stays pending; event intake_not_seen
 4. removed > 0 from a slot with no dose due -> wrong_slot; event pill_removed without a match
-5. due, removed > dose                      -> taken + possible_double_dose (patient + caregivers)
+5. due, dose < removed <= 2 x dose          -> taken + possible_double_dose (patient + caregivers);
+   more than 2 x dose at once is implausible (a miscount, e.g. a photo the model has never seen the
+   like of) and is treated as unreadable (rule 7)
 6. pills_left went up                       -> refill: no dose change
 7. due, unreadable                          -> event strip_unreadable + notification; the slot falls
                                                back to the drawer rule (so does a first reading)
@@ -54,6 +56,7 @@ MAX_ATTEMPTS = 3
 BATCH_SIZE = 5
 STUCK_AFTER = timedelta(minutes=5)  # a photo 'processing' this long lost its worker (a read takes seconds)
 STUCK_ERROR = "the worker stopped while reading this photo"
+MAX_PLAUSIBLE_DOSES = 2  # more pills gone than this many doses at once: treat the count as a miscount
 OPENING_LOOKBACK = timedelta(minutes=30)  # the drawer opening a photo belongs to is at most this old
 FALLBACK_LOOKBACK = event_service.MAX_AGE  # openings synced late from an offline bottle still count
 
@@ -351,8 +354,10 @@ def _decide_slot(
         return open_dose is not None  # a first reading is only a baseline: the drawer rule decides
 
     per_dose = dose.schedule.medicine.pills_amount_taken
-    if removed is None or (not confident and (removed == 0 or removed > per_dose)):
-        # Rule 7: no count, or a low-confidence count that would mean "nothing taken" or "too much".
+    implausible = removed is not None and removed > MAX_PLAUSIBLE_DOSES * per_dose
+    if removed is None or implausible or (not confident and (removed == 0 or removed > per_dose)):
+        # Rule 7: no count, a low-confidence count that would mean "nothing taken" or "too much", or a
+        # drop no patient takes in one go (more likely the model miscounted than a real overdose).
         event("strip_unreadable")
         if open_dose is None:
             return False

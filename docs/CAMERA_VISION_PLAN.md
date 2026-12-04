@@ -59,6 +59,11 @@ drawer rule decides, so the two can be compared. `on` applies the table above.
 
 ## 5. Model and data (no team photo shoot)
 
+**Status (2026-12-04):** model `pockets-yolo11n-slot-2026-12-04` is trained (Colab T4) and runs in the
+worker with `VISION_COUNTER=onnx`. Counting per slot on public test photos shrunk to drawer size: 91% exact,
+99% within one pill, bubbles up. Foil-up strips are not reliable yet (5%), so their confidence is capped
+below the decision threshold. Details: `computer_vision/models/pockets-yolo11n-slot-2026-12-04.md`.
+
 - Training uses **free public datasets only**, merged into the 4 classes: RF100-VL "pill" (MIT; front and
   foil side), Ultralytics Medical Pills (AGPL-3.0; full pockets from the front), and Roboflow Universe blister
   sets (CC BY 4.0 where listed: name them in the report). Details: `computer_vision/training/`.

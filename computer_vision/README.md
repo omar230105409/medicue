@@ -91,14 +91,19 @@ strip over does not change the count; strip_side just reports which way it lies.
 
 ## Current model
 
-**`pockets-yolo11n-2026-12-04`** (card: [models/pockets-yolo11n-2026-12-04.md](models/pockets-yolo11n-2026-12-04.md)),
-trained on Colab on RF100-VL + Medical Pills. On 107 held-out test photos, counting through the server's own
-code:
+**`pockets-yolo11n-slot-2026-12-04`** (card:
+[models/pockets-yolo11n-slot-2026-12-04.md](models/pockets-yolo11n-slot-2026-12-04.md)), trained on Colab on
+RF100-VL + Medical Pills plus drawer-size copies of those photos (`training/slot_views.py`). Counting per slot
+through the server's own code, on held-out test photos:
 
-| Strip lies | Exact pill count | Within 1 pill |
+| Test photos | Exact pill count | Within 1 pill |
 |---|---|---|
-| Bubbles up | **94%** | 98% |
-| Foil up | 16% | 26% |
+| Bubbles up, shrunk to drawer size | **91%** | 99% |
+| Bubbles up, close-up | 94% | 98% |
+| Foil up | 5% | 5% |
+
+The first model ([card](models/pockets-yolo11n-2026-12-04.md)) counted only 58% exact at drawer size; the
+drawer-size training copies fixed that.
 
 Foil-up counts aren't reliable yet, so the pipeline caps their confidence at 0.5 (`FOIL_SIDE_MAX_CONFIDENCE`
 in `runtime/pipeline.py`): they never decide a dose alone, and the app asks the patient to confirm or to turn

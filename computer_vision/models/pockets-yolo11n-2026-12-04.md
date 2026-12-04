@@ -1,4 +1,7 @@
-# Model card: pockets-yolo11n-2026-12-04
+# Model card: pockets-yolo11n-2026-12-04 (replaced)
+
+Replaced by [pockets-yolo11n-slot-2026-12-04](pockets-yolo11n-slot-2026-12-04.md): counted per slot at drawer
+size, this model got only 58% exact (the new one 91%).
 
 The first trained pocket detector for the MediCue drawer camera. The `.onnx` file is not in git (10.7 MB);
 see "Getting the file" below.
