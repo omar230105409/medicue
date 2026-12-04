@@ -47,25 +47,33 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--batch", type=int, default=32)
     parser.add_argument("--name", default="pockets")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--resume",
+        type=Path,
+        help="last.pt of a run that was cut off (e.g. Colab reclaimed the GPU): carry on from its last epoch "
+        "with the run's own settings. The dataset must be rebuilt at the same path first.",
+    )
     args = parser.parse_args(argv)
 
     from ultralytics import YOLO
 
     data = args.data or args.work / "merged" / "data.yaml"
-    model = YOLO(args.weights)
-    model.train(
-        data=str(data),
-        epochs=args.epochs,
-        imgsz=args.imgsz,
-        batch=args.batch,
-        project=str(args.work / "runs"),
-        name=args.name,
-        exist_ok=True,
-        seed=args.seed,
-        patience=30,
-        plots=True,
-        **AUGMENTATION,
-    )
+    if args.resume:
+        YOLO(str(args.resume)).train(resume=True)
+    else:
+        YOLO(args.weights).train(
+            data=str(data),
+            epochs=args.epochs,
+            imgsz=args.imgsz,
+            batch=args.batch,
+            project=str(args.work / "runs"),
+            name=args.name,
+            exist_ok=True,
+            seed=args.seed,
+            patience=30,
+            plots=True,
+            **AUGMENTATION,
+        )
     best = args.work / "runs" / args.name / "weights" / "best.pt"
     print(f"best weights: {best}")
     # Held-out test set (a different dataset than the training data): the number for the report.

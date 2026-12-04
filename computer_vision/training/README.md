@@ -67,6 +67,15 @@ GPU notebook (Colab T4 or Kaggle P100/T4), never in CI, and the server never imp
    ```
 
    The last lines print mAP on the held-out test set (a dataset the model never saw).
+
+   Free Colab can take the GPU back in the middle of a run. Keep copies of `runs/pockets/weights/last.pt`
+   and `best.pt` (and `results.csv`) as it trains (or work on Drive, step 4). On a new runtime, rebuild
+   the dataset at the same path (steps 5-6 give the same files), put the three files back in
+   `runs/pockets/`, then carry on from the last epoch:
+
+   ```python
+   !python -m computer_vision.training.train --resume $MEDICUE_CV_WORK/runs/pockets/weights/last.pt
+   ```
 7. Export and smoke-test:
 
    ```python
