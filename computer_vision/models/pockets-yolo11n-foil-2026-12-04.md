@@ -60,6 +60,42 @@ Two foil-up strips photographed by the team and one web photo (test only, never 
 the foil side (model 2 read them as bubbles up or found nothing), but its foil-side counts are still wrong
 (for example 1 to 3 full pockets found of 9).
 
+## Independent checks (2026-12-05)
+
+**Overfitting.** Validation losses kept falling to the last epoch (box 1.45 to 1.33, class 0.71 to 0.59) and
+validation mAP50 rose 0.83 to 0.89; when mosaic stopped (epoch 51) training loss dropped while validation
+stayed flat. Test mAP50-95 (0.595) is not below validation (0.562). No sign of the model memorising its
+training photos.
+
+**The test set above is optimistic.** RF100-VL was shot in one camera box, and many of its test photos show
+the same physical strip as a training photo, re-shot in another state: 39 of 51 test photos are within 4
+bits (perceptual hash) of a training photo, and one is an exact copy the dataset's author made
+(`test-15_8_random_scaling`). `merge.py` now groups such author copies with their original; the next merge
+will keep them in one split.
+
+**Photos it has never seen (Wikimedia Commons, 32 hand-counted strips, test only, never trained on),** placed
+into a synthetic drawer and read with `read_photo` exactly as the worker does, 3 rounds:
+
+| Unseen strips | Model 2 | **Model 3** |
+|---|---|---|
+| Bubbles up: exact / within 1 pill | 70% / 84% | 65% / 82% |
+| Bubbles up: slots decided (confidence ≥ 0.80) | 42 | 14 |
+| **Decided and wrong** (could mark a dose wrongly) | **5** | **0** |
+| Foil up: side recognised | 7% | 87% |
+
+So model 3 counts unfamiliar strips only about two times in three, but when it isn't sure it says so: it
+made no confident wrong reading, and the patient is asked instead. Failure modes seen: empty clear pockets
+counted as pills (0 read as 11), pills missed on unusual strips (gold foil, very dark pills).
+
+**Drawer conditions** (RF100-VL test strips, 153 slots each, bubbles up; exact / decided-and-wrong): normal
+97% / 0; dim light 96% / 0; tilt and 8° rotation 97% / 0; blur 92% / 1; bright light 87% / 5; JPEG quality 40
+87% / 5. Keep the camera's JPEG quality at 85 or more (about 60 KB per photo, far under the 250 KB limit)
+and its LED and exposure fixed.
+
+**Bug found and fixed.** A dark strip in dim light could pass for an empty slot (11 pills read as 0 with
+confidence 0.95). `read_slot` now also checks how far the slot's pixels stray from the floor
+(`floor_disturbed`): every real strip strays on 11% or more of its pixels, the empty floor on none.
+
 ## How the server uses it safely
 
 - Bubbles-up strips are counted well enough to decide doses (target 95% exact on real drawer photos).
@@ -79,7 +115,9 @@ fine-tune), export.
 
 ## Improving it
 
-- Foil side is still the gap: label foil-up strips from the real bottle (a few dozen photos would help most).
+- Variety is the gap: almost all training strips come from one camera box, so unfamiliar strips are counted
+  about 65% exact. Real drawer photos of the strips patients use, and more public datasets, would help most.
+- Foil side: label foil-up strips from the real bottle (a few dozen photos would help most).
 - Add the Roboflow datasets (`ROBOFLOW_API_KEY`): about 5,000 more bubbles-up photos.
 
 ## Licences

@@ -21,6 +21,7 @@ What it does:
 import argparse
 import hashlib
 import json
+import re
 import shutil
 from collections import Counter, defaultdict
 from collections.abc import Iterator
@@ -38,6 +39,8 @@ from computer_vision.training.common import CLASSES, DEFAULT_WORK, IMAGE_SUFFIXE
 SPLIT_ORDER = {"test": 0, "val": 1, "train": 2}
 # copies of one photo: train wins, so the scarce foil-side data is kept
 GROUP_ORDER = {"train": 0, "val": 1, "test": 2}
+# a copy the dataset's author made: <photo>_<n>_<augmentation>, e.g. _3_V_and_H_flip, _13_change_brightness_1
+AUTHOR_COPY = re.compile(r"_\d+_[A-Za-z][A-Za-z_]*?(_\d+)?$")
 
 
 @dataclass
@@ -123,13 +126,15 @@ def load_source(source: dict[str, Any], raw: Path, val_share: float, stats: Coun
 
 
 def group_key(source: dict[str, Any], image: Path) -> str:
-    """Which original photo an image comes from. Roboflow names augmented copies <photo>_jpg.rf.<hash>.jpg."""
+    """Which original photo an image comes from. Roboflow names augmented copies <photo>_jpg.rf.<hash>.jpg;
+    some authors also made their own copies before uploading, e.g. test-15_8_random_scaling (RF100-VL)."""
     name = image.name
     if source.get("group_by") == "roboflow_source":
         for marker in ("_jpg.rf.", "_jpeg.rf.", "_png.rf."):
             if marker in name:
                 name = name.split(marker)[0]
                 break
+        name = AUTHOR_COPY.sub("", name)
     return f"{source['name']}/{name}"
 
 

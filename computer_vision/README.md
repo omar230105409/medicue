@@ -112,6 +112,11 @@ the strip bubbles up. Model 3 recognises the foil side (model 2 read foil-up str
 request now reaches the patient. Real-drawer accuracy is still to be measured (`training/evaluate.py`, about
 100 photos).
 
+The test photos above share a camera box with the training photos, so they flatter the model. On 32 strips it
+had never seen (Wikimedia Commons, test only) model 3 counted 65% of bubbles-up strips exactly, but made **no
+confident wrong reading** (model 2: 5); unsure slots go to the patient. Details, light/blur/JPEG checks and
+the advice to keep JPEG quality ≥ 85 are in the model card ("Independent checks").
+
 ## Deploying a model
 
 1. Train and export it (training/README.md); you get `model.onnx` and `model_card.md`.
