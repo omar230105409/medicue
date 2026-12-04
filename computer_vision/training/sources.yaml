@@ -21,16 +21,15 @@ sources:
     download: {kind: huggingface, repo_id: LibreYOLO/rf100-vl, filename: pill.tar}
     format: coco  # <split>/_annotations.coco.json inside the tar; read category names from the json
     split: keep  # the only source with foil-side pockets, so it must stay in training
-    images: 1392  # train 974 / valid 278 / test 140
+    group_by: roboflow_source  # augmented copies of one photo stay in one split (the export mixes them)
+    images: 1392  # train 974 / valid 278 / test 140 (463 / 175 / 121 original photos)
     classes:
-      Pill Front: full_front  # one box per pocket holding a pill (bubbles up)
-      Pill Back: full_back  # one box per pill under intact foil (strip upside down)
-      # "No Pill Front" / "No Pill Back" box the WHOLE package when every pocket is empty, not single
-      # pockets, so they can't teach the pocket classes. Counting only needs full pockets
-      # (pills_left = full_front + full_back), so empty pockets are left as background.
-      No Pill Front: null
-      No Pill Back: null
-      Light Front: null  # a light reflection, not a pocket state
+      # All four are single pockets: their median box is 0.3-0.8% of the photo (measured 2026-12-04).
+      Pill Front: full_front  # a pill visible in its bubble (bubbles up)
+      No Pill Front: empty_front  # an empty bubble
+      Pill Back: full_back  # a pill under intact foil (strip upside down)
+      No Pill Back: empty_back  # torn / pushed-through foil
+      Light Front: null  # a backlit strip, boxed as a whole (24% of the photo), not a pocket
     attribution: >-
       RF100-VL "pill" dataset, Roboflow100-VL benchmark (Robicheaux et al., 2025),
       https://universe.roboflow.com/rf100-vl/pill-j8vgy-o5udx-7xdez-ehbb, MIT licence.

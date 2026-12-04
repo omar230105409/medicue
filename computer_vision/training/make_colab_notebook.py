@@ -90,17 +90,21 @@ with open("/content/medicue-cv/merged/merge_report.json") as fh:
 print(json.dumps(report, indent=2)[:3000])
 """),
         code("""
-# 6. Train YOLO11n (about 30-60 min on a T4). The last lines show mAP on the held-out test set.
-!python -m computer_vision.training.train --epochs 100 --batch 32
-"""),
-        code(f"""
-# 7. Export to ONNX (+ model card and a smoke test through the server's own read_photo)
-!python -m computer_vision.training.export \\
-    --weights /content/medicue-cv/runs/pockets/weights/best.pt \\
-    --version {version} --metrics "see the test results printed by step 6"
+# 6. Add drawer-size copies (each strip shrunk into one slot); foil-side photos get 6 copies, others 2
+!python -m computer_vision.training.slot_views --copies 2 --back-copies 6
 """),
         code("""
-# 8. Save to Google Drive (survives the session) and download
+# 7. Train YOLO11n (about 2-3 hours on a T4). The last lines show mAP on the held-out test set.
+!python -m computer_vision.training.train --epochs 150 --batch 32
+"""),
+        code(f"""
+# 8. Export to ONNX (+ model card and a smoke test through the server's own read_photo)
+!python -m computer_vision.training.export \\
+    --weights /content/medicue-cv/runs/pockets/weights/best.pt \\
+    --version {version} --metrics "see the test results printed by step 7"
+"""),
+        code("""
+# 9. Save to Google Drive (survives the session) and download
 import shutil
 from google.colab import drive, files
 

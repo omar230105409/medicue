@@ -6,11 +6,16 @@ What it does:
 1. reads every source's labels (COCO json or YOLO txt; segmentation polygons become boxes);
 2. renames classes with the mapping in sources.yaml and drops classes mapped to null; images left with
    no box are dropped (their pockets would otherwise be learned as background);
-3. removes near-identical images with a perceptual hash (also across sources), keeping the copy in the
-   test set so no test photo leaks into training;
-4. splits by source: "test" sources become the held-out test set, "keep" sources keep their own split,
+3. keeps every copy of one original photo in one split ("group_by: roboflow_source": Roboflow exports name
+   augmented copies <photo>_jpg.rf.<hash>.jpg and may put copies of one photo in different splits): the
+   group goes to its earliest split (test, then val, then train); train keeps all copies, val and test one;
+4. removes near-identical images of DIFFERENT originals with a perceptual hash (also across sources),
+   keeping the copy in the test set so no test photo leaks into training. Two photos of one grouped source
+   are not compared: its file names already say which are copies, and a fixed camera box makes different
+   strips hash alike (RF100-VL: 721 of its photos were wrongly dropped);
+5. splits by source: "test" sources become the held-out test set, "keep" sources keep their own split,
    "train" sources give --val-share of their images to val;
-5. writes images/, labels/, data.yaml and merge_report.json.
+6. writes images/, labels/, data.yaml and merge_report.json.
 """
 
 import argparse
@@ -29,7 +34,10 @@ from PIL import Image
 
 from computer_vision.training.common import CLASSES, DEFAULT_WORK, IMAGE_SUFFIXES, load_sources, read_manifest
 
-SPLIT_ORDER = {"test": 0, "val": 1, "train": 2}  # duplicates are kept in the earliest split
+# near-duplicates of different photos: the copy in the earliest split is kept
+SPLIT_ORDER = {"test": 0, "val": 1, "train": 2}
+# copies of one photo: train wins, so the scarce foil-side data is kept
+GROUP_ORDER = {"train": 0, "val": 1, "test": 2}
 
 
 @dataclass
@@ -38,6 +46,8 @@ class Sample:
     split: str
     image: Path
     boxes: list[tuple[int, float, float, float, float]]  # class index, cx, cy, w, h (0..1)
+    group: str = ""  # the original photo this image was made from (all its copies share it)
+    grouped: bool = False  # the source names its copies (group_by), so the hash check skips its own photos
 
 
 def read_coco(split: dict[str, Any]) -> Iterator[tuple[Path, list[tuple[str, float, float, float, float]]]]:
@@ -106,10 +116,45 @@ def load_source(source: dict[str, Any], raw: Path, val_share: float, stats: Coun
             if not boxes:
                 stats[f"{source['name']}: images without usable boxes"] += 1
                 continue
-            samples.append(
-                Sample(source["name"], _final_split(source, split_name, image, val_share), image, boxes)
-            )
+            split = _final_split(source, split_name, image, val_share)
+            grouped = bool(source.get("group_by"))
+            samples.append(Sample(source["name"], split, image, boxes, group_key(source, image), grouped))
     return samples
+
+
+def group_key(source: dict[str, Any], image: Path) -> str:
+    """Which original photo an image comes from. Roboflow names augmented copies <photo>_jpg.rf.<hash>.jpg."""
+    name = image.name
+    if source.get("group_by") == "roboflow_source":
+        for marker in ("_jpg.rf.", "_jpeg.rf.", "_png.rf."):
+            if marker in name:
+                name = name.split(marker)[0]
+                break
+    return f"{source['name']}/{name}"
+
+
+def keep_groups_together(samples: list[Sample], stats: Counter) -> list[Sample]:
+    """Move every copy of an original photo into one split: train if any copy is there, else val, else test.
+    Train keeps all copies (augmented views help training); val and test keep one copy per original, so scores
+    aren't inflated by near-copies and no val or test photo has a copy in training."""
+    groups: dict[str, list[Sample]] = defaultdict(list)
+    for sample in samples:
+        groups[sample.group].append(sample)
+    kept = []
+    for members in groups.values():
+        split = min((m.split for m in members), key=GROUP_ORDER.__getitem__)
+        moved = [m for m in members if m.split != split]
+        if moved:
+            stats[f"{members[0].source}: copies moved to {split} with their original"] += len(moved)
+        for m in members:
+            m.split = split
+        if split == "train":
+            kept.extend(members)
+        else:
+            kept.append(members[0])
+            if len(members) > 1:
+                stats[f"{members[0].source}: extra copies dropped from {split}"] += len(members) - 1
+    return kept
 
 
 def _final_split(source: dict[str, Any], split_name: str, image: Path, val_share: float) -> str:
@@ -123,18 +168,30 @@ def _final_split(source: dict[str, Any], split_name: str, image: Path, val_share
 
 
 def drop_duplicates(samples: list[Sample], max_distance: int, stats: Counter) -> list[Sample]:
-    """Remove near-identical images (perceptual hash distance <= max_distance), test copies win."""
+    """Remove near-identical images of different originals (perceptual hash distance <= max_distance), test
+    copies win. Copies of the same original (same group) are kept: keep_groups_together already placed them.
+    Two photos of the same grouped source are never compared (see step 4 in the module docstring)."""
     kept: list[Sample] = []
     hashes: list[int] = []
+    groups: list[str] = []
+    sources: list[str] = []
     for sample in sorted(samples, key=lambda s: SPLIT_ORDER[s.split]):
         with Image.open(sample.image) as img:
             value = int(str(imagehash.phash(img)), 16)
         if hashes:
             distances = np.bitwise_count(np.array(hashes, dtype=np.uint64) ^ np.uint64(value))
-            if int(distances.min()) <= max_distance:
+            other = np.array(
+                [
+                    g != sample.group and not (sample.grouped and src == sample.source)
+                    for g, src in zip(groups, sources, strict=True)
+                ]
+            )
+            if bool(np.any((distances <= max_distance) & other)):
                 stats[f"{sample.source}: duplicates removed"] += 1
                 continue
         hashes.append(value)
+        groups.append(sample.group)
+        sources.append(sample.source)
         kept.append(sample)
     return kept
 
@@ -172,6 +229,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"skipping {source['name']}: not downloaded")
             continue
         samples.extend(load_source(source, args.work / "raw", args.val_share, stats))
+    samples = keep_groups_together(samples, stats)
     samples = drop_duplicates(samples, args.max_hash_distance, stats)
     if not any(s.split == "test" for s in samples) or not any(s.split == "val" for s in samples):
         raise SystemExit("the merged dataset needs a val and a test split: check sources.yaml")

@@ -7,7 +7,8 @@ GPU notebook (Colab T4 or Kaggle P100/T4), never in CI, and the server never imp
 |---|---|
 | `sources.yaml` | every dataset: URL, licence, download, class mapping to our 4 classes, attribution |
 | `download.py` | downloads the datasets into `<work>/raw/` |
-| `merge.py` | remaps classes, removes near-duplicates, splits by source, writes `<work>/merged/` |
+| `merge.py` | remaps classes, keeps copies of one photo in one split, removes near-duplicates, writes `<work>/merged/` |
+| `slot_views.py` | adds drawer-size copies of train/val photos (strip shrunk into one slot); foil-side photos get more |
 | `train.py` | trains YOLO11n (640 px, strong augmentation), then scores the held-out test set |
 | `export.py` | ONNX export + `medicue_version` metadata + `model_card.md` + a smoke test with the server code |
 | `evaluate.py` | count accuracy per slot on real bottle photos, through `read_photo` (the server's code) |
@@ -55,10 +56,14 @@ GPU notebook (Colab T4 or Kaggle P100/T4), never in CI, and the server never imp
 
    `merge_report.json` lists images and boxes per split and class, duplicates removed and unmapped
    classes. Open a few images per source (and check the medical-pills note in `sources.yaml`).
-6. Train (about 1-2 h on a T4 for 120 epochs; `--epochs 30` for a first try):
+   RF100-VL was shot in one fixed camera box, so a perceptual hash finds its different strips "alike":
+   `group_by: roboflow_source` tells the merge to use the file names instead (copies of one photo share a
+   name), and its photos are not hash-compared with each other.
+6. Add drawer-size copies, then train (about 2-3 h on a T4 for 150 epochs; `--epochs 30` for a first try):
 
    ```python
-   !python -m computer_vision.training.train --epochs 120 --batch 32
+   !python -m computer_vision.training.slot_views --copies 2 --back-copies 6
+   !python -m computer_vision.training.train --epochs 150 --batch 32
    ```
 
    The last lines print mAP on the held-out test set (a dataset the model never saw).
