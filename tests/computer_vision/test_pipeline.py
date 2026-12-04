@@ -239,7 +239,7 @@ def test_foil_side_confidence_is_capped_even_with_sure_pockets():
 def test_onnx_counter_default_threshold_was_tuned():
     from computer_vision.runtime.counters.onnx_counter import DEFAULT_CONF_THRESHOLD, OnnxCounter
 
-    assert DEFAULT_CONF_THRESHOLD == 0.5
+    assert DEFAULT_CONF_THRESHOLD == 0.55
     assert OnnxCounter.__init__.__kwdefaults__["conf_threshold"] == DEFAULT_CONF_THRESHOLD
 
 

@@ -1,4 +1,7 @@
-# Model card: pockets-yolo11n-slot-2026-12-04 (current)
+# Model card: pockets-yolo11n-slot-2026-12-04
+
+Replaced by [pockets-yolo11n-foil-2026-12-04](pockets-yolo11n-foil-2026-12-04.md): fine-tuned from this
+model with the foil-side photos the merge used to drop.
 
 The deployed pocket detector for the MediCue drawer camera. It replaces
 [pockets-yolo11n-2026-12-04](pockets-yolo11n-2026-12-04.md), which counted well on close-up photos but badly

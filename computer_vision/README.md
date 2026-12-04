@@ -91,23 +91,26 @@ strip over does not change the count; strip_side just reports which way it lies.
 
 ## Current model
 
-**`pockets-yolo11n-slot-2026-12-04`** (card:
-[models/pockets-yolo11n-slot-2026-12-04.md](models/pockets-yolo11n-slot-2026-12-04.md)), trained on Colab on
-RF100-VL + Medical Pills plus drawer-size copies of those photos (`training/slot_views.py`). Counting per slot
-through the server's own code, on held-out test photos:
+**`pockets-yolo11n-foil-2026-12-04`** (card:
+[models/pockets-yolo11n-foil-2026-12-04.md](models/pockets-yolo11n-foil-2026-12-04.md)): model 2 fine-tuned on
+Colab with the foil-side photos the merge used to drop, plus extra drawer-size copies of them
+(`training/slot_views.py`). Counting per slot through the server's own code, on held-out test photos:
 
-| Test photos | Exact pill count | Within 1 pill |
+| Test photos | Model 2 | **Model 3 (current)** |
 |---|---|---|
-| Bubbles up, shrunk to drawer size | **91%** | 99% |
-| Bubbles up, close-up | 94% | 98% |
-| Foil up | 5% | 5% |
+| Bubbles up, strip at drawer size | 96% exact | **100%** exact |
+| Bubbles up, close-up | 84% | **96%** |
+| Foil up, strip at drawer size | 0% | **46%** |
+| Foil up, close-up | 0% | **35%** |
 
-The first model ([card](models/pockets-yolo11n-2026-12-04.md)) counted only 58% exact at drawer size; the
-drawer-size training copies fixed that.
+Earlier models: [model 1](models/pockets-yolo11n-2026-12-04.md) (58% exact at drawer size) and
+[model 2](models/pockets-yolo11n-slot-2026-12-04.md) (drawer-size training copies).
 
 Foil-up counts aren't reliable yet, so the pipeline caps their confidence at 0.5 (`FOIL_SIDE_MAX_CONFIDENCE`
 in `runtime/pipeline.py`): they never decide a dose alone, and the app asks the patient to confirm or to turn
-the strip bubbles up. Real-drawer accuracy is still to be measured (`training/evaluate.py`, about 100 photos).
+the strip bubbles up. Model 3 recognises the foil side (model 2 read foil-up strips as bubbles up), so that
+request now reaches the patient. Real-drawer accuracy is still to be measured (`training/evaluate.py`, about
+100 photos).
 
 ## Deploying a model
 
