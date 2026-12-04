@@ -68,6 +68,13 @@ GPU notebook (Colab T4 or Kaggle P100/T4), never in CI, and the server never imp
 
    The last lines print mAP on the held-out test set (a dataset the model never saw).
 
+   To improve a model you already have (new data, same 4 classes), fine-tune it instead: about 1 h on a T4.
+   `--cache disk` keeps the decoded images, so Colab's 2 CPUs don't slow every epoch down:
+
+   ```python
+   !python -m computer_vision.training.train --weights best.pt --epochs 60 --cache disk
+   ```
+
    Free Colab can take the GPU back in the middle of a run. Keep copies of `runs/pockets/weights/last.pt`
    and `best.pt` (and `results.csv`) as it trains (or work on Drive, step 4). On a new runtime, rebuild
    the dataset at the same path (steps 5-6 give the same files), put the three files back in

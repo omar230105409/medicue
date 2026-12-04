@@ -48,6 +48,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--name", default="pockets")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
+        "--cache",
+        choices=["ram", "disk"],
+        help="keep decoded images (disk: next to the images) so each epoch doesn't decode every JPEG again; "
+        "Colab's 2 CPUs are otherwise the bottleneck",
+    )
+    parser.add_argument(
         "--resume",
         type=Path,
         help="last.pt of a run that was cut off (e.g. Colab reclaimed the GPU): carry on from its last epoch "
@@ -72,6 +78,7 @@ def main(argv: list[str] | None = None) -> int:
             seed=args.seed,
             patience=30,
             plots=True,
+            cache=args.cache or False,
             **AUGMENTATION,
         )
     best = args.work / "runs" / args.name / "weights" / "best.pt"
