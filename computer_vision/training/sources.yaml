@@ -23,10 +23,13 @@ sources:
     split: keep  # the only source with foil-side pockets, so it must stay in training
     images: 1392  # train 974 / valid 278 / test 140
     classes:
-      Pill Front: full_front
-      No Pill Front: empty_front
-      Pill Back: full_back
-      No Pill Back: empty_back
+      Pill Front: full_front  # one box per pocket holding a pill (bubbles up)
+      Pill Back: full_back  # one box per pill under intact foil (strip upside down)
+      # "No Pill Front" / "No Pill Back" box the WHOLE package when every pocket is empty, not single
+      # pockets, so they can't teach the pocket classes. Counting only needs full pockets
+      # (pills_left = full_front + full_back), so empty pockets are left as background.
+      No Pill Front: null
+      No Pill Back: null
       Light Front: null  # a light reflection, not a pocket state
     attribution: >-
       RF100-VL "pill" dataset, Roboflow100-VL benchmark (Robicheaux et al., 2025),
