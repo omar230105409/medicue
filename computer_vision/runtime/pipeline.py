@@ -4,9 +4,10 @@ read_photo(jpeg, hardware_version, counter):
 1. load the drawer layout for the bottle's hardware version (unknown version -> LayoutError);
 2. decode the JPEG (bad bytes -> aligned=False, "not a JPEG" / "decode failed");
 3. find the ArUco markers and warp the photo to the canonical layout (too few markers -> aligned=False);
-4. run the counter ONCE on the whole aligned drawer image and give each pocket to the slot that contains
-   the centre of its box. A pocket lying across a divider is therefore counted once, never twice, and a
-   pocket whose centre is outside every slot (on a divider, on a marker) is ignored;
+4. run the counter on each slot's crop separately and keep the pockets whose box centre lies in that slot.
+   Per slot, not once on the whole drawer: a model enlarges its input to 640 px, so a slot crop shows pills
+   about 3x bigger than the whole drawer would, which is close to the size it was trained on (counting
+   real strip photos at drawer size: 15% exact on the whole drawer vs 55% per slot with the first model);
 5. summarise each slot: pills_left = full_front + full_back, pockets_used = empty_front + empty_back, so
    turning a strip over never changes pills_left.
 
@@ -30,6 +31,11 @@ SIDE_MAJORITY = 0.8  # share of pockets that must agree for strip_side "front" /
 LOW_SCORE = 0.5  # pockets below this score make the slot less certain
 LOW_SCORE_FACTOR = 0.9  # confidence is multiplied by this once per low-score pocket
 MIXED_FACTOR = 0.7  # extra penalty when the pockets disagree about the side
+# Counts of strips lying foil up aren't reliable yet: model pockets-yolo11n-2026-12-04 got 94% exact counts
+# on bubbles-up test photos but 16% on foil-up ones (too few foil-side examples in the public data). Capping
+# the confidence below CAMERA_CONFIDENCE_MIN means a foil-up count never decides a dose by itself: the backend
+# asks the patient to confirm or to turn the strip bubbles up. Raise this once a model counts foil-up well.
+FOIL_SIDE_MAX_CONFIDENCE = 0.5
 EMPTY_SLOT_CONFIDENCE = 0.95  # no pockets and nothing lying in the slot
 CLUTTERED_SLOT_CONFIDENCE = 0.3  # no pockets found but something is lying in the slot
 CLUTTER_SHARE = 0.08  # share of bright pixels above which a slot without pockets isn't empty
@@ -83,9 +89,20 @@ def read_photo(jpeg: bytes, hardware_version: str, counter: PocketCounter) -> Ph
     if alignment.image is None:
         return PhotoReading(model_version=version, aligned=False, error=alignment.error)
 
-    pockets = counter.find_pockets(alignment.image)
-    slots = [read_slot(alignment.image, slot, pockets, layout) for slot in layout.slots]
+    slots = [
+        read_slot(alignment.image, slot, find_slot_pockets(alignment.image, slot, counter), layout)
+        for slot in layout.slots
+    ]
     return PhotoReading(model_version=version, aligned=True, slots=slots)
+
+
+def find_slot_pockets(aligned: np.ndarray, slot: SlotRect, counter: PocketCounter) -> list[Pocket]:
+    """Pockets found in one slot's crop, with their boxes moved back to whole-drawer coordinates."""
+    crop = aligned[slot.y : slot.y + slot.h, slot.x : slot.x + slot.w]
+    return [
+        Pocket(p.cls, p.score, (p.box[0] + slot.x, p.box[1] + slot.y, p.box[2] + slot.x, p.box[3] + slot.y))
+        for p in counter.find_pockets(crop)
+    ]
 
 
 def decode_jpeg(jpeg: bytes) -> tuple[np.ndarray | None, str | None]:
@@ -128,6 +145,8 @@ def summarise(slot_number: int, pockets: Sequence[Pocket]) -> SlotReading:
     confidence *= agreement
     if side == "mixed":
         confidence *= MIXED_FACTOR
+    if side in ("back", "mixed"):
+        confidence = min(confidence, FOIL_SIDE_MAX_CONFIDENCE)
     return SlotReading(
         slot_number=slot_number,
         pills_left=full,

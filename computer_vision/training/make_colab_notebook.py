@@ -85,7 +85,8 @@ os.environ["MEDICUE_CV_WORK"] = "/content/medicue-cv"
 # 5. Merge into our pocket classes, remove duplicates, split by source
 !python -m computer_vision.training.merge
 import json
-report = json.load(open("/content/medicue-cv/merged/merge_report.json"))
+with open("/content/medicue-cv/merged/merge_report.json") as fh:
+    report = json.load(fh)
 print(json.dumps(report, indent=2)[:3000])
 """),
         code("""

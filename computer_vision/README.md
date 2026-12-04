@@ -87,7 +87,22 @@ strip over does not change the count; strip_side just reports which way it lies.
   lowers its scores so the backend asks the patient, and a foil-up strip with no torn pocket reads
   confidence 0.3); dark, coloured or transparent pills, strong glare, strips touching each other or
   overlapping a divider confuse it. Size limits assume drawer-v1's scale (about 5.6 px per mm).
-- `onnx`: the trained YOLO11n detector (training/README.md). Knows all 4 classes, so foil-up strips count.
+- `onnx`: the trained YOLO11n detector (training/README.md). Its classes cover both sides of a strip.
+
+## Current model
+
+**`pockets-yolo11n-2026-12-04`** (card: [models/pockets-yolo11n-2026-12-04.md](models/pockets-yolo11n-2026-12-04.md)),
+trained on Colab on RF100-VL + Medical Pills. On 107 held-out test photos, counting through the server's own
+code:
+
+| Strip lies | Exact pill count | Within 1 pill |
+|---|---|---|
+| Bubbles up | **94%** | 98% |
+| Foil up | 16% | 26% |
+
+Foil-up counts aren't reliable yet, so the pipeline caps their confidence at 0.5 (`FOIL_SIDE_MAX_CONFIDENCE`
+in `runtime/pipeline.py`): they never decide a dose alone, and the app asks the patient to confirm or to turn
+the strip bubbles up. Real-drawer accuracy is still to be measured (`training/evaluate.py`, about 100 photos).
 
 ## Deploying a model
 

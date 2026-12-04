@@ -8,8 +8,6 @@ import pytest
 
 from computer_vision.runtime.counters import onnx_counter
 from computer_vision.runtime.counters.onnx_counter import OnnxCounter, letterbox
-from computer_vision.runtime.pipeline import read_photo
-from computer_vision.tools.synthetic import EMPTY_SLOT, SlotSpec, make_drawer_photo
 
 NAMES = "{0: 'full_front', 1: 'empty_front', 2: 'full_back', 3: 'empty_back'}"
 # The aligned drawer image is 1000 x 640; letterboxed into 640 x 640 it is scaled by 0.64 and padded by
@@ -171,21 +169,3 @@ def test_letterbox_pads_like_ultralytics() -> None:
     assert (scale, pad_x, pad_y) == (SCALE, 0.0, PAD_Y)
     assert blob[0, :, 0, 0] == pytest.approx([onnx_counter.LETTERBOX_GRAY / 255] * 3)
     assert blob[0, :, 320, 320] == pytest.approx([200 / 255] * 3)
-
-
-def test_read_photo_with_a_fake_model_counts_upside_down_strips() -> None:
-    """End to end with the ONNX counter: pockets found on both sides give the same pills_left."""
-    layout_slots = [(92, 20), (300, 20)]  # top-left corners of slot 1 and 2 (drawer-v1)
-    rows = []
-    for (sx, sy), (full_cls, empty_cls) in zip(layout_slots, [(0, 1), (2, 3)], strict=True):
-        for i in range(6):
-            y = sy + 40 + i * 80
-            rows.append((sx + 30, y, sx + 80, y + 50, full_cls if i < 4 else empty_cls, 0.92))
-    counter = OnnxCounter(session=FakeSession(candidates(*rows)))
-    photo = make_drawer_photo([SlotSpec(6, 4), SlotSpec(6, 4, side="back"), EMPTY_SLOT, EMPTY_SLOT], seed=3)
-    reading = read_photo(photo.jpeg, "drawer-v1", counter)
-    front, back, empty3, _ = reading.slots
-    assert (front.pills_left, front.pockets_used, front.strip_side) == (4, 2, "front")
-    assert (back.pills_left, back.pockets_used, back.strip_side) == (4, 2, "back")
-    assert front.confidence == back.confidence == pytest.approx(0.92)
-    assert (empty3.pills_left, empty3.strip_side) == (0, "none")

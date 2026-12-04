@@ -13,3 +13,7 @@ htmlcov/
 
 # Bottle photos stored locally (STORAGE_BACKEND=local)
 var/
+
+# Trained models: share the file outside git (see computer_vision/README.md, Deploying a model)
+computer_vision/models/*.onnx
+computer_vision/models/*.pt

@@ -13,7 +13,7 @@ requires-python = ">=3.12"
 [tool.ruff]
 target-version = "py312"
 line-length = 110
-extend-exclude = [".pgdata"]
+extend-exclude = [".pgdata", "frontend", "computer_vision/training/colab_train.ipynb"]  # generated notebook, Flutter app
 
 [tool.ruff.lint]
 select = [

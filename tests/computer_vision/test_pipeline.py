@@ -148,7 +148,9 @@ def test_upside_down_strip_counts_the_same() -> None:
     back = summarise(1, [pocket("full_back")] * 6 + [pocket("empty_back")] * 4)
     assert (front.pills_left, front.pockets_used, front.strip_side) == (6, 4, "front")
     assert (back.pills_left, back.pockets_used, back.strip_side) == (6, 4, "back")
-    assert front.confidence == back.confidence == pytest.approx(0.95)
+    assert front.confidence == pytest.approx(0.95)
+    # Same count either way up, but a foil-up count is held below the decision threshold for now.
+    assert back.confidence == pipeline.FOIL_SIDE_MAX_CONFIDENCE
 
 
 def test_mixed_sides_lower_the_confidence() -> None:
@@ -225,3 +227,60 @@ def test_get_counter_caches_onnx_counters_per_path(
     assert get_counter("onnx", a) is first
     assert get_counter("onnx", b) is not first
     assert built == [a.resolve(), b.resolve()]
+
+
+def test_foil_side_confidence_is_capped_even_with_sure_pockets():
+    pockets = [runtime.Pocket("full_back", 0.99, (0, 0, 10, 10)) for _ in range(6)]
+    reading = summarise(1, pockets)
+    assert (reading.pills_left, reading.strip_side) == (6, "back")
+    assert reading.confidence == pipeline.FOIL_SIDE_MAX_CONFIDENCE
+
+
+def test_onnx_counter_default_threshold_was_tuned():
+    from computer_vision.runtime.counters.onnx_counter import DEFAULT_CONF_THRESHOLD, OnnxCounter
+
+    assert DEFAULT_CONF_THRESHOLD == 0.35
+    assert OnnxCounter.__init__.__kwdefaults__["conf_threshold"] == DEFAULT_CONF_THRESHOLD
+
+
+def test_read_photo_runs_the_counter_per_slot_and_counts_upside_down_strips() -> None:
+    """Each slot is counted from its own crop; pockets come back in drawer coordinates; a strip lying foil up
+    gives the same pills_left as one lying bubbles up."""
+    layout = pipeline.load_layout("drawer-v1")
+    crops = []
+
+    class PerSlotCounter:
+        version = "fake-per-slot"
+
+        def find_pockets(self, crop: np.ndarray) -> list[runtime.Pocket]:
+            crops.append(crop.shape[:2])
+            side = "front" if len(crops) == 1 else "back"
+            if len(crops) > 2:
+                return []
+            return [
+                runtime.Pocket(
+                    f"{'full' if i < 4 else 'empty'}_{side}", 0.92, (30, 40 + i * 80, 80, 90 + i * 80)
+                )
+                for i in range(6)
+            ]
+
+    photo = make_drawer_photo([SlotSpec(6, 4), SlotSpec(6, 4, side="back"), EMPTY_SLOT, EMPTY_SLOT], seed=3)
+    front, back, empty3, _ = read_photo(photo.jpeg, "drawer-v1", PerSlotCounter()).slots
+    assert crops == [(slot.h, slot.w) for slot in layout.slots]  # one call per slot, on the slot's crop
+    assert (front.pills_left, front.pockets_used, front.strip_side) == (4, 2, "front")
+    assert (back.pills_left, back.pockets_used, back.strip_side) == (4, 2, "back")
+    assert front.confidence == pytest.approx(0.92)
+    assert back.confidence == pipeline.FOIL_SIDE_MAX_CONFIDENCE
+    assert (empty3.pills_left, empty3.strip_side) == (0, "none")
+
+
+def test_find_slot_pockets_moves_boxes_to_drawer_coordinates() -> None:
+    slot = pipeline.load_layout("drawer-v1").slots[1]
+
+    class OneBox:
+        def find_pockets(self, crop):
+            return [runtime.Pocket("full_front", 0.9, (1, 2, 3, 4))]
+
+    image = np.zeros((640, 1000, 3), np.uint8)
+    [pocket] = pipeline.find_slot_pockets(image, slot, OneBox())
+    assert pocket.box == (1 + slot.x, 2 + slot.y, 3 + slot.x, 4 + slot.y)

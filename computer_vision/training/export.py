@@ -10,6 +10,7 @@ loads the file with the same OnnxCounter the server uses and runs it on a synthe
 
 import argparse
 import hashlib
+import json
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
@@ -34,12 +35,22 @@ def add_version(onnx_path: Path, version: str) -> None:
     onnx.save(model, str(onnx_path))
 
 
-def datasets_section() -> str:
-    """One line per dataset used (title, licence, attribution) from sources.yaml."""
+def used_sources(work: Path) -> set[str] | None:
+    """Names of the datasets that actually went into the merged data (from merge_report.json), or None."""
+    report = work / "merged" / "merge_report.json"
+    if not report.is_file():
+        return None
+    splits = json.loads(report.read_text(encoding="utf-8"))["splits"].values()
+    return {name for split in splits for name in split.get("sources", {})}
+
+
+def datasets_section(used: set[str] | None = None) -> str:
+    """One line per dataset used (title, licence, attribution) from sources.yaml. With `used`, only those
+    datasets (e.g. Roboflow ones skipped for lack of an API key are left out); otherwise every `use: true`."""
     sources = yaml.safe_load(SOURCES_FILE.read_text(encoding="utf-8"))["sources"]
     lines = []
     for source in sources:
-        if source.get("use", True):
+        if source["name"] in used if used is not None else source.get("use", True):
             lines.append(
                 f"- **{source['title']}** ({source['licence']}): {' '.join(source['attribution'].split())}"
             )
@@ -91,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
         opset=OPSET,
         weights=args.weights.name,
         classes=", ".join(CLASSES),
-        datasets=datasets_section(),
+        datasets=datasets_section(used_sources(DEFAULT_WORK)),
         metrics=args.metrics or "Fill in: test-split mAP50 / mAP50-95 printed by train.py.",
     )
     (args.out / "model_card.md").write_text(card, encoding="utf-8")

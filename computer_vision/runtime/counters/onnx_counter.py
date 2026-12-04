@@ -19,6 +19,9 @@ import numpy as np
 from computer_vision.runtime.types import POCKET_CLASSES, Pocket
 
 DEFAULT_INPUT_SIZE = 640
+# Score below which a box is dropped. 0.35 gave the most exact pill counts on the validation photos for model
+# pockets-yolo11n-2026-12-04 (0.25 to 0.55 tried; computer_vision/README.md, "Current model").
+DEFAULT_CONF_THRESHOLD = 0.35
 LETTERBOX_GRAY = 114  # Ultralytics pads with this value
 
 
@@ -48,7 +51,7 @@ class OnnxCounter:
         model_path: Path | None = None,
         *,
         session: "InferenceSession | None" = None,
-        conf_threshold: float = 0.25,
+        conf_threshold: float = DEFAULT_CONF_THRESHOLD,
         iou_threshold: float = 0.45,
     ) -> None:
         if session is None:
