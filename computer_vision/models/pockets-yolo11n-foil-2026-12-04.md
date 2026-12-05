@@ -1,6 +1,9 @@
-# Model card: pockets-yolo11n-foil-2026-12-04 (current)
+# Model card: pockets-yolo11n-foil-2026-12-04 (replaced)
 
-The deployed pocket detector for the MediCue drawer camera ("model 3"). It replaces
+Replaced on 2026-12-05 by [pockets-yolo11n-mixed-2026-12-05](pockets-yolo11n-mixed-2026-12-05.md) (model 4),
+trained on more kinds of strip. Kept for the record and for rollback (its score threshold is 0.55).
+
+The pocket detector for the MediCue drawer camera ("model 3"). It replaced
 [pockets-yolo11n-slot-2026-12-04](pockets-yolo11n-slot-2026-12-04.md) (model 2), which counted bubbles-up
 strips well but could not read strips lying foil up. The `.onnx` file is not in git (10.7 MB); see "Getting
 the file".

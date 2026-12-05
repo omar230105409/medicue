@@ -31,9 +31,9 @@ SIDE_MAJORITY = 0.8  # share of pockets that must agree for strip_side "front" /
 LOW_SCORE = 0.5  # pockets below this score make the slot less certain
 LOW_SCORE_FACTOR = 0.9  # confidence is multiplied by this once per low-score pocket
 MIXED_FACTOR = 0.7  # extra penalty when the pockets disagree about the side
-# Counts of strips lying foil up aren't reliable yet: model pockets-yolo11n-foil-2026-12-04 counts bubbles-up
-# strips 100% exact at drawer size but foil-up ones 46% (mostly too low, which would look like a pill was
-# taken). It does tell the foil side apart now, so the slot is flagged. Capping the confidence below
+# Counts of strips lying foil up aren't reliable yet: model pockets-yolo11n-mixed-2026-12-05 counts unseen
+# bubbles-up strips 75% exact but foil-up ones 13% (mostly too low, which would look like a pill was taken).
+# It tells the foil side apart on most strips, so the slot is flagged. Capping the confidence below
 # CAMERA_CONFIDENCE_MIN means a foil-up count never decides a dose by itself: the backend asks the patient to
 # confirm or to turn the strip bubbles up. Raise this once a model counts foil-up strips about as well.
 FOIL_SIDE_MAX_CONFIDENCE = 0.5

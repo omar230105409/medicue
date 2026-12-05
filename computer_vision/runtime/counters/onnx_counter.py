@@ -19,10 +19,11 @@ import numpy as np
 from computer_vision.runtime.types import POCKET_CLASSES, Pocket
 
 DEFAULT_INPUT_SIZE = 640
-# Score below which a box is dropped. 0.55 gave the most exact pill counts per slot on drawer-size validation
-# strips (both sides) for model pockets-yolo11n-foil-2026-12-04 (0.25 to 0.6 tried; computer_vision/README.md,
-# "Current model"). Re-tune it with each new model.
-DEFAULT_CONF_THRESHOLD = 0.55
+# Score below which a box is dropped. 0.45 gave the most exact pill counts per slot, with the fewest confident
+# wrong ones, on drawer-size validation strips (both sides) for model pockets-yolo11n-mixed-2026-12-05
+# (0.35 to 0.6 tried; computer_vision/README.md, "Current model"). Model 3 (foil-2026-12-04) used 0.55.
+# Re-tune it with each new model.
+DEFAULT_CONF_THRESHOLD = 0.45
 LETTERBOX_GRAY = 114  # Ultralytics pads with this value
 
 

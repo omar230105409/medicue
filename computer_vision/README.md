@@ -91,31 +91,29 @@ strip over does not change the count; strip_side just reports which way it lies.
 
 ## Current model
 
-**`pockets-yolo11n-foil-2026-12-04`** (card:
-[models/pockets-yolo11n-foil-2026-12-04.md](models/pockets-yolo11n-foil-2026-12-04.md)): model 2 fine-tuned on
-Colab with the foil-side photos the merge used to drop, plus extra drawer-size copies of them
-(`training/slot_views.py`). Counting per slot through the server's own code, on held-out test photos:
+**`pockets-yolo11n-mixed-2026-12-05`** (card:
+[models/pockets-yolo11n-mixed-2026-12-05.md](models/pockets-yolo11n-mixed-2026-12-05.md)): model 3 fine-tuned
+on two more Roboflow Universe datasets (PHMS pill_dataset_11_08 and Can Handling, CC BY 4.0), so it has seen
+strips from more than one camera. Score threshold 0.45, chosen on validation strips. Counting per slot through
+the server's own code, in a synthetic drawer:
 
-| Test photos | Model 2 | **Model 3 (current)** |
+| Strips | Model 3 | **Model 4 (current)** |
 |---|---|---|
-| Bubbles up, strip at drawer size | 96% exact | **100%** exact |
-| Bubbles up, close-up | 84% | **96%** |
-| Foil up, strip at drawer size | 0% | **46%** |
-| Foil up, close-up | 0% | **35%** |
+| Never seen by either (Wikimedia Commons), bubbles up: exact / within 1 | 65% / 82% | **75% / 91%** |
+| Never seen, bubbles up: decided (confidence ≥ 0.80) / decided and wrong | 14 / 0 | 24 / 1 (10 read as 9) |
+| Never seen, foil up: exact | 33% | 13% |
+| Validation, 4 sources: exact / decided and wrong | 53% / 79 | **83% / 19** |
+| RF100-VL test, bubbles up / foil up: exact | 99% / 28% | 97% / 33% |
 
-Earlier models: [model 1](models/pockets-yolo11n-2026-12-04.md) (58% exact at drawer size) and
-[model 2](models/pockets-yolo11n-slot-2026-12-04.md) (drawer-size training copies).
+Earlier models: [model 1](models/pockets-yolo11n-2026-12-04.md) (58% exact at drawer size),
+[model 2](models/pockets-yolo11n-slot-2026-12-04.md) (drawer-size training copies) and
+[model 3](models/pockets-yolo11n-foil-2026-12-04.md) (foil side; rollback: its file is kept, threshold 0.55).
 
-Foil-up counts aren't reliable yet, so the pipeline caps their confidence at 0.5 (`FOIL_SIDE_MAX_CONFIDENCE`
-in `runtime/pipeline.py`): they never decide a dose alone, and the app asks the patient to confirm or to turn
-the strip bubbles up. Model 3 recognises the foil side (model 2 read foil-up strips as bubbles up), so that
-request now reaches the patient. Real-drawer accuracy is still to be measured (`training/evaluate.py`, about
-100 photos).
-
-The test photos above share a camera box with the training photos, so they flatter the model. On 32 strips it
-had never seen (Wikimedia Commons, test only) model 3 counted 65% of bubbles-up strips exactly, but made **no
-confident wrong reading** (model 2: 5); unsure slots go to the patient. Details, light/blur/JPEG checks and
-the advice to keep JPEG quality ≥ 85 are in the model card ("Independent checks").
+Foil-up counts aren't reliable, so the pipeline caps their confidence at 0.5 (`FOIL_SIDE_MAX_CONFIDENCE` in
+`runtime/pipeline.py`): they never decide a dose alone, and the app asks the patient to confirm or to turn the
+strip bubbles up. Real-drawer accuracy is still to be measured (`training/evaluate.py`, about 100 photos).
+Keep the camera's JPEG quality at 85 or more and its LED and exposure fixed (model 3 card, "Independent
+checks").
 
 ## Deploying a model
 

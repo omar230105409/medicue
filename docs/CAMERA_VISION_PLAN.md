@@ -59,13 +59,14 @@ drawer rule decides, so the two can be compared. `on` applies the table above.
 
 ## 5. Model and data (no team photo shoot)
 
-**Status (2026-12-04):** model `pockets-yolo11n-foil-2026-12-04` is trained (Colab T4) and runs in the
-worker with `VISION_COUNTER=onnx`. Counting per slot on held-out public strips at drawer size: 100% exact
-bubbles up. Foil-up strips are better than before (46% exact, was 0%) but not reliable, so their confidence
-is capped below the decision threshold and the patient is asked to turn the strip. Checked 2026-12-05: no
-overfitting in the training curves, but the held-out photos share a camera box with training; on 32 strips
-it had never seen it counts 65% of bubbles-up strips exactly and made no confident wrong reading (unsure
-slots go to the patient). Details: `computer_vision/models/pockets-yolo11n-foil-2026-12-04.md`.
+**Status (2026-12-05):** model `pockets-yolo11n-mixed-2026-12-05` (model 4) is trained (Colab T4) on four
+public sources, two of them new from Roboflow Universe, and runs in the worker with `VISION_COUNTER=onnx`. On
+32 strips no model had seen, it counts 75% of bubbles-up strips exactly (model 3: 65%), decides 24 slots
+(model 3: 14), and made one confident wrong reading (10 pills read as 9; model 3: none). On validation strips
+from all four sources it made 19 confident wrong readings to model 3's 79. Foil-up strips are still not
+reliable (worse than model 3 on unseen strips), so their confidence is capped below the decision threshold and
+the patient is asked to turn the strip. No overfitting in the training curves. Details:
+`computer_vision/models/pockets-yolo11n-mixed-2026-12-05.md`.
 
 - Training uses **free public datasets only**, merged into the 4 classes: RF100-VL "pill" (MIT; front and
   foil side), Ultralytics Medical Pills (AGPL-3.0; full pockets from the front), and Roboflow Universe blister
