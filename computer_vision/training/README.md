@@ -39,6 +39,14 @@ GPU notebook (Colab T4 or Kaggle P100/T4), never in CI, and the server never imp
    ```
 
    Never paste the key into a cell or commit it. Without a key the Roboflow datasets are skipped.
+
+   No key? Export each Roboflow version as YOLO (on its Universe page, or with the Roboflow connector),
+   download the zips and pass them: `python -m computer_vision.training.download --zip
+   phms_pill_11_08=phms.zip can_handling=can.zip`.
+
+   Before switching a new dataset on, draw its labels on a few photos. Several Universe sets label only
+   defective pockets (their full pills would be learned as background), or show strips both ways up with
+   classes that don't say which side; `sources.yaml` lists the ones checked and why they are off.
 4. Keep the data on Google Drive so a disconnect doesn't lose it (optional):
 
    ```python

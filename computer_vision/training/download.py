@@ -6,11 +6,16 @@
 Roboflow sources need a free Roboflow account: put the API key in the ROBOFLOW_API_KEY environment
 variable (Colab: the "Secrets" panel). Never write the key into a file or notebook cell. Without a key the
 Roboflow sources are skipped. Each source folder gets a source.json that merge.py reads.
+
+Without a key, export the version as YOLO on Roboflow Universe (or with the Roboflow connector), download the
+zip, and pass it: --zip blister_pack_aug2023=/path/to/export.zip
 """
 
 import argparse
 import os
+import shutil
 import tarfile
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -66,7 +71,26 @@ def download_roboflow(source: dict[str, Any], folder: Path, api_key: str) -> dic
     dataset = project.version(int(spec["version"])).download(
         spec["format"], location=str(folder), overwrite=True
     )
-    root = Path(dataset.location)
+    return roboflow_manifest(Path(dataset.location))
+
+
+def unpack_roboflow_zip(archive: Path, folder: Path) -> dict[str, Any]:
+    """A Roboflow export zip downloaded by hand (or by the Roboflow connector): no API key needed."""
+    target = folder / "export"
+    if target.exists():
+        shutil.rmtree(target)
+    with zipfile.ZipFile(archive) as zf:
+        for member in zf.namelist():  # refuse paths that would land outside the folder
+            if member.startswith(("/", "\\")) or ".." in Path(member).parts:
+                raise SystemExit(f"{archive.name}: unsafe path {member!r}")
+        zf.extractall(target)
+    data_yaml = next(target.rglob("data.yaml"), None)
+    if data_yaml is None:
+        raise SystemExit(f"{archive.name}: no data.yaml (export it as YOLO)")
+    return roboflow_manifest(data_yaml.parent)
+
+
+def roboflow_manifest(root: Path) -> dict[str, Any]:
     names = yaml.safe_load((root / "data.yaml").read_text(encoding="utf-8"))["names"]
     if isinstance(names, list):
         names = dict(enumerate(names))
@@ -83,15 +107,25 @@ def main(argv: list[str] | None = None) -> int:
         "--work", type=Path, default=DEFAULT_WORK, help="working folder (default %(default)s)"
     )
     parser.add_argument("--only", nargs="*", help="source names to download (default: all with use: true)")
+    parser.add_argument(
+        "--zip",
+        nargs="*",
+        default=[],
+        metavar="NAME=PATH",
+        help="use a Roboflow export zip for that source instead of downloading it with an API key",
+    )
     args = parser.parse_args(argv)
 
+    zips = dict(item.split("=", 1) for item in args.zip)
     api_key = os.environ.get("ROBOFLOW_API_KEY", "").strip()
     for source in load_sources(only=args.only):
         folder = args.work / "raw" / source["name"]
         folder.mkdir(parents=True, exist_ok=True)
         kind = source["download"]["kind"]
         print(f"== {source['name']} ({kind}, {source['licence']})")
-        if kind == "huggingface":
+        if source["name"] in zips:
+            manifest = unpack_roboflow_zip(Path(zips.pop(source["name"])), folder)
+        elif kind == "huggingface":
             manifest = download_huggingface(source, folder)
         elif kind == "ultralytics":
             manifest = download_ultralytics(source, folder)
@@ -105,6 +139,8 @@ def main(argv: list[str] | None = None) -> int:
         manifest["name"] = source["name"]
         write_manifest(folder, manifest)
         print(f"   ok: splits {sorted(manifest['splits'])}")
+    if zips:
+        raise SystemExit(f"--zip names not in sources.yaml (or not selected): {sorted(zips)}")
     return 0
 
 
