@@ -217,7 +217,7 @@ Conventions: JSON; app auth `Authorization: Bearer <access>`; bottle auth `X-Dev
 
 | Area | Endpoints |
 |---|---|
-| Auth | `POST /auth/register` (creates user_settings, requires consent) · `POST /auth/login` · `POST /auth/refresh` (rotates) · `POST /auth/logout` |
+| Auth | `POST /auth/register` (creates user_settings, requires consent) · `POST /auth/login` · `POST /auth/refresh` (rotates) · `POST /auth/logout` · `POST /auth/forgot-password` (emails a 6-digit code via Brevo, always 202) · `POST /auth/reset-password` (code + new password, logs out everywhere) |
 | Profile | `GET /users/me` · `PATCH /users/me` (name, timezone, phone) · `DELETE /users/me` · `GET /users/me/settings` · `PUT /users/me/settings` |
 | Catalog | `GET /catalog?q=` (pg_trgm, limit 20) |
 | Medicines | `POST /medicines` · `GET /medicines` · `GET /medicines/{id}` · `PATCH /medicines/{id}` · `DELETE /medicines/{id}` (archives) |

@@ -7,6 +7,7 @@
   commits become savepoints, so tests can't leak data into each other.
 """
 
+import contextlib
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -31,7 +32,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.core.rate_limit import limiter  # noqa: E402
-from app.database import engine, get_db  # noqa: E402
+from app.database import engine, get_db, get_session_factory  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import User  # noqa: E402
 from app.schemas.auth import RegisterRequest  # noqa: E402
@@ -84,6 +85,8 @@ def db() -> Iterator[Session]:
 @pytest.fixture
 def client(db: Session) -> Iterator[TestClient]:
     app.dependency_overrides[get_db] = lambda: db
+    # Background tasks (e.g. forgot-password) use the same test session instead of opening their own.
+    app.dependency_overrides[get_session_factory] = lambda: lambda: contextlib.nullcontext(db)
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()

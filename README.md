@@ -15,6 +15,7 @@ from the team design document and why is in [docs/PLAN_CHANGES_REPORT.md](docs/P
 - SQLAlchemy 2.0 (synchronous) + psycopg 3, Alembic migrations
 - PostgreSQL 18 (`db/mydb.sql` is the team's schema dump; Alembic revision `0001` is that baseline)
 - PyJWT + pwdlib[bcrypt] for auth, APScheduler 3.11 for background jobs
+- Brevo HTTP API (via httpx) for password reset emails
 - pytest + pytest-cov + httpx (`TestClient`) + time-machine; Ruff for lint and format; pre-commit; GitHub Actions
 
 ## Project structure
@@ -42,7 +43,8 @@ from the team design document and why is in [docs/PLAN_CHANGES_REPORT.md](docs/P
 │  └─ routers/             HTTP endpoints (one service call per route)
 ├─ scripts/                seed.py, bottle_sim.py
 ├─ tests/                  conftest.py + one test file per area
-└─ docs/                   BACKEND_PLAN.md, PLAN_CHANGES_REPORT.md
+├─ docs/                   BACKEND_PLAN.md, PLAN_CHANGES_REPORT.md, CAMERA_VISION_PLAN.md
+└─ frontend/               the Flutter app connected to this API (integration-v1 only, see below)
 ```
 
 Some of these files arrive during Term 1 (see section 8 of the plan); folder ownership is in section 3.
@@ -119,6 +121,39 @@ uvicorn app.main:app --reload
 
 Background jobs (missed-dose detection, dose generation, device-offline alerts) run in a separate worker
 process; see [Background worker](#background-worker).
+
+## Password reset email (Brevo)
+
+"Forgot password" emails a 6-digit code through [Brevo](https://www.brevo.com) (free plan: 300 emails/day).
+
+| Endpoint | Body | Answer |
+|---|---|---|
+| `POST /api/v1/auth/forgot-password` | `{"email"}` | always `202 {"message"}`, whether or not the email has an account |
+| `POST /api/v1/auth/reset-password` | `{"email", "code", "new_password"}` | `204`; any wrong, expired, used or burnt code gives `400 INVALID_RESET_CODE` |
+
+- The code expires after `PASSWORD_RESET_CODE_MINUTES` (15) and works once; asking again invalidates the
+  earlier code. After `PASSWORD_RESET_MAX_ATTEMPTS` (5) wrong guesses the code is burnt.
+- At most 3 codes per account per hour (extra requests still answer 202 but send nothing); per IP,
+  5 forgot-password and 10 reset-password requests per minute (`429 RATE_LIMITED`).
+- A successful reset revokes every refresh token of the account (logged out on every device).
+- Only a SHA-256 hash of the code is stored (`password_reset_codes`, migration 0005).
+
+**Without `BREVO_API_KEY` (local development) nothing is sent**: the API logs the email, code included,
+at INFO (`... BREVO_API_KEY is not set, so this email was NOT sent ...`). To send real emails:
+
+1. Create a free Brevo account.
+2. Verify the sender: *Senders, Domains & Dedicated IPs* > add and confirm the sender email (or
+   authenticate your domain).
+3. Create an API key: *SMTP & API* > *API Keys* > *Generate a new API key*.
+4. Put them in `.env` (never commit the key):
+
+   ```dotenv
+   BREVO_API_KEY=xkeysib-...
+   EMAIL_FROM=the-verified-sender@example.com
+   EMAIL_FROM_NAME=MediCue
+   ```
+
+If Brevo refuses an email (bad key, unverified sender) the API logs the error and still answers 202.
 
 ## Background worker
 
@@ -197,6 +232,48 @@ docker compose down              # stop (add -v to also delete the database volu
 ```
 
 Check `docker-compose.yml` for the published ports and the database URL the containers use.
+
+## Database on Supabase
+
+The team database is hosted on Supabase (project `jxsxacnphmofawbvgdpt`, region eu-west-1). Supabase is plain
+PostgreSQL, so the backend only needs `DATABASE_URL`:
+
+- Use the **Session pooler** string from Supabase > Connect (`aws-1-eu-west-1.pooler.supabase.com:5432`,
+  user `postgres.jxsxacnphmofawbvgdpt`). The direct `db.jxsxacnphmofawbvgdpt.supabase.co` host is IPv6-only and
+  most home networks and hosting providers can't reach it.
+- Use the `postgresql+psycopg://` prefix and add `?sslmode=require`. Percent-encode special characters in the
+  password (`@` → `%40`).
+- Don't use the Transaction pooler (port 6543): it breaks the prepared statements psycopg uses.
+- Build or update the tables with `alembic upgrade head`, exactly as locally.
+- Migration `0004` turns on row-level security for every table. Supabase exposes the `public` schema through
+  its Data API with a public key, so without RLS anyone could read `users`. The backend connects as the table
+  owner, which RLS doesn't restrict. Every new table must enable RLS in its own migration; a test checks this.
+- Keep `TEST_DATABASE_URL` on a local database: the test suite drops and rebuilds its schema on every run.
+
+## Flutter app (`frontend/`)
+
+On the `integration-v1` branch, `frontend/` holds the Flutter app from
+[Medicue_flutter](https://github.com/mohamedneyazy/Medicue_flutter) branch `integrated-v1`, already connected
+to this API. It was imported with `git subtree`, so its history is kept. How the app talks to the API is in
+[frontend/INTEGRATION.md](frontend/INTEGRATION.md).
+
+```bash
+# 1. backend: listen on all interfaces so an emulator or phone can reach it
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+python -m app.worker
+
+# 2. app
+cd frontend
+flutter pub get
+flutter run                                                        # Android emulator uses 10.0.2.2
+flutter run --dart-define=API_BASE_URL=http://<laptop-ip>:8000/api/v1   # real phone on the same Wi-Fi
+```
+
+The Flutter repo is still where the app team works. To bring their newer commits into this branch:
+
+```bash
+git subtree pull --prefix=frontend https://github.com/mohamedneyazy/Medicue_flutter.git integrated-v1
+```
 
 ## Team workflow
 
