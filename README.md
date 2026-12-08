@@ -277,13 +277,19 @@ Check `docker-compose.yml` for the published ports and the database URL the cont
 The team database is hosted on Supabase (project `jxsxacnphmofawbvgdpt`, region eu-west-1). Supabase is plain
 PostgreSQL, so the backend only needs `DATABASE_URL`:
 
-- Use the **Session pooler** string from Supabase > Connect (`aws-1-eu-west-1.pooler.supabase.com:5432`,
-  user `postgres.jxsxacnphmofawbvgdpt`). The direct `db.jxsxacnphmofawbvgdpt.supabase.co` host is IPv6-only and
-  most home networks and hosting providers can't reach it.
+- Use the **Transaction pooler** string from Supabase > Connect (`aws-1-eu-west-1.pooler.supabase.com:6543`,
+  user `postgres.jxsxacnphmofawbvgdpt`) for the API and the worker. The Session pooler (port 5432) gives every
+  open connection its own database slot, and on the free plan only about 15 fit: the API and worker pools
+  alone can fill them, and then requests hang. The backend turns off psycopg's prepared statements when the
+  port is 6543, which the transaction pooler needs. Pool sizes are set with `DB_POOL_SIZE` and
+  `DB_MAX_OVERFLOW` (see `.env.example`).
+- The direct `db.jxsxacnphmofawbvgdpt.supabase.co` host is IPv6-only and most home networks and hosting
+  providers can't reach it.
 - Use the `postgresql+psycopg://` prefix and add `?sslmode=require`. Percent-encode special characters in the
   password (`@` → `%40`).
-- Don't use the Transaction pooler (port 6543): it breaks the prepared statements psycopg uses.
-- Build or update the tables with `alembic upgrade head`, exactly as locally.
+- Run migrations (`alembic upgrade head`) through the Session pooler (port 5432): set `DATABASE_URL` with port
+  5432 for that one command. Migrations are long transactions with DDL, which Supabase recommends keeping off
+  the transaction pooler.
 - Migration `0004` turns on row-level security for every table. Supabase exposes the `public` schema through
   its Data API with a public key, so without RLS anyone could read `users`. The backend connects as the table
   owner, which RLS doesn't restrict. Every new table must enable RLS in its own migration; a test checks this.

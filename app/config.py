@@ -17,6 +17,14 @@ class Settings(BaseSettings):
 
     database_url: str
     test_database_url: str | None = None
+    # Connections per process (API and worker each have their own pool). Supabase's poolers limit how many
+    # clients may connect at once, so keep these small; a request that can't get a connection within
+    # DB_POOL_TIMEOUT seconds fails instead of hanging until the app gives up.
+    db_pool_size: int = 5
+    db_max_overflow: int = 5
+    db_pool_timeout: int = 10
+    db_connect_timeout: int = 10
+    db_pool_recycle_seconds: int = 300  # reconnect before the pooler drops a long-idle connection
 
     jwt_secret: str
     jwt_algorithm: str = "HS256"
