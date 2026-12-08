@@ -81,8 +81,9 @@ FCM_SERVICE_ACCOUNT_FILE=/secure/path/firebase-service-account.json
 
 4. Restart the API and the worker. Check with `POST /users/me/push-test` from a logged-in phone.
 
-With `PUSH_PROVIDER=log` (the default) nothing is sent: each push is written to the worker log instead,
-showing only the last 8 characters of the phone token. Tests always use fakes and never reach Google.
+With `PUSH_PROVIDER=log` (the default) nothing is sent: the worker log records each push by type and
+notification id only (no title or body, which name medicines and patients) and the last 8 characters of
+the phone token. Tests always use fakes and never reach Google.
 
 | Setting | Default | Meaning |
 |---|---|---|

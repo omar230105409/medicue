@@ -305,7 +305,8 @@ def test_job_uses_the_configured_sender(db, user, factory, monkeypatch, caplog):
     notify(db, user)
     with caplog.at_level(logging.INFO, logger="app.services.push_sender"):
         assert jobs.push_notifications_job(factory) == {"phone_sent": 1, "pushed": 1}
-    assert "NOT sent" in caplog.text and "You missed Glucophage." in caplog.text
+    assert "NOT sent" in caplog.text and "type=dose_missed notification=dose_missed:1" in caplog.text
+    assert "Glucophage" not in caplog.text  # no medicine or patient names in server logs
     assert PHONE_A not in caplog.text  # only the last characters of a token are logged
 
 

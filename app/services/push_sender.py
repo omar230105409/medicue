@@ -2,8 +2,8 @@
 
 Two senders share one interface:
 
-* `LogSender` (PUSH_PROVIDER=log, the default): nothing leaves the server; each push is written to the
-  log, so the whole flow can be tried without a Firebase project.
+* `LogSender` (PUSH_PROVIDER=log, the default): nothing leaves the server; each push is logged (type and id
+  only), so the whole flow can be tried without a Firebase project.
 * `FcmSender` (PUSH_PROVIDER=fcm): Firebase Cloud Messaging HTTP v1
   (https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages/send). It signs a short JWT
   with the Firebase service account, swaps it for an OAuth access token (cached ~1 h) and posts the
@@ -67,15 +67,15 @@ def _token_hint(token: str) -> str:
 
 
 class LogSender:
-    """PUSH_PROVIDER=log: report what would be sent."""
+    """PUSH_PROVIDER=log: report that a push would be sent. Only the type and id are logged: the title
+    and body name medicines and patients, which must not end up in server logs."""
 
     def send(self, token: str, message: PushMessage) -> Outcome:
         logger.info(
-            "PUSH_PROVIDER=log, so this push was NOT sent to phone %s: %s | %s | %s",
+            "PUSH_PROVIDER=log, so this push was NOT sent to phone %s: type=%s notification=%s",
             _token_hint(token),
-            message.title,
-            message.body,
-            message.data,
+            message.data.get("type", "-"),
+            message.data.get("notification_id", "-"),
         )
         return Outcome.SENT
 
