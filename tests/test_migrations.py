@@ -95,3 +95,17 @@ def test_0009_adds_and_removes_google_sub() -> None:
     assert "google_sub" in columns("users")
     unique = {tuple(c["column_names"]) for c in inspect(engine).get_unique_constraints("users")}
     assert ("google_sub",) in unique
+
+
+def test_0010_and_0011_add_and_remove_sync_snooze_and_invites() -> None:
+    cfg = alembic_config()
+    command.downgrade(cfg, "0009")
+    try:
+        assert "updated_at" not in columns("dose_logs")
+        assert "snooze_count" not in columns("dose_logs")
+        assert not {"sync_deletions", "caregiver_invites"} & set(inspect(engine).get_table_names())
+    finally:
+        command.upgrade(cfg, "head")
+    assert {"updated_at", "snooze_count", "snoozed_until", "client_event_id"} <= columns("dose_logs")
+    assert "updated_at" in columns("medicines") and "updated_at" in columns("schedules")
+    assert {"sync_deletions", "caregiver_invites"} <= set(inspect(engine).get_table_names())

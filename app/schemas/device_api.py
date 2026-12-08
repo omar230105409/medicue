@@ -23,6 +23,9 @@ class DeviceDoseOut(BaseModel):
     scheduled_at: datetime
     window_end: datetime = Field(description="After this the dose counts as missed; stop reminding.")
     pills: int
+    snoozed_until: datetime | None = Field(
+        None, description="The patient snoozed this reminder in the app: don't buzz again before this."
+    )
 
 
 class DeviceScheduleOut(BaseModel):

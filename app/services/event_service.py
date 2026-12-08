@@ -252,6 +252,7 @@ def get_device_schedule(db: Session, device: Device, now: datetime | None = None
                 scheduled_at=dose.scheduled_at,
                 window_end=window.end,
                 pills=dose.schedule.medicine.pills_amount_taken,
+                snoozed_until=dose.snoozed_until,
             )
         )
     return DeviceScheduleOut(server_time=now, settings=out_settings, doses=out_doses)

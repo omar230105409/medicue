@@ -27,6 +27,7 @@ from app.services import (
     push_sender,
     push_service,
     snapshot_service,
+    sync_service,
 )
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,7 @@ CLASSIFY_SNAPSHOTS = "classify_snapshots"
 DRAWER_FALLBACK = "drawer_fallback"
 PURGE_SNAPSHOTS = "purge_snapshots"
 PUSH_NOTIFICATIONS = "push_notifications"
+PURGE_SYNC_DELETIONS = "purge_sync_deletions"
 # Both camera jobs decide doses of drawer openings, so they share one lock and never run at once
 # (otherwise a photo being read and the timeout could both decide the same opening).
 CAMERA_LOCK = "camera_decisions"
@@ -182,6 +184,15 @@ def purge_snapshots_job(session_factory: SessionFactory = SessionLocal) -> int |
     return run_locked(PURGE_SNAPSHOTS, _purge_snapshots, session_factory)
 
 
+def _purge_sync_deletions(db: Session) -> int:
+    return sync_service.purge_old_deletions(db)
+
+
+def purge_sync_deletions_job(session_factory: SessionFactory = SessionLocal) -> int | None:
+    """Forget deleted-dose records older than an app can sync from (30 days). Returns rows removed."""
+    return run_locked(PURGE_SYNC_DELETIONS, _purge_sync_deletions, session_factory)
+
+
 # ---------------------------------------------------------------- push_notifications (docs/PUSH.md)
 
 
@@ -223,4 +234,5 @@ JOBS: tuple[JobSpec, ...] = (
     JobSpec(DRAWER_FALLBACK, drawer_fallback_job, timedelta(seconds=60)),
     JobSpec(PURGE_SNAPSHOTS, purge_snapshots_job, timedelta(hours=1), run_at_start=True),
     JobSpec(PUSH_NOTIFICATIONS, push_notifications_job, timedelta(seconds=5)),
+    JobSpec(PURGE_SYNC_DELETIONS, purge_sync_deletions_job, timedelta(hours=1)),
 )

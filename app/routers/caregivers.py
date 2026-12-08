@@ -8,12 +8,19 @@ from sqlalchemy.orm import Session
 from app.constants import DoseStatus
 from app.core import timeutil
 from app.core.deps import get_current_user
-from app.core.rate_limit import ADD_CAREGIVER_LIMIT, limiter
+from app.core.rate_limit import ACCEPT_INVITE_LIMIT, ADD_CAREGIVER_LIMIT, INVITE_LIMIT, limiter
 from app.database import get_db
 from app.models import Caregiver, User
 from app.routers.doses import FromDay, ToDay, _day_range, _out
 from app.routers.reports import ReportDay, ReportWeek, day_or_today, week_monday
-from app.schemas.caregiver import CaregiverAdd, CaregiverOut, CaregiverUpdate, PatientLinkOut
+from app.schemas.caregiver import (
+    CaregiverAdd,
+    CaregiverOut,
+    CaregiverUpdate,
+    InviteAccept,
+    InviteOut,
+    PatientLinkOut,
+)
 from app.schemas.dose import AdherenceOut, DoseOut
 from app.schemas.report import DailyReportOut, DayReportOut, StreakOut, WeeklyReportOut
 from app.services import caregiver_service, dose_service, report_service
@@ -142,6 +149,37 @@ def patient_streak(
     """A linked patient's streak of days with every dose taken."""
     patient = caregiver_service.ensure_caregiver_of(db, user, patient_id)
     return report_service.streak(db, patient)
+
+
+@router.post("/invites", response_model=InviteOut, status_code=http_status.HTTP_201_CREATED)
+@limiter.limit(INVITE_LIMIT)
+def create_invite(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """A one-time code (valid 48 hours) to give a caregiver, who enters it at POST /caregivers/accept.
+    Your older unused code stops working."""
+    code, invite = caregiver_service.create_invite(db, user)
+    db.commit()
+    return InviteOut(code=code, expires_at=invite.expires_at)
+
+
+@router.delete("/invites", status_code=http_status.HTTP_204_NO_CONTENT)
+def cancel_invites(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Stop your unused invite code from working."""
+    caregiver_service.cancel_invites(db, user)
+    db.commit()
+
+
+@router.post("/accept", response_model=PatientLinkOut, status_code=http_status.HTTP_201_CREATED)
+@limiter.limit(ACCEPT_INVITE_LIMIT)
+def accept_invite(
+    request: Request,
+    body: InviteAccept,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Enter a patient's invite code to look after them. Limited to 10 tries per minute."""
+    link = caregiver_service.accept_invite(db, user, body.code)
+    db.commit()
+    return link
 
 
 @router.patch("/{link_id}", response_model=CaregiverOut | PatientLinkOut)

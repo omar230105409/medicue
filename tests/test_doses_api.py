@@ -23,6 +23,8 @@ DOSE_FIELDS = {
     "verified_by",
     "confidence",
     "needs_confirmation",
+    "snooze_count",
+    "snoozed_until",
 }
 
 

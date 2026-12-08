@@ -9,12 +9,14 @@ from datetime import date, datetime, time
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
     DateTime,
     Float,
     ForeignKey,
+    Identity,
     Index,
     Integer,
     SmallInteger,
@@ -198,6 +200,9 @@ class Medicine(Base):
     notes: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))  # migration 0002
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # migration 0002
+    updated_at: Mapped[datetime] = mapped_column(  # migration 0010, set by a trigger
+        DateTime(timezone=True), server_default=text("now()")
+    )
 
     user: Mapped[User] = relationship(back_populates="medicines")
     catalog_item: Mapped[MedicineCatalog | None] = relationship()
@@ -231,6 +236,9 @@ class Schedule(Base):
     end_date: Mapped[date | None] = mapped_column(Date)
     every_n_days: Mapped[int] = mapped_column(Integer, server_default=text("1"))
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    updated_at: Mapped[datetime] = mapped_column(  # migration 0010, set by a trigger
+        DateTime(timezone=True), server_default=text("now()")
+    )
 
     medicine: Mapped[Medicine] = relationship(back_populates="schedules")
     slot: Mapped[Slot] = relationship(back_populates="schedules")
@@ -268,6 +276,14 @@ class DoseLog(Base):
     source: Mapped[str | None] = mapped_column(Text)
     verified_by: Mapped[str | None] = mapped_column(Text)  # migration 0006
     confidence: Mapped[float | None] = mapped_column(Float)  # migration 0006
+    updated_at: Mapped[datetime] = mapped_column(  # migration 0010, set by a trigger
+        DateTime(timezone=True), server_default=text("now()")
+    )
+    snooze_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))  # migration 0010
+    snoozed_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # migration 0010
+    client_event_id: Mapped[uuid.UUID | None] = mapped_column(  # migration 0010
+        UUID(as_uuid=True), unique=True
+    )
     needs_confirmation: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))  # migration 0006
 
     schedule: Mapped[Schedule] = relationship(back_populates="dose_logs")
@@ -477,3 +493,45 @@ class CameraReading(Base):  # migration 0006
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
 
     snapshot: Mapped[DeviceSnapshot] = relationship(back_populates="readings")
+
+
+class SyncDeletion(Base):  # migration 0010
+    """A dose row that was deleted (schedule edited or archived), so offline apps drop it too. Written by
+    a database trigger on dose_logs; read by GET /sync."""
+
+    __tablename__ = "sync_deletions"
+    __table_args__ = (
+        CheckConstraint("entity = 'dose'::text", name="sync_deletions_entity_check"),
+        Index("idx_sync_deletions_user", "user_id", "deleted_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"))
+    entity: Mapped[str] = mapped_column(Text)
+    entity_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    deleted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+
+
+class CaregiverInvite(Base):  # migration 0011
+    """A one-time code a patient gives a caregiver to link (POST /caregivers/accept). Only a keyed hash
+    of the code is stored."""
+
+    __tablename__ = "caregiver_invites"
+    __table_args__ = (
+        UniqueConstraint("code_hash", name="caregiver_invites_code_hash_key"),
+        Index("idx_caregiver_invites_patient", "patient_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE")
+    )
+    code_hash: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    used_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))

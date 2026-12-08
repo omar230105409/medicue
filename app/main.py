@@ -24,6 +24,7 @@ from app.routers import (
     notifications,
     reports,
     schedules,
+    sync,
     users,
 )
 
@@ -85,6 +86,7 @@ def create_app() -> FastAPI:
     v1.include_router(caregivers.router)
     v1.include_router(notifications.router)
     v1.include_router(reports.router)
+    v1.include_router(sync.router)
     app.include_router(v1)
 
     @app.get("/health", tags=["ops"], include_in_schema=False)

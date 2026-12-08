@@ -1859,7 +1859,7 @@
           "doses"
         ],
         "summary": "Take Dose",
-        "description": "Record the dose as taken now from the app: 'taken' up to 30 min after the time, then 'late'\nuntil the window closes (409 DOSE_WINDOW_CLOSED after that).",
+        "description": "Record the dose as taken from the app: 'taken' up to 30 min after the time, then 'late' until the\nwindow closes (409 DOSE_WINDOW_CLOSED after that). The body is optional: `taken_at` for a take made\noffline, `client_event_id` so a retry isn't applied twice.",
         "operationId": "take_dose_api_v1_doses__dose_id__take_post",
         "security": [
           {
@@ -1878,6 +1878,89 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DoseTakeIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DoseOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/doses/{dose_id}/snooze": {
+      "post": {
+        "tags": [
+          "doses"
+        ],
+        "summary": "Snooze Dose",
+        "description": "Snooze the reminder of a due, pending dose (at most 3 times). The bottle won't buzz again before\nsnoozed_until; the dose window doesn't move.",
+        "operationId": "snooze_dose_api_v1_doses__dose_id__snooze_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dose_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Dose Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DoseSnoozeIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1970,7 +2053,7 @@
           "doses"
         ],
         "summary": "Skip Dose",
-        "description": "The patient chose not to take a pending dose.",
+        "description": "The patient chose not to take a pending dose. Optional body: `client_event_id` for safe retries.",
         "operationId": "skip_dose_api_v1_doses__dose_id__skip_post",
         "security": [
           {
@@ -1989,6 +2072,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DoseActionIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3158,6 +3258,98 @@
         }
       }
     },
+    "/api/v1/caregivers/invites": {
+      "post": {
+        "tags": [
+          "caregivers"
+        ],
+        "summary": "Create Invite",
+        "description": "A one-time code (valid 48 hours) to give a caregiver, who enters it at POST /caregivers/accept.\nYour older unused code stops working.",
+        "operationId": "create_invite_api_v1_caregivers_invites_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteOut"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "caregivers"
+        ],
+        "summary": "Cancel Invites",
+        "description": "Stop your unused invite code from working.",
+        "operationId": "cancel_invites_api_v1_caregivers_invites_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/caregivers/accept": {
+      "post": {
+        "tags": [
+          "caregivers"
+        ],
+        "summary": "Accept Invite",
+        "description": "Enter a patient's invite code to look after them. Limited to 10 tries per minute.",
+        "operationId": "accept_invite_api_v1_caregivers_accept_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientLinkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/caregivers/{link_id}": {
       "patch": {
         "tags": [
@@ -3634,6 +3826,57 @@
                     "$ref": "#/components/schemas/DayReportOut"
                   },
                   "title": "Response Day By Day Api V1 Reports Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync": {
+      "get": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "Sync",
+        "description": "Medicines, schedules and doses that changed since `since`, and doses that were deleted.",
+        "operationId": "sync_api_v1_sync_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "next_since from the previous sync (at most 30 days ago). For the first sync, load /medicines, /schedules and /doses in full, then use the server_time of that moment minus a minute.",
+              "title": "Since"
+            },
+            "description": "next_since from the previous sync (at most 30 days ago). For the first sync, load /medicines, /schedules and /doses in full, then use the server_time of that moment minus a minute."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncOut"
                 }
               }
             }
@@ -4146,6 +4389,19 @@
           "pills": {
             "type": "integer",
             "title": "Pills"
+          },
+          "snoozed_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snoozed Until",
+            "description": "The patient snoozed this reminder in the app: don't buzz again before this."
           }
         },
         "type": "object",
@@ -4484,6 +4740,25 @@
         "title": "DeviceUpdate",
         "description": "Send only the fields that change."
       },
+      "DoseActionIn": {
+        "properties": {
+          "client_event_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Event Id",
+            "description": "A random UUID the app makes for this action. If the app retries after a lost connection, the server sees the same id and doesn't apply the action twice."
+          }
+        },
+        "type": "object",
+        "title": "DoseActionIn"
+      },
       "DoseConfirmIn": {
         "properties": {
           "taken": {
@@ -4607,6 +4882,25 @@
             "type": "boolean",
             "title": "Needs Confirmation",
             "description": "The bottle isn't sure this dose was taken: ask the patient (POST /doses/{id}/confirm)."
+          },
+          "snooze_count": {
+            "type": "integer",
+            "title": "Snooze Count",
+            "description": "How many times the reminder was snoozed in the app.",
+            "default": 0
+          },
+          "snoozed_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snoozed Until",
+            "description": "Don't remind again before this moment."
           }
         },
         "type": "object",
@@ -4667,6 +4961,71 @@
           "readings"
         ],
         "title": "DosePhotoOut"
+      },
+      "DoseSnoozeIn": {
+        "properties": {
+          "client_event_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Event Id",
+            "description": "A random UUID the app makes for this action. If the app retries after a lost connection, the server sees the same id and doesn't apply the action twice."
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes",
+            "description": "Remind again after this many minutes. Default: the user's snooze_min."
+          }
+        },
+        "type": "object",
+        "title": "DoseSnoozeIn"
+      },
+      "DoseTakeIn": {
+        "properties": {
+          "client_event_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Event Id",
+            "description": "A random UUID the app makes for this action. If the app retries after a lost connection, the server sees the same id and doesn't apply the action twice."
+          },
+          "taken_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken At",
+            "description": "When the patient tapped Taken, if the app was offline then (at most 7 days ago). Default: now. A missed dose taken inside its window is corrected."
+          }
+        },
+        "type": "object",
+        "title": "DoseTakeIn"
       },
       "ForgotPasswordRequest": {
         "properties": {
@@ -4767,6 +5126,43 @@
           "firmware_version"
         ],
         "title": "HeartbeatIn"
+      },
+      "InviteAccept": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 8,
+            "title": "Code",
+            "description": "The patient's code; dashes and spaces are ignored."
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "InviteAccept"
+      },
+      "InviteOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "Give this to the caregiver, e.g. ABCD-EFGH. Shown only now."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At",
+            "description": "The code works until then (48 hours) and only once."
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "expires_at"
+        ],
+        "title": "InviteOut"
       },
       "LoginRequest": {
         "properties": {
@@ -6089,6 +6485,65 @@
           "today_done"
         ],
         "title": "StreakOut"
+      },
+      "SyncOut": {
+        "properties": {
+          "server_time": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Server Time",
+            "description": "The server's clock when the changes were read."
+          },
+          "next_since": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Next Since",
+            "description": "Send this as `since` next time. It is a little before server_time on purpose, so a change saved during this sync isn't missed; a row may come twice, upsert it."
+          },
+          "medicines": {
+            "items": {
+              "$ref": "#/components/schemas/MedicineOut"
+            },
+            "type": "array",
+            "title": "Medicines",
+            "description": "Changed medicines, archived ones included (is_active=false)."
+          },
+          "schedules": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleOut"
+            },
+            "type": "array",
+            "title": "Schedules",
+            "description": "Changed schedules, stopped ones included (is_active=false)."
+          },
+          "doses": {
+            "items": {
+              "$ref": "#/components/schemas/DoseOut"
+            },
+            "type": "array",
+            "title": "Doses",
+            "description": "New or changed doses."
+          },
+          "deleted_dose_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Deleted Dose Ids",
+            "description": "Doses that no longer exist (a schedule was edited or stopped): delete them locally."
+          }
+        },
+        "type": "object",
+        "required": [
+          "server_time",
+          "next_since",
+          "medicines",
+          "schedules",
+          "doses",
+          "deleted_dose_ids"
+        ],
+        "title": "SyncOut"
       },
       "TokenResponse": {
         "properties": {

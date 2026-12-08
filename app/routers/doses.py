@@ -10,7 +10,7 @@ from app.core.deps import get_current_user
 from app.database import get_db
 from app.exceptions import BadRequest
 from app.models import DoseLog, User
-from app.schemas.dose import AdherenceOut, DoseConfirmIn, DoseOut
+from app.schemas.dose import AdherenceOut, DoseActionIn, DoseConfirmIn, DoseOut, DoseSnoozeIn, DoseTakeIn
 from app.schemas.report import StreakOut
 from app.services import dose_service, report_service
 
@@ -82,13 +82,45 @@ def list_doses(
     return _out(db, dose_service.list_doses(db, user.id, start=start, end=end, status=status))
 
 
-@router.post("/{dose_id}/take", response_model=DoseOut)
-def take_dose(dose_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Record the dose as taken now from the app: 'taken' up to 30 min after the time, then 'late'
-    until the window closes (409 DOSE_WINDOW_CLOSED after that)."""
-    dose = dose_service.get_owned_dose(db, user, dose_id)
-    dose_service.mark_taken(db, dose, taken_at=timeutil.utcnow(), source="app")
+def _applied_once(db: Session, dose: DoseLog, data: DoseActionIn | None, apply) -> DoseLog:
+    """Run `apply` unless the app is retrying the same action (same client_event_id)."""
+    client_event_id = data.client_event_id if data else None
+    if not dose_service.already_applied(db, dose, client_event_id):
+        apply()
+        if client_event_id is not None:
+            dose.client_event_id = client_event_id
     db.commit()
+    return dose
+
+
+@router.post("/{dose_id}/take", response_model=DoseOut)
+def take_dose(
+    dose_id: uuid.UUID,
+    data: DoseTakeIn | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Record the dose as taken from the app: 'taken' up to 30 min after the time, then 'late' until the
+    window closes (409 DOSE_WINDOW_CLOSED after that). The body is optional: `taken_at` for a take made
+    offline, `client_event_id` so a retry isn't applied twice."""
+    dose = dose_service.get_owned_dose(db, user, dose_id)
+    taken_at = dose_service.app_taken_at(data.taken_at if data else None)
+    _applied_once(db, dose, data, lambda: dose_service.mark_taken(db, dose, taken_at=taken_at, source="app"))
+    return _out(db, [dose])[0]
+
+
+@router.post("/{dose_id}/snooze", response_model=DoseOut)
+def snooze_dose(
+    dose_id: uuid.UUID,
+    data: DoseSnoozeIn | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Snooze the reminder of a due, pending dose (at most 3 times). The bottle won't buzz again before
+    snoozed_until; the dose window doesn't move."""
+    dose = dose_service.get_owned_dose(db, user, dose_id)
+    minutes = (data.minutes if data else None) or (user.settings.snooze_min if user.settings else 10)
+    _applied_once(db, dose, data, lambda: dose_service.snooze_dose(db, dose, minutes=minutes))
     return _out(db, [dose])[0]
 
 
@@ -113,9 +145,13 @@ def confirm_dose(
 
 
 @router.post("/{dose_id}/skip", response_model=DoseOut)
-def skip_dose(dose_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """The patient chose not to take a pending dose."""
+def skip_dose(
+    dose_id: uuid.UUID,
+    data: DoseActionIn | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """The patient chose not to take a pending dose. Optional body: `client_event_id` for safe retries."""
     dose = dose_service.get_owned_dose(db, user, dose_id)
-    dose_service.skip_dose(db, dose)
-    db.commit()
+    _applied_once(db, dose, data, lambda: dose_service.skip_dose(db, dose))
     return _out(db, [dose])[0]

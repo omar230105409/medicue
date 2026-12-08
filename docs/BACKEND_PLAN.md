@@ -2,7 +2,7 @@
 
 > Owner: Backend team (3 devs) · Stack: Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.0 + psycopg 3, Alembic, PostgreSQL 18, APScheduler 3.11, pytest
 > Status: **Draft v2 for team approval** · Last updated: 2026-12-09
-> Progress: Term 1 is built. Built early from Term 2: phone push (migration 0008, `docs/PUSH.md`), the bottle camera that counts pills from a drawer photo (migrations 0006–0007, `docs/CAMERA_VISION_PLAN.md`) and daily/weekly reports with streaks (no migration). Also built: Google sign-in (migration 0009). This term still: offline sync, app snooze and caregiver invites (migrations 0010–0011) and the load test; the chatbot waits for the AI team.
+> Progress: Term 1 is built. Built early from Term 2: phone push (migration 0008, `docs/PUSH.md`), the bottle camera that counts pills from a drawer photo (migrations 0006–0007, `docs/CAMERA_VISION_PLAN.md`) and daily/weekly reports with streaks (no migration). Also built: Google sign-in (migration 0009). Also built this term: offline sync, app snooze and caregiver invite codes (migrations 0010–0011, `docs/OFFLINE_SYNC.md`). Still to do: the load test; the chatbot waits for the AI team.
 > v2 merges the team design document *MediCue_Backend_API_and_Roadmap* (22 Nov 2026) into this plan. What changed and why is listed in `docs/PLAN_CHANGES_REPORT.md`.
 >
 > MediCue is an educational assistive monitoring system. Every insight it produces is informational and carries a disclaimer. It never diagnoses.
@@ -209,8 +209,8 @@ Migrations 0001–0008 exist. The rest of Term 2 takes the next free numbers in 
 | 0008 push | built | `push_tokens` (user_id, token unique, platform, created_at) and `notifications.pushed_at`. See `docs/PUSH.md`. |
 | 0009 Google sign-in | built | `users.google_sub` (text, unique): the Google account linked to the user (`POST /auth/google`) |
 | — reports | built, no table | Daily/weekly reports and streaks are computed from `dose_logs` on each request (`app/services/report_service.py`), so they never go stale. A `daily_reports` table is only needed if an evening summary push is added. |
-| 0010 sync + snooze | planned (this term) | `updated_at` on medicines, schedules, dose_logs, caregivers (trigger); `dose_logs.snooze_count`, `snoozed_until`, `client_event_id` unique; `'snoozed'` event type |
-| 0011 caregiver consent | planned (this term) | `caregivers.status` (pending/active/revoked) + `invite_codes`, so a caregiver accepts before seeing data |
+| 0010 sync + snooze | built | `updated_at` on medicines, schedules, dose_logs (trigger, only on real changes); `sync_deletions` (deleted doses, filled by a trigger, kept 30 days); `dose_logs.snooze_count`, `snoozed_until`, `client_event_id` unique. See `docs/OFFLINE_SYNC.md`. |
+| 0011 caregiver invites | built | `caregiver_invites` (patient_id, code_hash unique, expires_at, used_at, used_by): one-time 48-hour codes. Adding by email stays instant; a `caregivers.status` accept step was not added, so the current app keeps working. |
 | 0012 wearable | planned | `devices.type` (`bottle`/`wearable`, default `bottle`); `vital_readings` (patient_id, device_id, recorded_at, received_at, heart_rate, spo2, temperature_c, signal_quality, motion; unique (device_id, recorded_at); index (patient_id, recorded_at desc)); `fall_events` (patient_id, device_id, status detected/cancelled/emergency/escalated, detected_at, resolved_at, confirm_timeout_s; unique (device_id, detected_at)); `wearable_settings` on `user_settings` (fall_confirm_timeout_s=45) |
 | 0013 vitals engine | planned | `vital_baselines` (patient_id, vital, median, mad, sample_count, computed_at); `vital_aggregates` (5-min buckets); vital thresholds on `user_settings` (hr_high=100, hr_low=50, hr_up_delta=15, hr_down_delta=10, temp_high=37.8, temp_delta=1.1, spo2_low=93, spo2_delta=3) |
 | 0014 side effects | planned | `side_effect_rules` (catalog_id or medicine_id, effect_type hr_up/hr_down/temp_up/spo2_down, onset_min=30, window_max_min=360); `insights` (patient_id, effect_type, dose_log_ids uuid[], medicine_ids uuid[], episode_start/end, observed jsonb, disclaimer; unique (patient_id, effect_type, episode_start)) |
@@ -260,11 +260,12 @@ Pairing: the seed script registers each bottle (serial, hashed secret, hashed pa
 | Vitals | `GET /vitals?from=&to=&resolution=raw|5m|1h` · `GET /vitals/latest` · `GET /vitals/baseline` · caregiver versions under `/caregivers/patients/{patient_id}/…` |
 | Insights and falls | `GET /insights` · `GET /falls` (+ caregiver versions) |
 | Side-effect rules | `GET|POST|DELETE /medicines/{id}/side-effects` |
-| Snooze from app | `POST /doses/{id}/snooze` |
+| Snooze from app (**built**) | `POST /doses/{id}/snooze` · `take`/`skip`/`snooze` accept `client_event_id`; `take` accepts `taken_at` for offline taps |
 | Reports (**built**) | `GET /reports/daily?date=` · `GET /reports?from=&to=` · `GET /reports/weekly?week=` (ISO week, e.g. `2026-W48`) · `GET /doses/streak` · caregiver versions under `/caregivers/patients/{patient_id}/reports…` and `/streak` |
 | Prescriptions | `GET|POST /prescriptions` · `GET|PATCH|DELETE /prescriptions/{id}` |
 | Chat | `POST /chat/query` · `GET /chat/history` · `DELETE /chat/history` |
-| Caregiver invites (optional) | `POST /caregivers/invites` · `POST /caregivers/accept` |
+| Caregiver invites (**built**) | `POST /caregivers/invites` · `DELETE /caregivers/invites` · `POST /caregivers/accept` |
+| Offline sync (**built**) | `GET /sync?since=` (see `docs/OFFLINE_SYNC.md`) |
 | Admin | `POST /admin/devices` (provision, returns secret once) · catalog import |
 
 ---
@@ -370,7 +371,7 @@ class ChatService(Protocol):
 | T2-2 Wearable | Migration 0012; wearable device auth; vitals batch ingest (bounds HR 20–250, SpO₂ 50–100, temp 25–45), clock correction; falls + `fall_watchdog`; `wearable_sim.py` | Duplicate/out-of-order batches stored once; fall emergency reaches caregivers in < 10 s; silent wearable escalated |
 | T2-3 Vitals engine | Migrations 0013–0015; baselines; critical vital alerts; side-effect rules seeded for catalog drugs; correlation engine incl. re-scan | Post-dose HR rise gives one insight; a single spike gives none; re-running the job adds nothing |
 | T2-4 Chatbot | Migration 0016; prescriptions CRUD; `ChatService` + mock + context builder + guardrails; AI team plugs in LangChain | Answers only from that patient's prescriptions; switch to the real adapter with one env var |
-| T2-5 Sync + hardening (this term) | Migrations 0010–0011; `updated_since`; app snooze; caregiver invites; load test (50 wearables every 10 s + 200 users, p95 < 300 ms); OpenAPI export for Flutter | Coverage still ≥ 95 %; load target met |
+| T2-5 Sync + hardening (this term) | **Done:** migrations 0010–0011, `GET /sync`, app snooze, offline take time and safe retries, invite codes (`docs/OFFLINE_SYNC.md`). Left: load test (50 wearables every 10 s + 200 users, p95 < 300 ms; bottles stand in until wearables exist). OpenAPI export for Flutter already exists (`scripts/export_openapi.py`) | Coverage still ≥ 95 %; load target met |
 
 ---
 

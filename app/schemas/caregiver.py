@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -54,3 +55,14 @@ class PatientLinkOut(BaseModel):
     id: uuid.UUID = Field(description="Link id, for PATCH/DELETE /caregivers/{link_id}.")
     notify_on_missed: bool
     patient: PersonOut
+
+
+class InviteOut(BaseModel):
+    code: str = Field(description="Give this to the caregiver, e.g. ABCD-EFGH. Shown only now.")
+    expires_at: datetime = Field(description="The code works until then (48 hours) and only once.")
+
+
+class InviteAccept(BaseModel):
+    code: str = Field(
+        min_length=8, max_length=20, description="The patient's code; dashes and spaces are ignored."
+    )

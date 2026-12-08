@@ -5,14 +5,20 @@ Any account may act as a patient for its own data; access to someone else's data
 Services never commit; the routers do.
 """
 
+import hashlib
+import hmac
+import secrets
 import uuid
+from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, contains_eager
 
+from app.config import settings
+from app.core import timeutil
 from app.exceptions import BadRequest, Conflict, NotFound
-from app.models import Caregiver, User
+from app.models import Caregiver, CaregiverInvite, User
 
 
 def _existing_link(db: Session, patient_id: uuid.UUID, caregiver_id: uuid.UUID) -> Caregiver | None:
@@ -29,6 +35,10 @@ def add_caregiver(db: Session, patient: User, email: str, notify_on_missed: bool
     caregiver = db.scalar(select(User).where(func.lower(User.email) == email))
     if caregiver is None:
         raise NotFound("No account uses this email.", code="USER_NOT_FOUND")
+    return _link(db, patient, caregiver, notify_on_missed)
+
+
+def _link(db: Session, patient: User, caregiver: User, notify_on_missed: bool = True) -> Caregiver:
     if _existing_link(db, patient.id, caregiver.id) is not None:
         raise Conflict("This person is already your caregiver.", code="ALREADY_LINKED")
 
@@ -100,3 +110,73 @@ def ensure_caregiver_of(db: Session, caregiver: User, patient_id: uuid.UUID) -> 
     if link is None:
         raise NotFound("Patient not found.", code="PATIENT_NOT_FOUND")
     return link.patient
+
+
+# ---------------------------------------------------------------- invite codes (migration 0011)
+
+INVITE_HOURS = 48
+INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I, easy to read out
+INVITE_LENGTH = 8  # 32**8 ~ 10**12 codes; accepting is also rate-limited
+
+
+def hash_invite_code(code: str) -> str:
+    """Keyed hash of a normalized code, so a leaked table can't be turned back into codes."""
+    return hmac.new(
+        settings.jwt_secret.encode(), b"caregiver-invite:" + code.encode(), hashlib.sha256
+    ).hexdigest()
+
+
+def normalize_invite_code(code: str) -> str:
+    """What the caregiver typed, without spaces or dashes, in capitals."""
+    return "".join(ch for ch in code.upper() if ch.isalnum())
+
+
+def create_invite(db: Session, patient: User, now: datetime | None = None) -> tuple[str, CaregiverInvite]:
+    """A new code for `patient` (returned once, shown as ABCD-EFGH). Their older unused codes stop working."""
+    now = timeutil.utcnow() if now is None else now
+    cancel_invites(db, patient, now)
+    code = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(INVITE_LENGTH))
+    invite = CaregiverInvite(
+        patient_id=patient.id,
+        code_hash=hash_invite_code(code),
+        expires_at=now + timedelta(hours=INVITE_HOURS),
+    )
+    db.add(invite)
+    db.flush()
+    return f"{code[:4]}-{code[4:]}", invite
+
+
+def cancel_invites(db: Session, patient: User, now: datetime | None = None) -> None:
+    """Stop the patient's unused codes from working."""
+    now = timeutil.utcnow() if now is None else now
+    db.execute(
+        update(CaregiverInvite)
+        .where(
+            CaregiverInvite.patient_id == patient.id,
+            CaregiverInvite.used_at.is_(None),
+            CaregiverInvite.expires_at > now,
+        )
+        .values(expires_at=now)
+    )
+
+
+def accept_invite(db: Session, caregiver: User, code: str, now: datetime | None = None) -> Caregiver:
+    """`caregiver` enters a patient's code: link them. The code then can't be used again."""
+    now = timeutil.utcnow() if now is None else now
+    invite = db.scalar(
+        select(CaregiverInvite)
+        .where(CaregiverInvite.code_hash == hash_invite_code(normalize_invite_code(code)))
+        .with_for_update()
+    )
+    if invite is None or invite.used_at is not None or invite.expires_at <= now:
+        raise BadRequest(
+            "This code is wrong, used or expired. Ask the patient for a new one.", code="INVALID_INVITE"
+        )
+    if invite.patient_id == caregiver.id:
+        raise BadRequest("You cannot add yourself as a caregiver.", code="CANNOT_ADD_SELF")
+    patient = db.get(User, invite.patient_id)
+    link = _link(db, patient, caregiver)
+    invite.used_at = now
+    invite.used_by = caregiver.id
+    db.flush()
+    return link

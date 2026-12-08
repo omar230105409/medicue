@@ -15,7 +15,7 @@ from sqlalchemy import Select, func, select, text
 from sqlalchemy.orm import Session, aliased, contains_eager, selectinload
 
 from app.core import timeutil
-from app.exceptions import Conflict, NotFound
+from app.exceptions import BadRequest, Conflict, NotFound
 from app.models import Device, DoseLog, Medicine, Schedule, Slot, User, UserSettings
 from app.services import notification_service
 from app.services.dose_window import DoseWindow, classify_take, compute_window
@@ -144,6 +144,58 @@ def skip_dose(db: Session, dose: DoseLog) -> DoseLog:
     dose.source = "app"
     db.flush()
     return dose
+
+
+MAX_SNOOZES = 3
+APP_CLOCK_SKEW = timedelta(minutes=5)
+OFFLINE_TAKE_MAX_AGE = timedelta(days=7)
+
+
+def snooze_dose(db: Session, dose: DoseLog, *, minutes: int, now: datetime | None = None) -> DoseLog:
+    """The patient snoozed the reminder in the app: remind again after `minutes` (never past the window).
+
+    Only for a pending dose whose window has started; at most MAX_SNOOZES times. The window itself
+    doesn't move, so a snoozed dose is still missed when the window closes.
+    """
+    now = timeutil.utcnow() if now is None else now
+    _lock(db, dose)
+    if dose.status != "pending":
+        raise Conflict("This dose is already recorded.", code="DOSE_ALREADY_RECORDED")
+    window = window_for(db, dose)
+    if now < window.start:
+        raise Conflict("This dose isn't due yet.", code="DOSE_NOT_DUE")
+    if now > window.end:
+        raise Conflict("This dose can no longer be taken: its window has closed.", code="DOSE_WINDOW_CLOSED")
+    if dose.snooze_count >= MAX_SNOOZES:
+        raise Conflict(f"A dose can be snoozed at most {MAX_SNOOZES} times.", code="SNOOZE_LIMIT")
+    dose.snoozed_until = min(now + timedelta(minutes=minutes), window.end)
+    dose.snooze_count += 1
+    db.flush()
+    return dose
+
+
+def app_taken_at(taken_at: datetime | None, now: datetime | None = None) -> datetime:
+    """When the patient tapped "taken": now, or the time the app recorded while offline."""
+    now = timeutil.utcnow() if now is None else now
+    if taken_at is None:
+        return now
+    if taken_at > now + APP_CLOCK_SKEW:
+        raise BadRequest("taken_at is in the future. Check the phone's clock.", code="TAKEN_AT_IN_FUTURE")
+    if taken_at < now - OFFLINE_TAKE_MAX_AGE:
+        raise BadRequest("taken_at is more than 7 days ago.", code="TAKEN_AT_TOO_OLD")
+    return min(taken_at, now)
+
+
+def already_applied(db: Session, dose: DoseLog, client_event_id: uuid.UUID | None) -> bool:
+    """True when the app is retrying an action this dose already got (same client_event_id): answer with
+    the dose as it is instead of applying it twice. An id already used on another dose is refused."""
+    if client_event_id is None:
+        return False
+    if dose.client_event_id == client_event_id:
+        return True
+    if db.scalar(select(DoseLog.id).where(DoseLog.client_event_id == client_event_id)) is not None:
+        raise Conflict("This client_event_id was already used for another dose.", code="CLIENT_EVENT_REUSED")
+    return False
 
 
 def confirm_dose(db: Session, dose: DoseLog, *, taken: bool, now: datetime | None = None) -> DoseLog:
