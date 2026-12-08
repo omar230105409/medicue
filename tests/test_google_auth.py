@@ -10,12 +10,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
-from app.models import User, UserSettings
+from app.models import PushToken, User, UserSettings
 from app.services import google_auth_service
 from tests.conftest import PASSWORD
 
 GOOGLE = "/api/v1/auth/google"
 LOGIN = "/api/v1/auth/login"
+REFRESH = "/api/v1/auth/refresh"
 CLIENT_ID = "web-client.apps.googleusercontent.com"
 SUB = "109876543210987654321"
 
@@ -125,9 +126,23 @@ def test_existing_password_account_with_the_same_email_is_linked(client, db, use
     assert response.status_code == 200, response.text
     db.refresh(user)
     assert user.google_sub == SUB
-    # The password still works too.
-    assert client.post(LOGIN, json={"email": user.email, "password": PASSWORD}).status_code == 200
     assert db.scalar(select(User).where(User.email == "patient@example.com")).id == user.id
+    # Signing in with Google again finds the same account.
+    assert sign_in(client, google_token(email=user.email)).status_code == 200
+
+
+def test_linking_cuts_off_whoever_registered_the_email_with_a_password(client, db, user):
+    # Someone registered the address first (MediCue never checked they own it) and is logged in.
+    old_refresh = client.post(LOGIN, json={"email": user.email, "password": PASSWORD}).json()["refresh_token"]
+    db.add(PushToken(user_id=user.id, token="squatter-phone", platform="android"))
+    db.commit()
+
+    assert sign_in(client, google_token(email=user.email)).status_code == 200
+
+    # The Google user proved they own the email, so the earlier password, sessions and phones stop working.
+    assert client.post(LOGIN, json={"email": user.email, "password": PASSWORD}).status_code == 401
+    assert client.post(REFRESH, json={"refresh_token": old_refresh}).status_code == 401
+    assert db.scalars(select(PushToken).where(PushToken.user_id == user.id)).all() == []
 
 
 def test_email_linked_to_another_google_account_is_refused(client, db, user):

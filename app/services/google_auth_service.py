@@ -106,8 +106,15 @@ def _find_or_link(db: Session, identity: GoogleIdentity) -> User | None:
             "This email's MediCue account is linked to a different Google account.",
             code="GOOGLE_ACCOUNT_MISMATCH",
         )
+    # MediCue never checked that whoever registered this email owns it, but Google just did. So the
+    # Google user takes the account over: anyone who registered it first with a password (possibly
+    # someone squatting on the address) loses that password and every session and phone. The real
+    # owner can set a password again with "Forgot password", which proves they read the inbox.
     user.google_sub = identity.sub
+    user.password_hash = hash_password(secrets.token_urlsafe(32))
+    auth_service.revoke_all_sessions(db, user.id)
     db.commit()
+    logger.info("Linked a Google account to an existing user %s; password and sessions reset", user.id)
     return user
 
 
