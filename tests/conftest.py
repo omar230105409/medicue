@@ -63,6 +63,10 @@ def database_schema() -> Iterator[None]:
     cfg = alembic_config()
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
+    # Open the first pooled connection now, with the real clock: psycopg's connect timeout misfires
+    # when a test that freezes the clock (frozen_now) is the first to connect.
+    with engine.connect():
+        pass
     yield
 
 

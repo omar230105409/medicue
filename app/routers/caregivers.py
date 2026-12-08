@@ -12,9 +12,11 @@ from app.core.rate_limit import ADD_CAREGIVER_LIMIT, limiter
 from app.database import get_db
 from app.models import Caregiver, User
 from app.routers.doses import FromDay, ToDay, _day_range, _out
+from app.routers.reports import ReportDay, ReportWeek, day_or_today, week_monday
 from app.schemas.caregiver import CaregiverAdd, CaregiverOut, CaregiverUpdate, PatientLinkOut
 from app.schemas.dose import AdherenceOut, DoseOut
-from app.services import caregiver_service, dose_service
+from app.schemas.report import DailyReportOut, DayReportOut, StreakOut, WeeklyReportOut
+from app.services import caregiver_service, dose_service, report_service
 
 router = APIRouter(prefix="/caregivers", tags=["caregivers"])
 
@@ -93,6 +95,53 @@ def patient_adherence(
     return dose_service.calculate_adherence(
         db, patient.id, start_day=start_day, end_day=end_day, tz_name=patient.timezone
     )
+
+
+@router.get("/patients/{patient_id}/reports/daily", response_model=DailyReportOut)
+def patient_daily_report(
+    patient_id: uuid.UUID,
+    day: date | None = ReportDay,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """A linked patient's report for one local day (the PATIENT's timezone; default: their today)."""
+    patient = caregiver_service.ensure_caregiver_of(db, user, patient_id)
+    return report_service.daily_report(db, patient, day_or_today(patient, day))
+
+
+@router.get("/patients/{patient_id}/reports/weekly", response_model=WeeklyReportOut)
+def patient_weekly_report(
+    patient_id: uuid.UUID,
+    week: str | None = ReportWeek,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """A linked patient's ISO-week report (default: the patient's current week)."""
+    patient = caregiver_service.ensure_caregiver_of(db, user, patient_id)
+    return report_service.weekly_report(db, patient, week_monday(patient, week))
+
+
+@router.get("/patients/{patient_id}/reports", response_model=list[DayReportOut])
+def patient_day_reports(
+    patient_id: uuid.UUID,
+    start_day: date | None = FromDay,
+    end_day: date | None = ToDay,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """A linked patient's report per local day `from`..`to` (default: last 7 days; at most 92)."""
+    patient = caregiver_service.ensure_caregiver_of(db, user, patient_id)
+    start_day, end_day = _day_range(patient, start_day, end_day)
+    return report_service.day_reports(db, patient, start_day=start_day, end_day=end_day)
+
+
+@router.get("/patients/{patient_id}/streak", response_model=StreakOut)
+def patient_streak(
+    patient_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    """A linked patient's streak of days with every dose taken."""
+    patient = caregiver_service.ensure_caregiver_of(db, user, patient_id)
+    return report_service.streak(db, patient)
 
 
 @router.patch("/{link_id}", response_model=CaregiverOut | PatientLinkOut)

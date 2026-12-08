@@ -334,14 +334,14 @@ def list_today(
 
 # ---------------------------------------------------------------- adherence
 
-_COUNTED = ("taken", "late", "missed", "skipped", "pending")
+COUNTED = ("taken", "late", "missed", "skipped", "pending")
 
 
 def _percent(part: int, whole: int) -> float | None:
     return None if whole == 0 else round(part / whole * 100, 1)
 
 
-def _summary(counts: dict[str, int]) -> dict:
+def summarize(counts: dict[str, int]) -> dict:
     total = counts["taken"] + counts["late"] + counts["missed"] + counts["skipped"]
     return {
         **counts,
@@ -366,7 +366,7 @@ def calculate_adherence(
         select(
             Medicine.id,
             Medicine.name,
-            *(func.count().filter(DoseLog.status == status) for status in _COUNTED),
+            *(func.count().filter(DoseLog.status == status) for status in COUNTED),
         )
         .select_from(DoseLog)
         .join(Schedule, Schedule.id == DoseLog.schedule_id)
@@ -376,11 +376,11 @@ def calculate_adherence(
         .order_by(Medicine.name, Medicine.id)
     ).all()
 
-    overall = dict.fromkeys(_COUNTED, 0)
+    overall = dict.fromkeys(COUNTED, 0)
     by_medicine = []
     for medicine_id, medicine_name, *numbers in rows:
-        counts = dict(zip(_COUNTED, numbers, strict=True))
+        counts = dict(zip(COUNTED, numbers, strict=True))
         for status, number in counts.items():
             overall[status] += number
-        by_medicine.append({"medicine_id": medicine_id, "medicine_name": medicine_name, **_summary(counts)})
-    return {"start_day": start_day, "end_day": end_day, **_summary(overall), "by_medicine": by_medicine}
+        by_medicine.append({"medicine_id": medicine_id, "medicine_name": medicine_name, **summarize(counts)})
+    return {"start_day": start_day, "end_day": end_day, **summarize(overall), "by_medicine": by_medicine}

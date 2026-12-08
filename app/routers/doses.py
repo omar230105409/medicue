@@ -11,7 +11,8 @@ from app.database import get_db
 from app.exceptions import BadRequest
 from app.models import DoseLog, User
 from app.schemas.dose import AdherenceOut, DoseConfirmIn, DoseOut
-from app.services import dose_service
+from app.schemas.report import StreakOut
+from app.services import dose_service, report_service
 
 router = APIRouter(prefix="/doses", tags=["doses"])
 
@@ -58,6 +59,12 @@ def adherence(
     return dose_service.calculate_adherence(
         db, user.id, start_day=start_day, end_day=end_day, tz_name=user.timezone
     )
+
+
+@router.get("/streak", response_model=StreakOut)
+def streak(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Days in a row with every dose taken: current and best (last 365 days)."""
+    return report_service.streak(db, user)
 
 
 @router.get("", response_model=list[DoseOut])

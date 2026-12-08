@@ -2,7 +2,7 @@
 
 > Owner: Backend team (3 devs) · Stack: Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.0 + psycopg 3, Alembic, PostgreSQL 18, APScheduler 3.11, pytest
 > Status: **Draft v2 for team approval** · Last updated: 2026-12-09
-> Progress: Term 1 is built. Two Term 2 items were built early: phone push (migration 0008, `docs/PUSH.md`) and the bottle camera that counts pills from a drawer photo (migrations 0006–0007, `docs/CAMERA_VISION_PLAN.md`).
+> Progress: Term 1 is built. Built early from Term 2: phone push (migration 0008, `docs/PUSH.md`), the bottle camera that counts pills from a drawer photo (migrations 0006–0007, `docs/CAMERA_VISION_PLAN.md`) and daily/weekly reports with streaks (no migration). Also built: Google sign-in (migration 0009). This term still: offline sync, app snooze and caregiver invites (migrations 0010–0011) and the load test; the chatbot waits for the AI team.
 > v2 merges the team design document *MediCue_Backend_API_and_Roadmap* (22 Nov 2026) into this plan. What changed and why is listed in `docs/PLAN_CHANGES_REPORT.md`.
 >
 > MediCue is an educational assistive monitoring system. Every insight it produces is informational and carries a disclaimer. It never diagnoses.
@@ -207,14 +207,15 @@ Migrations 0001–0008 exist. The rest of Term 2 takes the next free numbers in 
 | 0005 password reset | built | `password_reset_codes` (hashed 6-digit codes, expiry, attempts) |
 | 0006–0007 camera | built | `device_snapshots`, `camera_readings`; dose `verified_by`, `confidence`, `needs_confirmation`; camera notification types incl. `possible_double_dose`; `notifications.details jsonb`; `users.photo_consent_at`; `devices.camera_enabled`, `hardware_version`. See `docs/CAMERA_VISION_PLAN.md`. |
 | 0008 push | built | `push_tokens` (user_id, token unique, platform, created_at) and `notifications.pushed_at`. See `docs/PUSH.md`. |
-| 0009 wearable | planned | `devices.type` (`bottle`/`wearable`, default `bottle`); `vital_readings` (patient_id, device_id, recorded_at, received_at, heart_rate, spo2, temperature_c, signal_quality, motion; unique (device_id, recorded_at); index (patient_id, recorded_at desc)); `fall_events` (patient_id, device_id, status detected/cancelled/emergency/escalated, detected_at, resolved_at, confirm_timeout_s; unique (device_id, detected_at)); `wearable_settings` on `user_settings` (fall_confirm_timeout_s=45) |
-| 0010 vitals engine | planned | `vital_baselines` (patient_id, vital, median, mad, sample_count, computed_at); `vital_aggregates` (5-min buckets); vital thresholds on `user_settings` (hr_high=100, hr_low=50, hr_up_delta=15, hr_down_delta=10, temp_high=37.8, temp_delta=1.1, spo2_low=93, spo2_delta=3) |
-| 0011 side effects | planned | `side_effect_rules` (catalog_id or medicine_id, effect_type hr_up/hr_down/temp_up/spo2_down, onset_min=30, window_max_min=360); `insights` (patient_id, effect_type, dose_log_ids uuid[], medicine_ids uuid[], episode_start/end, observed jsonb, disclaimer; unique (patient_id, effect_type, episode_start)) |
-| 0012 notifications v2 | planned | New types: `fall_detected`, `fall_emergency`, `abnormal_vital`, `possible_side_effect`, `dose_corrected`; column `severity` (info/warning/critical). `pushed_at` (0008), `details jsonb` (0007) and `possible_double_dose` (0006) already exist. |
-| 0013 chat | planned | `prescriptions` (patient_id, medicine_id, prescriber_name, instructions, start/end, document_text); `chat_messages` (patient_id, role, content, context_snapshot jsonb, created_at). The vector store belongs to the AI team. |
-| 0014 reports | planned | `daily_reports` (patient_id, report_date, is_final, scheduled, taken, late, missed, skipped, adherence_pct, on_time_pct, streak_days, vitals_summary jsonb; unique (patient_id, report_date)) |
-| 0015 sync + snooze | planned | `updated_at` on medicines, schedules, dose_logs, caregivers (trigger); `dose_logs.snooze_count`, `snoozed_until`, `client_event_id` unique; `'snoozed'` event type |
-| 0016 caregiver consent (optional) | planned | `caregivers.status` (pending/active/revoked) + `invite_codes`, so a caregiver accepts before seeing data |
+| 0009 Google sign-in | built | `users.google_sub` (text, unique): the Google account linked to the user (`POST /auth/google`) |
+| — reports | built, no table | Daily/weekly reports and streaks are computed from `dose_logs` on each request (`app/services/report_service.py`), so they never go stale. A `daily_reports` table is only needed if an evening summary push is added. |
+| 0010 sync + snooze | planned (this term) | `updated_at` on medicines, schedules, dose_logs, caregivers (trigger); `dose_logs.snooze_count`, `snoozed_until`, `client_event_id` unique; `'snoozed'` event type |
+| 0011 caregiver consent | planned (this term) | `caregivers.status` (pending/active/revoked) + `invite_codes`, so a caregiver accepts before seeing data |
+| 0012 wearable | planned | `devices.type` (`bottle`/`wearable`, default `bottle`); `vital_readings` (patient_id, device_id, recorded_at, received_at, heart_rate, spo2, temperature_c, signal_quality, motion; unique (device_id, recorded_at); index (patient_id, recorded_at desc)); `fall_events` (patient_id, device_id, status detected/cancelled/emergency/escalated, detected_at, resolved_at, confirm_timeout_s; unique (device_id, detected_at)); `wearable_settings` on `user_settings` (fall_confirm_timeout_s=45) |
+| 0013 vitals engine | planned | `vital_baselines` (patient_id, vital, median, mad, sample_count, computed_at); `vital_aggregates` (5-min buckets); vital thresholds on `user_settings` (hr_high=100, hr_low=50, hr_up_delta=15, hr_down_delta=10, temp_high=37.8, temp_delta=1.1, spo2_low=93, spo2_delta=3) |
+| 0014 side effects | planned | `side_effect_rules` (catalog_id or medicine_id, effect_type hr_up/hr_down/temp_up/spo2_down, onset_min=30, window_max_min=360); `insights` (patient_id, effect_type, dose_log_ids uuid[], medicine_ids uuid[], episode_start/end, observed jsonb, disclaimer; unique (patient_id, effect_type, episode_start)) |
+| 0015 notifications v2 | planned | New types: `fall_detected`, `fall_emergency`, `abnormal_vital`, `possible_side_effect`, `dose_corrected`; column `severity` (info/warning/critical). `pushed_at` (0008), `details jsonb` (0007) and `possible_double_dose` (0006) already exist. |
+| 0016 chat | planned | `prescriptions` (patient_id, medicine_id, prescriber_name, instructions, start/end, document_text); `chat_messages` (patient_id, role, content, context_snapshot jsonb, created_at). The vector store belongs to the AI team. |
 
 ---
 
@@ -260,7 +261,7 @@ Pairing: the seed script registers each bottle (serial, hashed secret, hashed pa
 | Insights and falls | `GET /insights` · `GET /falls` (+ caregiver versions) |
 | Side-effect rules | `GET|POST|DELETE /medicines/{id}/side-effects` |
 | Snooze from app | `POST /doses/{id}/snooze` |
-| Reports | `GET /reports/daily?date=` · `GET /reports?from=&to=` · `GET /reports/weekly?week=` · `GET /doses/streak` |
+| Reports (**built**) | `GET /reports/daily?date=` · `GET /reports?from=&to=` · `GET /reports/weekly?week=` (ISO week, e.g. `2026-W48`) · `GET /doses/streak` · caregiver versions under `/caregivers/patients/{patient_id}/reports…` and `/streak` |
 | Prescriptions | `GET|POST /prescriptions` · `GET|PATCH|DELETE /prescriptions/{id}` |
 | Chat | `POST /chat/query` · `GET /chat/history` · `DELETE /chat/history` |
 | Caregiver invites (optional) | `POST /caregivers/invites` · `POST /caregivers/accept` |
@@ -301,7 +302,7 @@ Combine each `"HH:MM"` with the date in `ZoneInfo(user.timezone)`, convert to UT
 | `low_supply` | patient | `pills_remaining ≤ low_supply_pills` | `low_supply:<slot_id>:<YYYY-MM-DD>` |
 | `device_offline` | owner | `last_seen_at` > 30 min | `device_offline:<device_id>:<YYYY-MM-DD>` |
 
-`is_online` = seen in the last 10 min. Quiet hours silence the bottle buzzer only; the feed always records. Phone push is built (migration 0008, `docs/PUSH.md`); Term 2 adds severity (section 4.3, 0012).
+`is_online` = seen in the last 10 min. Quiet hours silence the bottle buzzer only; the feed always records. Phone push is built (migration 0008, `docs/PUSH.md`); Term 2 adds severity (section 4.3, 0015).
 
 ### 6.7 Adherence
 - `adherence % = (taken + late) / (taken + late + missed + skipped) × 100`, `pending` excluded.
@@ -365,11 +366,11 @@ class ChatService(Protocol):
 
 | Phase | Work | Done when |
 |---|---|---|
-| T2-1 Push + reports | Push **done** (migration 0008, FCM sender behind an interface, `docs/PUSH.md`). Left: migration 0014; daily/weekly reports job; streaks | ~~Missed dose arrives as a phone push~~ (done); evening report matches a hand-checked 7-day fixture |
-| T2-2 Wearable | Migration 0009; wearable device auth; vitals batch ingest (bounds HR 20–250, SpO₂ 50–100, temp 25–45), clock correction; falls + `fall_watchdog`; `wearable_sim.py` | Duplicate/out-of-order batches stored once; fall emergency reaches caregivers in < 10 s; silent wearable escalated |
-| T2-3 Vitals engine | Migrations 0010–0012; baselines; critical vital alerts; side-effect rules seeded for catalog drugs; correlation engine incl. re-scan | Post-dose HR rise gives one insight; a single spike gives none; re-running the job adds nothing |
-| T2-4 Chatbot | Migration 0013; prescriptions CRUD; `ChatService` + mock + context builder + guardrails; AI team plugs in LangChain | Answers only from that patient's prescriptions; switch to the real adapter with one env var |
-| T2-5 Sync + hardening | Migrations 0015–0016; `updated_since`; app snooze; caregiver invites; load test (50 wearables every 10 s + 200 users, p95 < 300 ms); OpenAPI export for Flutter | Coverage still ≥ 95 %; load target met |
+| T2-1 Push + reports | Push **done** (migration 0008, FCM sender behind an interface, `docs/PUSH.md`). Reports **done** this term: `/reports/daily`, `/reports/weekly`, `/reports`, `/doses/streak` and caregiver versions, computed on request (no table). Left: optional evening summary push | ~~Missed dose arrives as a phone push~~ (done); ~~report matches a hand-checked 7-day fixture~~ (done, `tests/test_reports.py`) |
+| T2-2 Wearable | Migration 0012; wearable device auth; vitals batch ingest (bounds HR 20–250, SpO₂ 50–100, temp 25–45), clock correction; falls + `fall_watchdog`; `wearable_sim.py` | Duplicate/out-of-order batches stored once; fall emergency reaches caregivers in < 10 s; silent wearable escalated |
+| T2-3 Vitals engine | Migrations 0013–0015; baselines; critical vital alerts; side-effect rules seeded for catalog drugs; correlation engine incl. re-scan | Post-dose HR rise gives one insight; a single spike gives none; re-running the job adds nothing |
+| T2-4 Chatbot | Migration 0016; prescriptions CRUD; `ChatService` + mock + context builder + guardrails; AI team plugs in LangChain | Answers only from that patient's prescriptions; switch to the real adapter with one env var |
+| T2-5 Sync + hardening (this term) | Migrations 0010–0011; `updated_since`; app snooze; caregiver invites; load test (50 wearables every 10 s + 200 users, p95 < 300 ms); OpenAPI export for Flutter | Coverage still ≥ 95 %; load target met |
 
 ---
 
