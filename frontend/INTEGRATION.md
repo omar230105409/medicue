@@ -35,6 +35,8 @@ Every screen shows real data. Nothing is hard-coded any more.
 | `lib/models/models.dart` | Dart classes for the backend's JSON. |
 | `lib/services/app_session.dart` | Signed-in user, login/register/logout, auto-login on start. |
 | `lib/pages/home_router.dart` | Patient → `PatientDashboard`, caregiver → `CaregiverDashboard`. |
+| `lib/services/push_notifications.dart` | Phone push: register the phone after login, remove it before logout, open the feed on tap. |
+| `lib/services/firebase_push_platform.dart` | Firebase Cloud Messaging and the Android `medicue_alerts` channel. Setup: `docs/PUSH_SETUP.md`. |
 
 ## Rules worth knowing
 
@@ -53,8 +55,9 @@ Every screen shows real data. Nothing is hard-coded any more.
   under the form; `RATE_LIMITED` asks the user to wait. "Resend code" is disabled for 30 seconds
   after each code (the backend sends at most 3 codes per account per hour).
   Without `BREVO_API_KEY` in the backend's `.env` no email is sent: the code is in the API log.
-- **Not available yet in the backend:** Google sign-in, push notifications.
-  Those buttons say so.
+- **Not wired up in the app yet:** Google sign-in. That button says so.
+- **Push notifications** work once Firebase is set up (`docs/PUSH_SETUP.md`); until then the
+  app runs without them.
 
 ## Camera (drawer bottle)
 
@@ -82,8 +85,10 @@ The server-wide `CAMERA_MODE` (off/shadow/on) is not exposed to the app.
 ## Tests
 
 `flutter test` runs `test/api_client_test.dart`: login, token refresh (including a single shared
-refresh), session expiry, error mapping and request shapes. `test/password_reset_test.dart` covers the
-forgot/reset API calls and the two pages (validation, wrong code, resend cooldown, rate limiting).
+refresh), session expiry, error mapping and request shapes; and `test/push_notifications_test.dart`:
+phone registration, taps, logout and session expiry with a fake Firebase; and
+`test/password_reset_test.dart`: the forgot/reset API calls and the two pages (validation, wrong
+code, resend cooldown, rate limiting).
 `test/camera_test.dart` covers the camera calls (confirm, photos, photo consent, camera switch), parsing of
 the new fields (also from an older server without them), and widget tests for the badges, the confirm
 prompt on the dashboard, the photo viewer (empty list, one refetch on a failed image), the consent

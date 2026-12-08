@@ -3,11 +3,15 @@ import 'package:flutter/material.dart';
 
 import '../widgets/animated_medicue_logo.dart';
 import '../widgets/common_widgets.dart';
-import 'login_page.dart';
 import 'register_page.dart';
 
 class SplashPage extends StatefulWidget {
-  const SplashPage({super.key});
+  const SplashPage({super.key, this.showActions = true});
+
+  /// False while the app is still signing in with the saved session: the
+  /// splash shows without the Get Started button (its space is kept, so the
+  /// page does not move when the button appears).
+  final bool showActions;
 
   @override
   State<SplashPage> createState() => _SplashPageState();
@@ -41,31 +45,6 @@ class _SplashPageState extends State<SplashPage>
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 500),
         pageBuilder: (_, animation, __) => const RegisterPage(),
-        transitionsBuilder: (_, animation, __, child) {
-          final curved = CurvedAnimation(
-            parent: animation,
-            curve: Curves.easeOutCubic,
-          );
-          return FadeTransition(
-            opacity: curved,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 0.04),
-                end: Offset.zero,
-              ).animate(curved),
-              child: child,
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  void _openLogin() {
-    Navigator.of(context).push(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 500),
-        pageBuilder: (_, animation, __) => const LoginPage(),
         transitionsBuilder: (_, animation, __, child) {
           final curved = CurvedAnimation(
             parent: animation,
@@ -241,13 +220,19 @@ class _SplashPageState extends State<SplashPage>
                         const Spacer(flex: 3),
 
                         // 5. Get Started Button
-                        Opacity(
-                          opacity: btnEnter.clamp(0.0, 1.0),
-                          child: Transform.translate(
-                            offset: Offset(0, (1.0 - btnEnter) * 20),
-                            child: PrimaryButton(
-                              text: 'Get Started',
-                              onPressed: _openGetStarted,
+                        Visibility(
+                          visible: widget.showActions,
+                          maintainSize: true,
+                          maintainAnimation: true,
+                          maintainState: true,
+                          child: Opacity(
+                            opacity: btnEnter.clamp(0.0, 1.0),
+                            child: Transform.translate(
+                              offset: Offset(0, (1.0 - btnEnter) * 20),
+                              child: PrimaryButton(
+                                text: 'Get Started',
+                                onPressed: _openGetStarted,
+                              ),
                             ),
                           ),
                         ),

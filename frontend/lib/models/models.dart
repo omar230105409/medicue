@@ -488,3 +488,25 @@ class DosePhoto {
           ..sort((a, b) => a.slotNumber.compareTo(b.slotNumber)),
       );
 }
+
+/// POST /users/me/push-test: how the test push went for this account's phones.
+class PushTestResult {
+  final int phones;
+  final int sent;
+  final int removed;
+  final int failed;
+
+  const PushTestResult({
+    required this.phones,
+    required this.sent,
+    required this.removed,
+    required this.failed,
+  });
+
+  factory PushTestResult.fromJson(Map<String, dynamic> j) => PushTestResult(
+        phones: j['phones'] as int,
+        sent: j['sent'] as int,
+        removed: j['removed'] as int,
+        failed: j['failed'] as int,
+      );
+}
