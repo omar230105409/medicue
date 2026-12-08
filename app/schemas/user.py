@@ -16,12 +16,20 @@ class UserOut(BaseModel):
     role: int
     phone_number: str | None
     created_at: datetime
+    photo_consent_at: datetime | None = Field(
+        None, description="When the patient allowed the bottle's camera; null means no photos are taken."
+    )
 
 
 class UserUpdate(BaseModel):
     full_name: FullName | None = None
     timezone: Timezone | None = None
     phone_number: PhoneNumber | None = None
+    photo_consent: bool | None = Field(
+        None,
+        description="true allows the bottle's camera to photograph the drawer (health data, Law 151/2020). "
+        "false withdraws consent and deletes every stored photo of this account.",
+    )
 
 
 class SettingsOut(BaseModel):

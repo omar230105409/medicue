@@ -13,6 +13,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -44,6 +45,7 @@ class User(Base):
     role: Mapped[int] = mapped_column(SmallInteger, server_default=text("1"))
     phone_number: Mapped[str | None] = mapped_column(String(20))
     consent_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # migration 0002
+    photo_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # migration 0006
 
     settings: Mapped["UserSettings"] = relationship(
         back_populates="user", uselist=False, cascade="all, delete-orphan"
@@ -116,6 +118,8 @@ class Device(Base):
     device_secret_hash: Mapped[str] = mapped_column(Text)
     pairing_code_hash: Mapped[str | None] = mapped_column(Text)
     pairing_failed_attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))  # migration 0003
+    hardware_version: Mapped[str] = mapped_column(Text, server_default=text("'drawer-v1'"))  # migration 0006
+    camera_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))  # migration 0006
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
 
     owner: Mapped[User | None] = relationship(back_populates="devices")
@@ -243,6 +247,11 @@ class DoseLog(Base):
             "'skipped'::text, 'late'::text])",
             name="dose_logs_status_check",
         ),
+        CheckConstraint(  # migration 0006
+            "verified_by IS NULL OR verified_by = ANY (ARRAY['camera'::text, 'device'::text, 'app'::text, "
+            "'auto'::text])",
+            name="dose_logs_verified_by_check",
+        ),
         Index("idx_dose_logs_due", "scheduled_at", postgresql_where=text("status = 'pending'::text")),
         Index("idx_dose_logs_history", "schedule_id", text("scheduled_at DESC")),
     )
@@ -255,6 +264,9 @@ class DoseLog(Base):
     taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(Text, server_default=text("'pending'"))
     source: Mapped[str | None] = mapped_column(Text)
+    verified_by: Mapped[str | None] = mapped_column(Text)  # migration 0006
+    confidence: Mapped[float | None] = mapped_column(Float)  # migration 0006
+    needs_confirmation: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))  # migration 0006
 
     schedule: Mapped[Schedule] = relationship(back_populates="dose_logs")
 
@@ -273,8 +285,9 @@ class ScheduleEvent(Base):
         ),
         CheckConstraint(
             "type = ANY (ARRAY['slot_opened'::text, 'slot_closed'::text, 'reminder_started'::text, "
-            "'reminder_ignored'::text, 'sensor_error'::text])",
-            name="device_events_type_check",
+            "'reminder_ignored'::text, 'sensor_error'::text, 'drawer_opened'::text, 'drawer_closed'::text, "
+            "'pill_removed'::text, 'intake_not_seen'::text, 'strip_unreadable'::text, 'camera_error'::text])",
+            name="device_events_type_check",  # extended in migration 0006
         ),
         Index("idx_device_events_schedule", "schedule_id"),
     )
@@ -291,6 +304,11 @@ class ScheduleEvent(Base):
     )
     schedule_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("schedules.id", ondelete="SET NULL")
+    )
+    confidence: Mapped[float | None] = mapped_column(Float)  # migration 0006, camera events only
+    pills_seen: Mapped[int | None] = mapped_column(Integer)  # migration 0006, camera events only
+    reading_id: Mapped[uuid.UUID | None] = mapped_column(  # migration 0006
+        UUID(as_uuid=True), ForeignKey("camera_readings.id", ondelete="SET NULL")
     )
 
     device: Mapped[Device] = relationship(back_populates="events")
@@ -323,10 +341,12 @@ class Notification(Base):
     __table_args__ = (
         CheckConstraint(
             "type = ANY (ARRAY['dose_due'::text, 'dose_missed'::text, 'low_supply'::text, "
-            "'device_offline'::text, 'caregiver_missed'::text])",
-            name="notifications_type_check",
+            "'device_offline'::text, 'caregiver_missed'::text, 'dose_unconfirmed'::text, 'wrong_slot'::text, "
+            "'strip_unreadable'::text, 'possible_double_dose'::text])",
+            name="notifications_type_check",  # extended in migration 0006
         ),
         Index("idx_notifications_user", "user_id", text("created_at DESC")),
+        Index("idx_notifications_unpushed", "created_at", postgresql_where=text("pushed_at IS NULL")),  # 0008
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)  # fixed key, e.g. dose_missed:<dose_id>
@@ -340,6 +360,118 @@ class Notification(Base):
     patient_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE")
     )
+    details: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB
+    )  # migration 0007, e.g. wrong_slot's due dose
+    # migration 0008: when the push job handled it (sent, no phone registered, or too old). NULL = waiting.
+    pushed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship(back_populates="notifications", foreign_keys=[user_id])
     patient: Mapped[User | None] = relationship(foreign_keys=[patient_id])
+
+
+class PushToken(Base):  # migration 0008
+    """A phone's Firebase Cloud Messaging registration token. One user can have several phones; a token
+    belongs to one user at a time (logging in as someone else on the same phone moves it)."""
+
+    __tablename__ = "push_tokens"
+    __table_args__ = (
+        UniqueConstraint("token", name="push_tokens_token_key"),
+        CheckConstraint(
+            "platform = ANY (ARRAY['android'::text, 'ios'::text, 'web'::text])",
+            name="push_tokens_platform_check",
+        ),
+        Index("idx_push_tokens_user", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"))
+    token: Mapped[str] = mapped_column(Text)
+    platform: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
+
+
+class DeviceSnapshot(Base):  # migration 0006
+    """One photo of the drawer, uploaded by the bottle after it closed. The JPEG is in storage."""
+
+    __tablename__ = "device_snapshots"
+    __table_args__ = (
+        UniqueConstraint("device_id", "capture_id", name="device_snapshots_device_id_capture_id_key"),
+        CheckConstraint(
+            "trigger = ANY (ARRAY['drawer_closed'::text, 'data_collection'::text])",
+            name="device_snapshots_trigger_check",
+        ),
+        CheckConstraint(
+            "status = ANY (ARRAY['queued'::text, 'processing'::text, 'done'::text, 'failed'::text, "
+            "'deleted'::text])",
+            name="device_snapshots_status_check",
+        ),
+        CheckConstraint("size_bytes > 0", name="device_snapshots_size_bytes_check"),
+        Index("idx_device_snapshots_queued", "received_at", postgresql_where=text("status = 'queued'::text")),
+        Index("idx_device_snapshots_device", "device_id", text("captured_at DESC")),
+        Index("idx_device_snapshots_user", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
+    device_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("devices.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(  # the bottle's owner when the photo arrived
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE")
+    )
+    capture_id: Mapped[str] = mapped_column(Text)
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
+    trigger: Mapped[str] = mapped_column(Text)
+    storage_key: Mapped[str] = mapped_column(Text)
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, server_default=text("'queued'"))
+    attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # migration 0007
+    last_error: Mapped[str | None] = mapped_column(Text)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    device: Mapped[Device] = relationship()
+    readings: Mapped[list["CameraReading"]] = relationship(
+        back_populates="snapshot", cascade="all, delete-orphan", order_by="CameraReading.slot_number"
+    )
+
+
+class CameraReading(Base):  # migration 0006
+    """What the camera saw in one slot of one photo. pills_left is None when the slot couldn't be read."""
+
+    __tablename__ = "camera_readings"
+    __table_args__ = (
+        UniqueConstraint("snapshot_id", "slot_number", name="camera_readings_snapshot_id_slot_number_key"),
+        CheckConstraint("slot_number >= 1", name="camera_readings_slot_number_check"),
+        CheckConstraint("pills_left IS NULL OR pills_left >= 0", name="camera_readings_pills_left_check"),
+        CheckConstraint(
+            "pockets_used IS NULL OR pockets_used >= 0", name="camera_readings_pockets_used_check"
+        ),
+        CheckConstraint(
+            "strip_side = ANY (ARRAY['front'::text, 'back'::text, 'mixed'::text, 'none'::text])",
+            name="camera_readings_strip_side_check",
+        ),
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="camera_readings_confidence_check"),
+        Index("idx_camera_readings_slot", "device_id", "slot_number", text("created_at DESC")),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
+    snapshot_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("device_snapshots.id", ondelete="CASCADE")
+    )
+    device_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("devices.id", ondelete="CASCADE")
+    )
+    slot_number: Mapped[int] = mapped_column(Integer)
+    pills_left: Mapped[int | None] = mapped_column(Integer)
+    pockets_used: Mapped[int | None] = mapped_column(Integer)
+    strip_side: Mapped[str] = mapped_column(Text)
+    confidence: Mapped[float] = mapped_column(Float)
+    model_version: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
+
+    snapshot: Mapped[DeviceSnapshot] = relationship(back_populates="readings")

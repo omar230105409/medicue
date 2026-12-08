@@ -124,3 +124,100 @@ def make_link(db: Session, patient: User, caregiver: User, notify_on_missed: boo
     db.commit()
     db.refresh(link)
     return link
+
+
+# ---------------------------------------------------------------- bottle photos (migration 0006)
+
+JPEG_BYTES = b"\xff\xd8\xff\xe0" + b"\x00" * 60 + b"\xff\xd9"  # enough of a JPEG for the magic-byte check
+
+
+def use_temp_storage(monkeypatch, root):
+    """Point get_storage() at a LocalStorage under `root` (a pytest tmp_path) for this test.
+
+    Call get_storage.cache_clear() after the test so the next one builds its own backend.
+    """
+    from app.config import settings
+    from app.storage import get_storage
+
+    monkeypatch.setattr(settings, "storage_backend", "local")
+    monkeypatch.setattr(settings, "storage_local_dir", root)
+    get_storage.cache_clear()
+    return get_storage()
+
+
+def make_snapshot(
+    db: Session,
+    device: Device,
+    captured_at: datetime,
+    capture_id: str = "capture-0001",
+    storage=None,
+    data: bytes = JPEG_BYTES,
+    **extra,
+):
+    """A stored photo row for `device` (owner at upload = device.owner_id); also writes `data` to storage."""
+    import hashlib
+
+    from app.models import DeviceSnapshot
+    from app.services.snapshot_service import storage_key
+
+    key = storage_key(device.id, captured_at, capture_id)
+    if storage is not None:
+        storage.put(key, data)
+    values = {
+        "device_id": device.id,
+        "user_id": device.owner_id,
+        "capture_id": capture_id,
+        "captured_at": captured_at,
+        "trigger": "drawer_closed",
+        "storage_key": key,
+        "size_bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        **extra,
+    }
+    snapshot = DeviceSnapshot(**values)
+    db.add(snapshot)
+    db.commit()
+    db.refresh(snapshot)
+    return snapshot
+
+
+def make_reading(db: Session, snapshot, slot_number: int = 1, pills_left: int | None = 9, **extra):
+    from app.models import CameraReading
+
+    values = {
+        "snapshot_id": snapshot.id,
+        "device_id": snapshot.device_id,
+        "slot_number": slot_number,
+        "pills_left": pills_left,
+        "pockets_used": 1,
+        "strip_side": "front",
+        "confidence": 0.93,
+        "model_version": "test-1",
+        **extra,
+    }
+    reading = CameraReading(**values)
+    db.add(reading)
+    db.commit()
+    db.refresh(reading)
+    return reading
+
+
+def link_reading_to_dose(
+    db: Session, reading, dose: DoseLog, occurred_at: datetime, type: str = "pill_removed"
+):
+    """The camera event the worker would write: it ties a reading (and so its photo) to a dose."""
+    from app.models import ScheduleEvent
+
+    event = ScheduleEvent(
+        device_id=reading.device_id,
+        slot_number=reading.slot_number,
+        type=type,
+        occurred_at=occurred_at,
+        matched_dose_id=dose.id,
+        schedule_id=dose.schedule_id,
+        reading_id=reading.id,
+    )
+    db.add(event)
+    db.commit()
+    db.refresh(event)
+    return event

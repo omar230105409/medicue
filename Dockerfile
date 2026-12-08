@@ -7,15 +7,21 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install -r requirements.txt
+# The API needs requirements.txt; the worker image is built with REQUIREMENTS=requirements-worker.txt,
+# which adds numpy, OpenCV and ONNX Runtime for reading the bottle's photos (computer_vision/).
+ARG REQUIREMENTS=requirements.txt
+COPY requirements.txt requirements-worker.txt ./
+RUN pip install -r ${REQUIREMENTS}
 
 COPY alembic.ini .
 COPY alembic/ alembic/
 COPY db/ db/
 COPY app/ app/
+COPY computer_vision/ computer_vision/
 
-RUN useradd --create-home --uid 10001 medicue
+RUN useradd --create-home --uid 10001 medicue \
+    && mkdir -p /app/var/snapshots \
+    && chown -R medicue /app/var
 USER medicue
 
 EXPOSE 8000

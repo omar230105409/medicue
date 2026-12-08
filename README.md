@@ -25,7 +25,8 @@ from the team design document and why is in [docs/PLAN_CHANGES_REPORT.md](docs/P
 ├─ .env.example            settings template (copy to .env)
 ├─ pyproject.toml          project metadata + Ruff / pytest / coverage config
 ├─ requirements.txt        runtime dependencies
-├─ requirements-dev.txt    runtime + test/lint dependencies
+├─ requirements-worker.txt runtime + numpy / OpenCV / ONNX Runtime for the worker (camera)
+├─ requirements-dev.txt    worker + test/lint dependencies
 ├─ docker-compose.yml  Dockerfile    db (postgres:18), api, worker
 ├─ alembic.ini  alembic/versions/    0001 baseline (= db/mydb.sql), 0002 Term 1 fixes, ...
 ├─ db/mydb.sql             PostgreSQL 18 schema dump (generated; do not hand-edit)
@@ -41,6 +42,8 @@ from the team design document and why is in [docs/PLAN_CHANGES_REPORT.md](docs/P
 │  ├─ schemas/             Pydantic request/response models
 │  ├─ services/            business logic and queries (no HTTP here)
 │  └─ routers/             HTTP endpoints (one service call per route)
+├─ computer_vision/       pill counting from the bottle's drawer photo (runtime for the worker,
+│                         synthetic photos, marker sheet, training scripts); see its README.md
 ├─ scripts/                seed.py, bottle_sim.py
 ├─ tests/                  conftest.py + one test file per area
 ├─ docs/                   BACKEND_PLAN.md, PLAN_CHANGES_REPORT.md, CAMERA_VISION_PLAN.md
@@ -167,6 +170,10 @@ python -m app.worker        # uses DATABASE_URL from .env; Ctrl+C (or SIGTERM) s
 |---|---|---|
 | `generate_pending_doses` | at start, then every 60 min | pending doses for today and tomorrow in each patient's timezone |
 | `mark_missed_doses` | every 60 s | `pending` doses past their window → `missed` |
+| `notify_devices_offline` | every 10 min | `device_offline` for bottles unseen for 30+ min |
+| `classify_snapshots` | every 10 s | read queued drawer photos, count pills per slot, apply the camera rules |
+| `drawer_fallback` | every 60 s | `CAMERA_MODE=on`: drawer openings with no camera result in 2 min → drawer rule |
+| `purge_snapshots` | at start, then hourly | delete photos older than `SNAPSHOT_RETENTION_DAYS` (Law 151/2020) |
 
 Run **one** worker per database. Each run takes a PostgreSQL advisory lock named after the job
 (`pg_try_advisory_xact_lock`), so if a second worker is started by mistake it logs
@@ -195,6 +202,38 @@ python -m scripts.bottle_sim --serial MC-0001 run --every 30 --auto-take    # de
 after its time (by the server's clock); add `--max-loops N` to stop after N polls and `--seed N` for
 repeatable delays. The command exits with code 1 and a message on a wrong serial/secret (401), any other
 HTTP error, or when the API cannot be reached.
+
+The camera bottle (one drawer, 4 slots, camera on top) is simulated with `drawer`: it sends
+`drawer_opened` / `drawer_closed` and uploads one photo. `--strips` draws a synthetic photo (per slot
+`pockets/full`, `0` for empty, `:back` for a strip lying foil up); `--image` uploads a real JPEG.
+The synthetic photos are drawings, not photos: read them with `VISION_COUNTER=opencv`. The trained
+model (`VISION_COUNTER=onnx`) is for real drawer photos and doesn't recognise drawn pills.
+
+```bash
+python -m scripts.bottle_sim --serial MC-0001 drawer --strips 10/10,8/8,0,0     # baseline photo
+python -m scripts.bottle_sim --serial MC-0001 drawer --strips 10/9,8/8,0,0      # one pill gone from slot 1
+python -m scripts.bottle_sim --serial MC-0001 drawer --image drawer.jpg
+```
+
+## Bottle camera (computer vision)
+
+The plan is in [docs/CAMERA_VISION_PLAN.md](docs/CAMERA_VISION_PLAN.md); the vision code and how to train and
+deploy a model are in [computer_vision/README.md](computer_vision/README.md). In short:
+
+1. `POST /api/v1/device-api/snapshots` stores the photo (local `var/snapshots`, or a private Supabase Storage
+   bucket with `STORAGE_BACKEND=supabase`) and queues it. The bottle only sends photos while
+   `GET /device-api/schedule` says `camera_active` (camera mode not off, camera on, patient's photo consent).
+2. The worker (`classify_snapshots`) aligns the photo with the drawer's ArUco marks, counts full / used blister
+   pockets per slot (either side of the strip) and applies the rules: taken and verified by camera, needs
+   confirming, wrong slot, strip unreadable, refill, possible double dose, or the drawer rule as fallback.
+3. The app reads `verified_by`, `confidence`, `needs_confirmation` on doses, confirms with
+   `POST /doses/{id}/confirm`, and shows photos with `GET /doses/{id}/photos` (patient only, 5-minute links).
+
+Settings (see `.env.example`): `CAMERA_MODE` (`off` / `shadow` / `on`), `VISION_COUNTER` (`opencv` baseline or
+`onnx` with `VISION_MODEL_PATH`), `CAMERA_CONFIDENCE_MIN`, `SNAPSHOT_RETENTION_DAYS`, `STORAGE_BACKEND` and the
+Supabase Storage keys. Start with `shadow` to compare the camera with the drawer rule before switching `on`.
+Install the worker's packages with `pip install -r requirements-worker.txt` (already included in
+`requirements-dev.txt`).
 
 ## Tests and coverage
 
@@ -238,13 +277,19 @@ Check `docker-compose.yml` for the published ports and the database URL the cont
 The team database is hosted on Supabase (project `jxsxacnphmofawbvgdpt`, region eu-west-1). Supabase is plain
 PostgreSQL, so the backend only needs `DATABASE_URL`:
 
-- Use the **Session pooler** string from Supabase > Connect (`aws-1-eu-west-1.pooler.supabase.com:5432`,
-  user `postgres.jxsxacnphmofawbvgdpt`). The direct `db.jxsxacnphmofawbvgdpt.supabase.co` host is IPv6-only and
-  most home networks and hosting providers can't reach it.
+- Use the **Transaction pooler** string from Supabase > Connect (`aws-1-eu-west-1.pooler.supabase.com:6543`,
+  user `postgres.jxsxacnphmofawbvgdpt`) for the API and the worker. The Session pooler (port 5432) gives every
+  open connection its own database slot, and on the free plan only about 15 fit: the API and worker pools
+  alone can fill them, and then requests hang. The backend turns off psycopg's prepared statements when the
+  port is 6543, which the transaction pooler needs. Pool sizes are set with `DB_POOL_SIZE` and
+  `DB_MAX_OVERFLOW` (see `.env.example`).
+- The direct `db.jxsxacnphmofawbvgdpt.supabase.co` host is IPv6-only and most home networks and hosting
+  providers can't reach it.
 - Use the `postgresql+psycopg://` prefix and add `?sslmode=require`. Percent-encode special characters in the
   password (`@` → `%40`).
-- Don't use the Transaction pooler (port 6543): it breaks the prepared statements psycopg uses.
-- Build or update the tables with `alembic upgrade head`, exactly as locally.
+- Run migrations (`alembic upgrade head`) through the Session pooler (port 5432): set `DATABASE_URL` with port
+  5432 for that one command. Migrations are long transactions with DDL, which Supabase recommends keeping off
+  the transaction pooler.
 - Migration `0004` turns on row-level security for every table. Supabase exposes the `public` schema through
   its Data API with a public key, so without RLS anyone could read `users`. The backend connects as the table
   owner, which RLS doesn't restrict. Every new table must enable RLS in its own migration; a test checks this.

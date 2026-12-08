@@ -20,6 +20,9 @@ DOSE_FIELDS = {
     "taken_at",
     "status",
     "source",
+    "verified_by",
+    "confidence",
+    "needs_confirmation",
 }
 
 

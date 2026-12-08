@@ -39,13 +39,14 @@ def get_device(device_id: uuid.UUID, user: User = Depends(get_current_user), db:
 
 
 @router.patch("/{device_id}", response_model=DeviceOut)
-def rename_device(
+def update_device(
     device_id: uuid.UUID,
     data: DeviceUpdate,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return device_service.to_out(device_service.rename_device(db, user, device_id, data.name))
+    """Rename the bottle and/or switch its camera on or off. Send only the fields that change."""
+    return device_service.to_out(device_service.update_device(db, user, device_id, data))
 
 
 @router.delete("/{device_id}", status_code=status.HTTP_204_NO_CONTENT)

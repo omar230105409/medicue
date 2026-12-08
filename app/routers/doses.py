@@ -10,7 +10,7 @@ from app.core.deps import get_current_user
 from app.database import get_db
 from app.exceptions import BadRequest
 from app.models import DoseLog, User
-from app.schemas.dose import AdherenceOut, DoseOut
+from app.schemas.dose import AdherenceOut, DoseConfirmIn, DoseOut
 from app.services import dose_service
 
 router = APIRouter(prefix="/doses", tags=["doses"])
@@ -81,6 +81,26 @@ def take_dose(dose_id: uuid.UUID, user: User = Depends(get_current_user), db: Se
     until the window closes (409 DOSE_WINDOW_CLOSED after that)."""
     dose = dose_service.get_owned_dose(db, user, dose_id)
     dose_service.mark_taken(db, dose, taken_at=timeutil.utcnow(), source="app")
+    db.commit()
+    return _out(db, [dose])[0]
+
+
+@router.post(
+    "/{dose_id}/confirm",
+    response_model=DoseOut,
+    responses={409: {"description": "DOSE_CONFIRMATION_NOT_NEEDED: the dose isn't flagged."}},
+)
+def confirm_dose(
+    dose_id: uuid.UUID,
+    data: DoseConfirmIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Answer "Did you take it?" for a dose with needs_confirmation (the camera or the drawer wasn't
+    sure). taken=true keeps the take; taken=false makes the dose pending again while its window is open,
+    otherwise missed. Patient only."""
+    dose = dose_service.get_owned_dose(db, user, dose_id)
+    dose_service.confirm_dose(db, dose, taken=data.taken)
     db.commit()
     return _out(db, [dose])[0]
 

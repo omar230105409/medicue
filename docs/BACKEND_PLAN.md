@@ -197,7 +197,7 @@ These close gaps found while reviewing the dump design (details in the change re
 
 | Migration | Adds |
 |---|---|
-| 0003 push | `push_tokens` (user_id, token unique, platform, created_at) |
+| 0003 push | `push_tokens` (user_id, token unique, platform, created_at). **Built early as migration 0008** (0003–0007 were taken by Term 1 work); it also adds `notifications.pushed_at` here instead of in 0007. See docs/PUSH.md. |
 | 0004 wearable | `devices.type` (`bottle`/`wearable`, default `bottle`); `vital_readings` (patient_id, device_id, recorded_at, received_at, heart_rate, spo2, temperature_c, signal_quality, motion; unique (device_id, recorded_at); index (patient_id, recorded_at desc)); `fall_events` (patient_id, device_id, status detected/cancelled/emergency/escalated, detected_at, resolved_at, confirm_timeout_s; unique (device_id, detected_at)); `wearable_settings` on `user_settings` (fall_confirm_timeout_s=45) |
 | 0005 vitals engine | `vital_baselines` (patient_id, vital, median, mad, sample_count, computed_at); `vital_aggregates` (5-min buckets); vital thresholds on `user_settings` (hr_high=100, hr_low=50, hr_up_delta=15, hr_down_delta=10, temp_high=37.8, temp_delta=1.1, spo2_low=93, spo2_delta=3) |
 | 0006 side effects | `side_effect_rules` (catalog_id or medicine_id, effect_type hr_up/hr_down/temp_up/spo2_down, onset_min=30, window_max_min=360); `insights` (patient_id, effect_type, dose_log_ids uuid[], medicine_ids uuid[], episode_start/end, observed jsonb, disclaimer; unique (patient_id, effect_type, episode_start)) |
@@ -245,7 +245,7 @@ Pairing: the seed script registers each bottle (serial, hashed secret, hashed pa
 
 | Area | Endpoints |
 |---|---|
-| Push | `POST /users/me/push-tokens` · `DELETE /users/me/push-tokens/{token}` |
+| Push | `POST /users/me/push-tokens` · `DELETE /users/me/push-tokens/{token}` · `POST /users/me/push-test` (built; docs/PUSH.md) |
 | Wearable (device auth) | `GET /device-api/wearable/config` · `POST /device-api/vitals` (batch ≤ 120) · `POST /device-api/falls` |
 | Vitals | `GET /vitals?from=&to=&resolution=raw|5m|1h` · `GET /vitals/latest` · `GET /vitals/baseline` · caregiver versions under `/caregivers/patients/{patient_id}/…` |
 | Insights and falls | `GET /insights` · `GET /falls` (+ caregiver versions) |

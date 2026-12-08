@@ -3,7 +3,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
-from app.constants import DoseSource, DoseStatus
+from app.constants import DoseSource, DoseStatus, VerifiedBy
 from app.models import DoseLog
 from app.services.dose_window import DoseWindow
 
@@ -19,6 +19,16 @@ class DoseOut(BaseModel):
     taken_at: datetime | None
     status: DoseStatus
     source: DoseSource | None
+    verified_by: VerifiedBy | None = Field(
+        description="What confirmed the take: camera (the bottle saw the pills leave), device (the drawer or "
+        "lid opened in the dose window), app (the patient) or auto."
+    )
+    confidence: float | None = Field(
+        description="0..1, how sure the camera was. Null unless verified_by=camera."
+    )
+    needs_confirmation: bool = Field(
+        description="The bottle isn't sure this dose was taken: ask the patient (POST /doses/{id}/confirm)."
+    )
 
     @classmethod
     def from_dose(cls, dose: DoseLog, window: DoseWindow) -> "DoseOut":
@@ -36,7 +46,14 @@ class DoseOut(BaseModel):
             taken_at=dose.taken_at,
             status=dose.status,
             source=dose.source,
+            verified_by=dose.verified_by,
+            confidence=dose.confidence,
+            needs_confirmation=bool(dose.needs_confirmation),  # None on a row not yet reloaded
         )
+
+
+class DoseConfirmIn(BaseModel):
+    taken: bool = Field(description="true: I took it. false: I didn't (the dose is open again, or missed).")
 
 
 class AdherenceCounts(BaseModel):
