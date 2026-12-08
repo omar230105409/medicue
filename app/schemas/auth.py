@@ -19,6 +19,21 @@ class RegisterRequest(BaseModel):
     )
 
 
+class GoogleSignInRequest(BaseModel):
+    id_token: str = Field(
+        min_length=1,
+        max_length=4096,
+        description="The ID token Google gave the app (serverClientId = our Web client).",
+    )
+    role: Literal[1, 2] | None = Field(
+        None,
+        description="Only for a new account: 1 = patient, 2 = caregiver. Without it a new Google user gets "
+        "400 GOOGLE_SIGNUP_REQUIRED, so the app can ask.",
+    )
+    consent: bool = Field(False, description="Only for a new account: must be true, as in /auth/register.")
+    timezone: Timezone = "UTC"
+
+
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str

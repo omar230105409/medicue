@@ -73,9 +73,17 @@ class Settings(BaseSettings):
     push_batch_size: int = 100
     push_run_seconds: int = 20  # one push run stops after this; the rest waits for the next run
 
+    # Sign in with Google (POST /auth/google). The OAuth client IDs whose ID tokens we accept, comma
+    # separated: the "Web application" client the app passes as serverClientId. Empty turns it off.
+    google_client_ids: str = ""
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def google_client_id_list(self) -> list[str]:
+        return [client_id.strip() for client_id in self.google_client_ids.split(",") if client_id.strip()]
 
 
 settings = Settings()

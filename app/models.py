@@ -46,6 +46,8 @@ class User(Base):
     phone_number: Mapped[str | None] = mapped_column(String(20))
     consent_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # migration 0002
     photo_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # migration 0006
+    # Google account id (the ID token's `sub`) once the user signs in with Google; migration 0009
+    google_sub: Mapped[str | None] = mapped_column(Text, unique=True)
 
     settings: Mapped["UserSettings"] = relationship(
         back_populates="user", uselist=False, cascade="all, delete-orphan"

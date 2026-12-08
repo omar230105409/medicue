@@ -12,6 +12,7 @@ from app.database import get_db, get_session_factory
 from app.schemas.auth import (
     ForgotPasswordRequest,
     ForgotPasswordResponse,
+    GoogleSignInRequest,
     LoginRequest,
     LogoutRequest,
     RefreshRequest,
@@ -20,7 +21,7 @@ from app.schemas.auth import (
     TokenResponse,
 )
 from app.schemas.user import UserOut
-from app.services import auth_service, password_reset_service
+from app.services import auth_service, google_auth_service, password_reset_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -37,6 +38,19 @@ def register(request: Request, data: RegisterRequest, db: Session = Depends(get_
 def login(request: Request, data: LoginRequest, db: Session = Depends(get_db)):
     """Returns a 30-minute access token and a 14-day refresh token. Limited to 5 per minute per IP."""
     return auth_service.login(db, data)
+
+
+@router.post("/google", response_model=TokenResponse)
+@limiter.limit(LOGIN_LIMIT)
+def google_sign_in(request: Request, data: GoogleSignInRequest, db: Session = Depends(get_db)):
+    """Sign in with a Google ID token; returns the same tokens as /auth/login.
+
+    An existing account (same Google account, or same email) is logged in. A new Google user needs
+    `role` and `consent: true`; without them the answer is 400 GOOGLE_SIGNUP_REQUIRED.
+    401 INVALID_GOOGLE_TOKEN or GOOGLE_EMAIL_UNVERIFIED; 409 GOOGLE_ACCOUNT_MISMATCH when the email's
+    account is linked to another Google account; 503 GOOGLE_SIGN_IN_DISABLED (no GOOGLE_CLIENT_IDS)
+    or GOOGLE_UNAVAILABLE. Limited to 5 per minute per IP."""
+    return google_auth_service.sign_in(db, data)
 
 
 @router.post("/refresh", response_model=TokenResponse)

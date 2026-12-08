@@ -83,3 +83,15 @@ def test_0007_adds_columns_backfills_markers_and_downgrades(at_0006) -> None:
     command.downgrade(cfg, "0006")
     assert "details" not in columns("notifications")
     assert "claimed_at" not in columns("device_snapshots")
+
+
+def test_0009_adds_and_removes_google_sub() -> None:
+    cfg = alembic_config()
+    command.downgrade(cfg, "0008")
+    try:
+        assert "google_sub" not in columns("users")
+    finally:
+        command.upgrade(cfg, "head")
+    assert "google_sub" in columns("users")
+    unique = {tuple(c["column_names"]) for c in inspect(engine).get_unique_constraints("users")}
+    assert ("google_sub",) in unique

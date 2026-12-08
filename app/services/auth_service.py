@@ -56,7 +56,7 @@ def register_user(db: Session, data: RegisterRequest) -> User:
     return user
 
 
-def _issue_tokens(db: Session, user: User) -> TokenResponse:
+def issue_tokens(db: Session, user: User) -> TokenResponse:
     raw = generate_refresh_token()
     db.add(
         RefreshToken(
@@ -80,7 +80,7 @@ def login(db: Session, data: LoginRequest) -> TokenResponse:
         raise Unauthorized("Wrong email or password.", code="BAD_CREDENTIALS")
     if not verify_password(data.password, user.password_hash):
         raise Unauthorized("Wrong email or password.", code="BAD_CREDENTIALS")
-    return _issue_tokens(db, user)
+    return issue_tokens(db, user)
 
 
 def revoke_all_sessions(db: Session, user_id) -> None:
@@ -113,7 +113,7 @@ def refresh(db: Session, raw_token: str) -> TokenResponse:
         raise Unauthorized("Refresh token has expired. Please log in again.", code="REFRESH_EXPIRED")
 
     row.revoked_at = _now()
-    return _issue_tokens(db, row.user)
+    return issue_tokens(db, row.user)
 
 
 def logout(db: Session, raw_token: str) -> None:
