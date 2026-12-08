@@ -47,7 +47,7 @@ Tokens must match `^[A-Za-z0-9_:\-.]{20,4096}$` (real FCM tokens do); anything e
 
 ```json
 {
-  "notification": {"title": "Rana Ali: Missed dose", "body": "Rana Ali missed Glucophage."},
+  "notification": {"title": "Missed dose", "body": "One of your patients missed a dose. Open MediCue for details."},
   "data": {
     "notification_id": "caregiver_missed:...",
     "type": "caregiver_missed",
@@ -57,8 +57,8 @@ Tokens must match `^[A-Za-z0-9_:\-.]{20,4096}$` (real FCM tokens do); anything e
 }
 ```
 
-- `title`/`body` are what the phone shows. The body is the same text as the feed item; for a caregiver,
-  "Your patient" is replaced by the patient's name, and the title starts with the name.
+- `title`/`body` are what the phone shows, even when it is locked: the kind of alert, without the
+  medicine or patient name (see Privacy notes). The feed item has the full text.
 - `data` values are always strings. `patient_id` is present only on caregiver alerts, `scheduled_at`
   only on dose alerts. Use `notification_id` to open the right feed item and to mark it read
   (`POST /notifications/{id}/read`).
@@ -124,10 +124,11 @@ fixed, unless they are older than `PUSH_MAX_AGE_MINUTES` by then.
 
 ## Privacy notes
 
-- The push text names the medicine and, for caregivers, the patient. Android pushes are marked
-  `PRIVATE`: a phone set to hide sensitive content on the lock screen shows only "MediCue". Sending
-  generic text instead ("New alert", details in the app) is a product choice the team can make in
-  `push_service.build_message`.
+- The push text says what kind of alert it is ("Missed dose") but never names the medicine or the
+  patient: a push can show on a locked phone, and a medicine name reveals health details. The app
+  shows the details after unlocking. The wording is in `push_service.BODIES` and `CAREGIVER_BODIES`;
+  a test checks that no push text contains a medicine or patient name. Android pushes are also
+  marked `PRIVATE`.
 - The worker log never contains push text, only the type, the notification id and the last 8
   characters of the phone token.
 - `DELETE /users/me/push-tokens/{token}` has the token in the URL, so access logs can record it. The

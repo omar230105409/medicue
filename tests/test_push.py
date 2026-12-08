@@ -156,7 +156,7 @@ def test_message_for_the_patient(db, user):
     when = datetime(2026, 12, 8, 9, 0, tzinfo=UTC)
     message = push_service.build_message(notify(db, user, slot_number=2, scheduled_at=when))
     assert message.title == "Missed dose"
-    assert message.body == "You missed Glucophage."
+    assert message.body == "You missed a dose. Open MediCue to see which medicine."
     assert message.data == {
         "notification_id": "dose_missed:1",
         "type": "dose_missed",
@@ -164,17 +164,48 @@ def test_message_for_the_patient(db, user):
     }
 
 
-def test_caregiver_message_names_the_patient(db):
+def test_caregiver_message_names_neither_patient_nor_medicine(db):
     patient, caregiver = make_user(db, "rana@example.com"), make_user(db, "son@example.com")
+    patient.full_name = "Rana Ali"
     notification = notify(
         db, caregiver, key="caregiver_missed:1:x", type="caregiver_missed", patient_id=patient.id
     )
-    message = push_service.build_message(notification, "Rana Ali")
-    assert message.title == "Rana Ali: Missed dose"
-    assert message.body == "Rana Ali missed Glucophage."
+    message = push_service.build_message(notification)
+    assert message.title == "Missed dose"
+    assert message.body == "One of your patients missed a dose. Open MediCue for details."
+    # The app finds the patient from the data, which isn't shown on the lock screen.
     assert message.data["patient_id"] == str(patient.id)
-    # Without the name the generic text stays.
-    assert push_service.build_message(notification).body == "Your patient missed Glucophage."
+
+
+@pytest.mark.parametrize("type_", sorted(push_service.TITLES))
+@pytest.mark.parametrize("caregiver_copy", [False, True])
+def test_no_push_text_names_the_medicine_or_patient(db, user, type_, caregiver_copy):
+    """A push can show on a locked phone: its text must not reveal health details."""
+    patient = make_user(db, "rana@example.com")
+    patient.full_name = "Rana Ali"
+    notification = notify(
+        db,
+        user,
+        key=f"{type_}:privacy",
+        type=type_,
+        patient_id=patient.id if caregiver_copy else None,
+        slot_number=2,
+        details={"due_medicine_name": "Warfarin", "due_slot_number": 3},
+    )
+    message = push_service.build_message(notification)
+    text = f"{message.title} {message.body}"
+    for secret in ("Glucophage", "Warfarin", "Rana", "slot"):
+        assert secret not in text
+    assert "Open MediCue" in message.body or type_ == "device_offline"
+
+
+def test_unknown_type_gets_generic_text(db, user):
+    patient = make_user(db, "rana@example.com")
+    notification = notify(db, user, key="device_offline:2", type="device_offline", medicine_name=None)
+    notification.type = "something_new"
+    assert push_service.build_message(notification).body == push_service.GENERIC_BODY
+    notification.patient_id = patient.id
+    assert push_service.build_message(notification).body == push_service.CAREGIVER_GENERIC_BODY
 
 
 def test_unknown_type_gets_a_generic_title(db, user):
@@ -365,7 +396,7 @@ def test_batch_size_is_respected(db, user, monkeypatch):
     assert push_service.dispatch_pending(db, FakeSender()) == {"no_phone": 1}
 
 
-def test_missed_dose_reaches_the_caregivers_phone_with_the_patients_name(db):
+def test_missed_dose_reaches_the_caregivers_phone(db):
     patient, caregiver = make_user(db, "rana@example.com"), make_user(db, "son@example.com")
     patient.full_name = "Rana Ali"
     from tests.factories import make_link
@@ -377,7 +408,7 @@ def test_missed_dose_reaches_the_caregivers_phone_with_the_patients_name(db):
     push_service.dispatch_pending(db, sender)
     [(token, message)] = sender.sent
     assert token == PHONE_B
-    assert message.body == "Rana Ali missed Glucophage."
+    assert message.body == "One of your patients missed a dose. Open MediCue for details."
 
 
 @pytest.fixture

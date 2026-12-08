@@ -32,7 +32,6 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core import timeutil
 from app.models import Caregiver, Notification, PushToken, User
-from app.services import notification_service
 from app.services.push_sender import Outcome, PushConfigError, PushMessage, PushSender
 
 logger = logging.getLogger(__name__)
@@ -50,6 +49,26 @@ TITLES = {
     "strip_unreadable": "Check the strip",
     "possible_double_dose": "Possible double dose",
 }
+
+# Push text names neither the medicine nor the patient: a push can show on a locked phone, and a
+# medicine name tells anyone who glances at it about the person's health. The app shows the details
+# after unlocking (the feed has them).
+BODIES = {
+    "dose_due": "It's time for a dose. Open MediCue to see which medicine.",
+    "dose_missed": "You missed a dose. Open MediCue to see which medicine.",
+    "low_supply": "A medicine is running low. Open MediCue to see which one.",
+    "device_offline": "Your MediCue bottle is offline. Check its power and Wi-Fi.",
+    "dose_unconfirmed": "Did you take your dose? Open MediCue to confirm.",
+    "wrong_slot": "That may not be the medicine that's due. Open MediCue to check.",
+    "strip_unreadable": "A strip couldn't be read. Open MediCue to see what to do.",
+    "possible_double_dose": "More than one dose may have left the bottle. Open MediCue for details.",
+}
+CAREGIVER_BODIES = {
+    "caregiver_missed": "One of your patients missed a dose. Open MediCue for details.",
+    "possible_double_dose": "One of your patients may have taken a double dose. Open MediCue for details.",
+}
+GENERIC_BODY = "You have a new alert. Open MediCue for details."
+CAREGIVER_GENERIC_BODY = "There's a new alert about one of your patients. Open MediCue for details."
 
 
 # ---------------------------------------------------------------- phones
@@ -102,19 +121,14 @@ def user_tokens(db: Session, user_id: uuid.UUID) -> list[PushToken]:
 # ---------------------------------------------------------------- messages
 
 
-def build_message(notification: Notification, patient_name: str | None = None) -> PushMessage:
-    """Title, body and data of the push for one notification. Caregiver copies name the patient."""
-    body = notification_service.describe(
-        notification.type,
-        notification.medicine_name,
-        notification.slot_number,
-        notification.patient_id,
-        notification.details,
-    )
+def build_message(notification: Notification) -> PushMessage:
+    """Title, body and data of the push for one notification: the kind of alert, never the medicine or
+    the patient (see BODIES)."""
     title = TITLES.get(notification.type, "MediCue")
-    if notification.patient_id is not None and patient_name:
-        body = body.replace("Your patient", patient_name, 1)
-        title = f"{patient_name}: {title}"
+    if notification.patient_id is not None:
+        body = CAREGIVER_BODIES.get(notification.type, CAREGIVER_GENERIC_BODY)
+    else:
+        body = BODIES.get(notification.type, GENERIC_BODY)
     data = {"notification_id": notification.id, "type": notification.type}
     if notification.patient_id is not None:
         data["patient_id"] = str(notification.patient_id)
@@ -184,11 +198,6 @@ def dispatch_pending(
     ):
         phones[token.user_id].append(token)
     patient_ids = {n.patient_id for n in waiting if n.patient_id is not None}
-    names = (
-        dict(db.execute(select(User.id, User.full_name).where(User.id.in_(patient_ids))).all())
-        if patient_ids
-        else {}
-    )
     linked = (
         set(
             db.execute(
@@ -226,7 +235,7 @@ def dispatch_pending(
             notification.pushed_at = now
             counts["no_phone"] += 1
             continue
-        message = build_message(notification, names.get(notification.patient_id))
+        message = build_message(notification)
         outcomes, config_error = _send_to_phones(db, sender, tokens, message)
         phones[notification.user_id] = [
             token
