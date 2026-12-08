@@ -429,6 +429,118 @@
         ]
       }
     },
+    "/api/v1/users/me/push-tokens": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Register Push Token",
+        "description": "Register this phone for push notifications (missed doses, caregiver alerts, ...).\n\nCall it after every login and whenever Firebase gives the app a new token. Safe to repeat. If another\naccount registered the same phone before, the phone now belongs to this account. At most 10 phones per\naccount are kept (the least recently registered are dropped).",
+        "operationId": "register_push_token_api_v1_users_me_push_tokens_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/push-tokens/{token}": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Unregister Push Token",
+        "description": "Stop push notifications on this phone. Call it before logging out. Always 204, even if the phone\nwas not registered, so a retried logout never fails.",
+        "operationId": "unregister_push_token_api_v1_users_me_push_tokens__token__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_:\\-.]{20,4096}$",
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/me/push-test": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Send Push Test",
+        "description": "Send a test push to every phone of this account right now (nothing is added to the feed).\nUse it to check the Firebase setup. Limited to 5 per minute.",
+        "operationId": "send_push_test_api_v1_users_me_push_test_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushTestOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PUSH_NOT_CONFIGURED: the server has no working Firebase credentials."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/catalog": {
       "get": {
         "tags": [
@@ -4437,6 +4549,63 @@
           "confidence"
         ],
         "title": "PhotoReadingOut"
+      },
+      "PushTestOut": {
+        "properties": {
+          "phones": {
+            "type": "integer",
+            "title": "Phones",
+            "description": "Phones registered to this account."
+          },
+          "sent": {
+            "type": "integer",
+            "title": "Sent",
+            "description": "Phones Firebase accepted the test push for."
+          },
+          "removed": {
+            "type": "integer",
+            "title": "Removed",
+            "description": "Phones Firebase no longer knows; they were removed."
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed",
+            "description": "Phones Firebase refused or could not reach right now."
+          }
+        },
+        "type": "object",
+        "required": [
+          "phones",
+          "sent",
+          "removed",
+          "failed"
+        ],
+        "title": "PushTestOut"
+      },
+      "PushTokenIn": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_:\\-.]{20,4096}$",
+            "title": "Token",
+            "description": "The phone's FCM registration token (FirebaseMessaging.instance.getToken()). Send it after every login and whenever onTokenRefresh fires."
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "android",
+              "ios",
+              "web"
+            ],
+            "title": "Platform"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "platform"
+        ],
+        "title": "PushTokenIn"
       },
       "RefreshRequest": {
         "properties": {

@@ -346,6 +346,7 @@ class Notification(Base):
             name="notifications_type_check",  # extended in migration 0006
         ),
         Index("idx_notifications_user", "user_id", text("created_at DESC")),
+        Index("idx_notifications_unpushed", "created_at", postgresql_where=text("pushed_at IS NULL")),  # 0008
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)  # fixed key, e.g. dose_missed:<dose_id>
@@ -362,9 +363,33 @@ class Notification(Base):
     details: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB
     )  # migration 0007, e.g. wrong_slot's due dose
+    # migration 0008: when the push job handled it (sent, no phone registered, or too old). NULL = waiting.
+    pushed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship(back_populates="notifications", foreign_keys=[user_id])
     patient: Mapped[User | None] = relationship(foreign_keys=[patient_id])
+
+
+class PushToken(Base):  # migration 0008
+    """A phone's Firebase Cloud Messaging registration token. One user can have several phones; a token
+    belongs to one user at a time (logging in as someone else on the same phone moves it)."""
+
+    __tablename__ = "push_tokens"
+    __table_args__ = (
+        UniqueConstraint("token", name="push_tokens_token_key"),
+        CheckConstraint(
+            "platform = ANY (ARRAY['android'::text, 'ios'::text, 'web'::text])",
+            name="push_tokens_platform_check",
+        ),
+        Index("idx_push_tokens_user", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"))
+    token: Mapped[str] = mapped_column(Text)
+    platform: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
 
 
 class DeviceSnapshot(Base):  # migration 0006

@@ -53,6 +53,17 @@ class Settings(BaseSettings):
     password_reset_code_minutes: int = 15
     password_reset_max_attempts: int = 5
 
+    # Phone push through Firebase Cloud Messaging (docs/PUSH.md). "log" sends nothing and writes each push
+    # to the log, so the flow works locally without a Firebase project. "fcm" needs a service account:
+    # the JSON file Firebase gives you (path), or the same JSON in one environment variable.
+    push_provider: Literal["log", "fcm"] = "log"
+    fcm_service_account_file: Path | None = None
+    fcm_service_account_json: str | None = None  # server only, never sent to the app
+    # Notifications older than this when the job first sees them stay in the feed only (e.g. after the
+    # worker was down for hours, nobody wants a burst of stale alerts).
+    push_max_age_minutes: int = 60
+    push_batch_size: int = 100
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]

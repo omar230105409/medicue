@@ -20,7 +20,14 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.models import DoseLog
-from app.services import camera_service, dose_generation, notification_service, snapshot_service
+from app.services import (
+    camera_service,
+    dose_generation,
+    notification_service,
+    push_sender,
+    push_service,
+    snapshot_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +37,7 @@ NOTIFY_DEVICES_OFFLINE = "notify_devices_offline"
 CLASSIFY_SNAPSHOTS = "classify_snapshots"
 DRAWER_FALLBACK = "drawer_fallback"
 PURGE_SNAPSHOTS = "purge_snapshots"
+PUSH_NOTIFICATIONS = "push_notifications"
 # Both camera jobs decide doses of drawer openings, so they share one lock and never run at once
 # (otherwise a photo being read and the timeout could both decide the same opening).
 CAMERA_LOCK = "camera_decisions"
@@ -174,6 +182,23 @@ def purge_snapshots_job(session_factory: SessionFactory = SessionLocal) -> int |
     return run_locked(PURGE_SNAPSHOTS, _purge_snapshots, session_factory)
 
 
+# ---------------------------------------------------------------- push_notifications (docs/PUSH.md)
+
+
+def _push(db: Session) -> dict[str, int]:
+    try:
+        sender = push_sender.get_sender()
+    except push_sender.PushConfigError:
+        logger.exception("push stopped: fix the Firebase settings (docs/PUSH.md)")
+        return {"config_error": 1}
+    return push_service.dispatch_pending(db, sender)
+
+
+def push_notifications_job(session_factory: SessionFactory = SessionLocal) -> dict[str, int] | None:
+    """Send new feed notifications to the users' phones and stamp them pushed. Returns counts."""
+    return run_locked(PUSH_NOTIFICATIONS, _push, session_factory)
+
+
 # ---------------------------------------------------------------- registry
 
 
@@ -194,4 +219,5 @@ JOBS: tuple[JobSpec, ...] = (
     JobSpec(CLASSIFY_SNAPSHOTS, classify_snapshots_job, timedelta(seconds=10)),
     JobSpec(DRAWER_FALLBACK, drawer_fallback_job, timedelta(seconds=60)),
     JobSpec(PURGE_SNAPSHOTS, purge_snapshots_job, timedelta(hours=1), run_at_start=True),
+    JobSpec(PUSH_NOTIFICATIONS, push_notifications_job, timedelta(seconds=5)),
 )

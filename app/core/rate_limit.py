@@ -20,6 +20,7 @@ ADD_CAREGIVER_LIMIT = "10/minute"  # probing which emails have accounts
 FORGOT_PASSWORD_LIMIT = "5/minute"  # email bombing (also at most 3 codes per account per hour)
 RESET_PASSWORD_LIMIT = "10/minute"  # reset-code guessing (codes also die after 5 misses)
 SNAPSHOT_LIMIT = "10/minute"  # photo uploads, per bottle (one photo per drawer close is far below this)
+PUSH_TEST_LIMIT = "5/minute"  # test pushes cost FCM quota
 
 
 def device_key(request: Request) -> str:
