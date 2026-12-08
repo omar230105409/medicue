@@ -314,11 +314,16 @@ flutter run                                                        # Android emu
 flutter run --dart-define=API_BASE_URL=http://<laptop-ip>:8000/api/v1   # real phone on the same Wi-Fi
 ```
 
-The Flutter repo is still where the app team works. To bring their newer commits into this branch:
+The Flutter repo is where the app is developed. **Make app changes there, not in `frontend/`**, then
+bring them into this branch (changes made only in `frontend/` drift away from the app the team installs;
+that happened once with the camera screens). To bring the Flutter repo's newer commits in:
 
 ```bash
 git subtree pull --prefix=frontend https://github.com/mohamedneyazy/Medicue_flutter.git integrated-v1
 ```
+
+After the pull, `git rev-parse HEAD:frontend` should equal the Flutter repo's `git rev-parse integrated-v1^{tree}`.
+The Firebase file `android/app/google-services.json` is not in git: copy it in by hand (see `frontend/docs/PUSH_SETUP.md`).
 
 ## Team workflow
 
