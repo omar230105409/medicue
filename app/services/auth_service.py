@@ -5,7 +5,7 @@ Adapted from the first version by Amr Azzam (registration branch).
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -18,7 +18,7 @@ from app.core.security import (
     verify_password,
 )
 from app.exceptions import BadRequest, Conflict, Unauthorized
-from app.models import RefreshToken, User, UserSettings
+from app.models import PushToken, RefreshToken, User, UserSettings
 from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse
 
 # A real bcrypt hash of a random string, so a login for an unknown email takes as long as a real one.
@@ -84,12 +84,14 @@ def login(db: Session, data: LoginRequest) -> TokenResponse:
 
 
 def revoke_all_sessions(db: Session, user_id) -> None:
-    """Revoke every live refresh token of the user (log out everywhere). The caller commits."""
+    """Revoke every live refresh token of the user (log out everywhere) and forget their phones, so a
+    lost or borrowed phone stops getting push alerts too. The caller commits."""
     db.execute(
         update(RefreshToken)
         .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
         .values(revoked_at=_now())
     )
+    db.execute(delete(PushToken).where(PushToken.user_id == user_id))
 
 
 def refresh(db: Session, raw_token: str) -> TokenResponse:

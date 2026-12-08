@@ -517,7 +517,7 @@
           "users"
         ],
         "summary": "Send Push Test",
-        "description": "Send a test push to every phone of this account right now (nothing is added to the feed).\nUse it to check the Firebase setup. Limited to 5 per minute.",
+        "description": "Send a test push to every phone of this account right now (nothing is added to the feed).\nUse it to check the Firebase setup. Limited to 5 per minute per account.",
         "operationId": "send_push_test_api_v1_users_me_push_test_post",
         "responses": {
           "200": {

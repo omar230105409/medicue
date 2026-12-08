@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Path, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
-from app.core.rate_limit import PUSH_TEST_LIMIT, limiter
+from app.core.rate_limit import PUSH_TEST_LIMIT, PUSH_TOKEN_LIMIT, limiter, user_key
 from app.database import get_db
 from app.exceptions import AppError
 from app.models import User
@@ -55,8 +55,12 @@ def update_my_settings(
 
 
 @router.post("/me/push-tokens", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit(PUSH_TOKEN_LIMIT, key_func=user_key)
 def register_push_token(
-    body: PushTokenIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+    request: Request,
+    body: PushTokenIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """Register this phone for push notifications (missed doses, caregiver alerts, ...).
 
@@ -69,7 +73,9 @@ def register_push_token(
 
 
 @router.delete("/me/push-tokens/{token}", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit(PUSH_TOKEN_LIMIT, key_func=user_key)
 def unregister_push_token(
+    request: Request,
     token: str = Path(pattern=TOKEN_PATTERN),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -85,10 +91,10 @@ def unregister_push_token(
     response_model=PushTestOut,
     responses={503: {"description": "PUSH_NOT_CONFIGURED: the server has no working Firebase credentials."}},
 )
-@limiter.limit(PUSH_TEST_LIMIT)
+@limiter.limit(PUSH_TEST_LIMIT, key_func=user_key)
 def send_push_test(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Send a test push to every phone of this account right now (nothing is added to the feed).
-    Use it to check the Firebase setup. Limited to 5 per minute."""
+    Use it to check the Firebase setup. Limited to 5 per minute per account."""
     try:
         result = push_service.send_test(db, user, push_sender.get_sender())
     except push_sender.PushConfigError as exc:

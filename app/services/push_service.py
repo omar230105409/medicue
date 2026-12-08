@@ -4,17 +4,25 @@ The in-app feed (`notifications` table) stays the single source of truth: every 
 `notification_service.create_notification`. The `push_notifications` job then sends each new row to the
 phones of its user and stamps `pushed_at`, so
 
-* a push is never sent twice (the row is stamped in the same transaction that sent it),
+* a push goes out once (the row is stamped in the transaction of the run that sent it; only a failed
+  commit right after sending would repeat it on the next run),
 * an alert written by the API, a job or the camera all reach the phone the same way,
 * a notification already read in the app (e.g. "Did you take it?" answered) is not pushed,
-* old rows (worker down for hours) are stamped without a push: they stay in the feed only.
+* old rows (worker down for hours) are stamped without a push: they stay in the feed only,
+* a caregiver alert is not pushed once the caregiver link is gone.
+
+Only one run happens at a time (the job's advisory lock), so rows are not locked while waiting on
+Firebase: marking alerts read in the app never waits for a slow push. Each run stops after
+PUSH_RUN_SECONDS; what's left waits for the next run.
 
 Services never commit; routers and jobs do.
 """
 
 import logging
+import time
 import uuid
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from sqlalchemy import delete, select
@@ -23,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core import timeutil
-from app.models import Notification, PushToken, User
+from app.models import Caregiver, Notification, PushToken, User
 from app.services import notification_service
 from app.services.push_sender import Outcome, PushConfigError, PushMessage, PushSender
 
@@ -77,6 +85,14 @@ def unregister_token(db: Session, user_id: uuid.UUID, token: str) -> bool:
     return result.rowcount > 0
 
 
+def purge_stale_tokens(db: Session, now: datetime | None = None) -> int:
+    """Forget phones not registered again for longer than a login lasts (the app re-registers on every
+    start and resume): their owner is logged out there, or the phone is gone."""
+    now = timeutil.utcnow() if now is None else now
+    cutoff = now - timedelta(days=settings.refresh_token_expire_days)
+    return db.execute(delete(PushToken).where(PushToken.last_seen_at < cutoff)).rowcount
+
+
 def user_tokens(db: Session, user_id: uuid.UUID) -> list[PushToken]:
     return list(
         db.scalars(select(PushToken).where(PushToken.user_id == user_id).order_by(PushToken.created_at))
@@ -109,27 +125,45 @@ def build_message(notification: Notification, patient_name: str | None = None) -
 
 def _send_to_phones(
     db: Session, sender: PushSender, tokens: list[PushToken], message: PushMessage
-) -> list[Outcome]:
-    """Send to each phone; phones FCM says are gone are deleted."""
-    outcomes = []
+) -> tuple[list[Outcome], PushConfigError | None]:
+    """Send to each phone; phones FCM says are gone are deleted.
+
+    Returns the outcome per phone tried, and the PushConfigError that stopped the sending (our Firebase
+    credentials don't work: every other phone would fail the same way), if any. A surprise error on one
+    phone counts as RETRY, so it can't undo what was already sent.
+    """
+    outcomes: list[Outcome] = []
     for token in tokens:
-        outcome = sender.send(token.token, message)
+        try:
+            outcome = sender.send(token.token, message)
+        except PushConfigError as exc:
+            return outcomes, exc
+        except Exception:
+            logger.exception("push to one phone failed unexpectedly; it is tried again on the next run")
+            outcome = Outcome.RETRY
         if outcome is Outcome.BAD_TOKEN:
             db.delete(token)
         outcomes.append(outcome)
-    return outcomes
+    return outcomes, None
 
 
 # ---------------------------------------------------------------- the job
 
 
-def dispatch_pending(db: Session, sender: PushSender, now: datetime | None = None) -> dict[str, int]:
-    """Push the oldest waiting notifications (at most PUSH_BATCH_SIZE) and stamp them.
+def dispatch_pending(
+    db: Session,
+    sender: PushSender,
+    now: datetime | None = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> dict[str, int]:
+    """Push the oldest waiting notifications (at most PUSH_BATCH_SIZE, for at most PUSH_RUN_SECONDS) and
+    stamp them.
 
     A notification whose every phone answered "busy" (or was unreachable) stays waiting and is tried on
     the next run, until it is PUSH_MAX_AGE_MINUTES old. Returns counts by what happened.
     """
     now = timeutil.utcnow() if now is None else now
+    stop_at = clock() + settings.push_run_seconds
     counts: Counter[str] = Counter()
     waiting = list(
         db.scalars(
@@ -137,7 +171,6 @@ def dispatch_pending(db: Session, sender: PushSender, now: datetime | None = Non
             .where(Notification.pushed_at.is_(None))
             .order_by(Notification.created_at, Notification.id)
             .limit(settings.push_batch_size)
-            .with_for_update(skip_locked=True)
         )
     )
     if not waiting:
@@ -156,9 +189,23 @@ def dispatch_pending(db: Session, sender: PushSender, now: datetime | None = Non
         if patient_ids
         else {}
     )
+    linked = (
+        set(
+            db.execute(
+                select(Caregiver.patient_id, Caregiver.caregiver_id).where(
+                    Caregiver.patient_id.in_(patient_ids)
+                )
+            ).tuples()
+        )
+        if patient_ids
+        else set()
+    )
     too_old = now - timedelta(minutes=settings.push_max_age_minutes)
 
     for notification in waiting:
+        if clock() >= stop_at:
+            counts["time_up"] += 1  # the rest waits for the next run
+            break
         if notification.read_at is not None:
             notification.pushed_at = now
             counts["already_read"] += 1
@@ -167,22 +214,34 @@ def dispatch_pending(db: Session, sender: PushSender, now: datetime | None = Non
             notification.pushed_at = now
             counts["too_old"] += 1
             continue
+        if (
+            notification.patient_id is not None
+            and (notification.patient_id, notification.user_id) not in linked
+        ):
+            notification.pushed_at = now  # the caregiver link was removed meanwhile
+            counts["unlinked"] += 1
+            continue
         tokens = phones[notification.user_id]
         if not tokens:
             notification.pushed_at = now
             counts["no_phone"] += 1
             continue
         message = build_message(notification, names.get(notification.patient_id))
-        try:
-            outcomes = _send_to_phones(db, sender, tokens, message)
-        except PushConfigError:
-            logger.exception("push stopped: fix the Firebase settings (docs/PUSH.md)")
-            counts["config_error"] += 1
-            break
+        outcomes, config_error = _send_to_phones(db, sender, tokens, message)
         phones[notification.user_id] = [
-            token for token, outcome in zip(tokens, outcomes, strict=True) if outcome is not Outcome.BAD_TOKEN
-        ]
+            token
+            for token, outcome in zip(tokens, outcomes, strict=False)
+            if outcome is not Outcome.BAD_TOKEN
+        ] + tokens[len(outcomes) :]
         counts.update(f"phone_{outcome}" for outcome in outcomes)
+        sent = Outcome.SENT in outcomes
+        if config_error is not None:
+            logger.error("push stopped: fix the Firebase settings (docs/PUSH.md): %s", config_error)
+            counts["config_error"] += 1
+            if sent:  # some phones already have it: never send it to them again
+                notification.pushed_at = now
+                counts["pushed"] += 1
+            break
         if all(outcome is Outcome.RETRY for outcome in outcomes):
             counts["retry_later"] += 1
             continue
@@ -200,7 +259,9 @@ def send_test(db: Session, user: User, sender: PushSender) -> dict[str, int]:
         body="Push notifications work on this phone.",
         data={"type": "test"},
     )
-    outcomes = _send_to_phones(db, sender, tokens, message)
+    outcomes, config_error = _send_to_phones(db, sender, tokens, message)
+    if config_error is not None:
+        raise config_error
     db.flush()
     return {
         "phones": len(tokens),

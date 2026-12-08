@@ -191,7 +191,10 @@ def _push(db: Session) -> dict[str, int]:
     except push_sender.PushConfigError:
         logger.exception("push stopped: fix the Firebase settings (docs/PUSH.md)")
         return {"config_error": 1}
-    return push_service.dispatch_pending(db, sender)
+    counts = push_service.dispatch_pending(db, sender)
+    if removed := push_service.purge_stale_tokens(db):
+        counts["stale_phones_removed"] = removed
+    return counts
 
 
 def push_notifications_job(session_factory: SessionFactory = SessionLocal) -> dict[str, int] | None:

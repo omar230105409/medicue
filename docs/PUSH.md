@@ -9,11 +9,24 @@ app is closed.
   and sends each one to every phone the user registered.
 - An alert is sent once. It is skipped (feed only) when it was already read, or when it is older than
   `PUSH_MAX_AGE_MINUTES` (default 60), e.g. after the worker was down.
-- When Firebase is busy (429/5xx) or unreachable, the alert waits for the next run.
-- When Firebase says a phone token is dead (app uninstalled, token rotated), the backend deletes it.
+- When Firebase is busy (429/5xx), unreachable or answers something unexpected, the alert waits for
+  the next run. A phone that already got it is never sent it again.
+- When Firebase says a phone token is dead (`UNREGISTERED`: app uninstalled, token rotated), the
+  backend deletes it. Other refusals (e.g. `SENDER_ID_MISMATCH`, a phone from another Firebase
+  project) are logged but the phone is kept, so a wrong service account can't wipe every phone.
+- iPhones need an APNs key in Firebase. Without it FCM answers `THIRD_PARTY_AUTH_ERROR`: the iPhone
+  is skipped (logged), Android phones still get the push.
+- Each run handles at most `PUSH_BATCH_SIZE` alerts for at most `PUSH_RUN_SECONDS`; the rest waits.
+  Rows are not locked while waiting on Firebase (one run at a time is guaranteed by the job lock).
+- A caregiver alert is not pushed if the caregiver link was removed before it went out.
 - Alerts that existed before migration 0008 are marked as already pushed, so nobody gets a flood of old
   alerts on the first run.
 - A user keeps at most 10 phones; the oldest is dropped when an 11th registers.
+- Phones stop getting pushes when the session ends:
+  - logout: the app removes its phone first (`DELETE`) and deletes its Firebase token;
+  - password reset or a reused refresh token (log out everywhere): all the user's phones are removed;
+  - a phone not registered again for `REFRESH_TOKEN_EXPIRE_DAYS` (the app re-registers on every start
+    and twice a day while open) is removed by the push job.
 - Quiet hours silence only the bottle buzzer (BACKEND_PLAN section 4.3). They do not hold back pushes.
 
 ## API (Flutter)
@@ -24,7 +37,9 @@ All three need the normal `Authorization: Bearer <access token>` header.
 |---|---|---|
 | `POST /api/v1/users/me/push-tokens` `{"token": "<fcm token>", "platform": "android" \| "ios" \| "web"}` | After every login, on app start while logged in, and in `onTokenRefresh` | 204. Safe to repeat. If the same phone was registered by another account, it moves to this one. |
 | `DELETE /api/v1/users/me/push-tokens/{token}` | **Before** calling logout (the logout call cannot know the phone's token) | 204, also when the token was not registered |
-| `POST /api/v1/users/me/push-test` | A "Send test notification" button in settings | 200 `{"phones", "sent", "removed", "failed"}`. 503 `PUSH_NOT_CONFIGURED` when the server has no Firebase settings. Limited to 5 per minute. Nothing is added to the feed. |
+| `POST /api/v1/users/me/push-test` | A "Send test notification" button in settings | 200 `{"phones", "sent", "removed", "failed"}`. 503 `PUSH_NOT_CONFIGURED` when the server has no Firebase settings. Limited to 5 per minute per account. Nothing is added to the feed. |
+
+Registering and removing phones is limited to 30 per minute per account.
 
 Tokens must match `^[A-Za-z0-9_:\-.]{20,4096}$` (real FCM tokens do); anything else is 422.
 
@@ -92,6 +107,7 @@ the phone token. Tests always use fakes and never reach Google.
 | `FCM_SERVICE_ACCOUNT_JSON` | none | The JSON itself (wins over the file) |
 | `PUSH_MAX_AGE_MINUTES` | 60 | Older alerts stay in the feed only |
 | `PUSH_BATCH_SIZE` | 100 | Alerts handled per run |
+| `PUSH_RUN_SECONDS` | 20 | A run stops after this; the rest waits for the next run |
 
 If Firebase refuses the credentials (wrong key, Cloud Messaging API disabled), the job logs an error
 containing "fix the Firebase settings" and keeps the alerts waiting; they go out once the settings are
@@ -105,3 +121,14 @@ fixed, unless they are older than `PUSH_MAX_AGE_MINUTES` by then.
 - `app/jobs.py`: the `push_notifications` job. `app/routers/users.py`: the three endpoints.
 - Migration `0008`: table `push_tokens`, column `notifications.pushed_at`.
 - Tests: `tests/test_push.py`.
+
+## Privacy notes
+
+- The push text names the medicine and, for caregivers, the patient. Android pushes are marked
+  `PRIVATE`: a phone set to hide sensitive content on the lock screen shows only "MediCue". Sending
+  generic text instead ("New alert", details in the app) is a product choice the team can make in
+  `push_service.build_message`.
+- The worker log never contains push text, only the type, the notification id and the last 8
+  characters of the phone token.
+- `DELETE /users/me/push-tokens/{token}` has the token in the URL, so access logs can record it. The
+  app deletes that token at Firebase right after, so a logged token is already dead.

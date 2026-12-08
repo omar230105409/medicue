@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     # worker was down for hours, nobody wants a burst of stale alerts).
     push_max_age_minutes: int = 60
     push_batch_size: int = 100
+    push_run_seconds: int = 20  # one push run stops after this; the rest waits for the next run
 
     @property
     def cors_origin_list(self) -> list[str]:

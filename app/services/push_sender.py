@@ -36,7 +36,8 @@ TIMEOUT_SECONDS = 10.0
 ACCESS_TOKEN_MARGIN_SECONDS = 60  # renew this long before Google's expiry
 ANDROID_CHANNEL_ID = "medicue_alerts"  # the Flutter app creates this channel (docs/PUSH.md)
 RETRY_STATUSES = {429, 500, 502, 503, 504}
-DEAD_TOKEN_CODES = {"UNREGISTERED", "SENDER_ID_MISMATCH"}
+DEAD_TOKEN_CODES = {"UNREGISTERED"}  # the app was uninstalled or the token rotated
+THIRD_PARTY_AUTH_ERROR = "THIRD_PARTY_AUTH_ERROR"  # Apple (APNs) refused: no APNs key in Firebase
 
 
 class Outcome(enum.StrEnum):
@@ -95,8 +96,11 @@ class FcmSender:
         ]
         if missing:
             raise PushConfigError(f"The Firebase service account JSON has no {', '.join(missing)}.")
+        token_url = service_account.get("token_uri") or GOOGLE_TOKEN_URL
+        if token_url != GOOGLE_TOKEN_URL:  # never post our signed assertion anywhere else
+            raise PushConfigError(f"The Firebase service account token_uri must be {GOOGLE_TOKEN_URL}.")
         self._account = service_account
-        self._token_url = service_account.get("token_uri") or GOOGLE_TOKEN_URL
+        self._token_url = token_url
         self._send_url = FCM_SEND_URL.format(project_id=service_account["project_id"])
         self._http = client or httpx.Client(timeout=TIMEOUT_SECONDS)
         self._clock = clock
@@ -139,8 +143,8 @@ class FcmSender:
                 "Google refused the Firebase service account: "
                 f"HTTP {response.status_code} {response.text[:200]}"
             )
-        body = response.json()
-        self._access_token = body["access_token"]
+        body = response.json()  # an unexpected body raises ValueError/KeyError: send() retries later
+        self._access_token = str(body["access_token"])
         self._expires_at = now + float(body.get("expires_in", 3600))
         return self._access_token
 
@@ -153,7 +157,11 @@ class FcmSender:
                 "token": token,
                 "notification": {"title": message.title, "body": message.body},
                 "data": message.data,
-                "android": {"priority": "high", "notification": {"channel_id": ANDROID_CHANNEL_ID}},
+                "android": {
+                    "priority": "high",
+                    # PRIVATE: a phone set to "hide sensitive content" shows no medicine names when locked.
+                    "notification": {"channel_id": ANDROID_CHANNEL_ID, "visibility": "PRIVATE"},
+                },
                 "apns": {"headers": {"apns-priority": "10"}, "payload": {"aps": {"sound": "default"}}},
             }
         }
@@ -169,9 +177,10 @@ class FcmSender:
     def send(self, token: str, message: PushMessage) -> Outcome:
         try:
             response = self._post(token, message)
-            if response.status_code == 401:  # access token revoked or expired early: renew once
-                response = self._post(token, message, renew=True)
-        except httpx.HTTPError as exc:
+            if response.status_code == 401 and THIRD_PARTY_AUTH_ERROR not in _fcm_error(response)[2]:
+                response = self._post(token, message, renew=True)  # our access token expired early
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            # Unreachable, busy, or an answer we don't understand: try again on the next run.
             logger.warning("FCM unreachable for phone %s: %s", _token_hint(token), exc.__class__.__name__)
             return Outcome.RETRY
         if response.is_success:
@@ -180,23 +189,27 @@ class FcmSender:
 
     @staticmethod
     def _classify(token: str, response: httpx.Response) -> Outcome:
-        try:
-            error = response.json().get("error", {})
-        except (json.JSONDecodeError, AttributeError):
-            error = {}
-        status = error.get("status", "")
-        message = str(error.get("message", ""))
-        codes = {
-            detail.get("errorCode")
-            for detail in error.get("details", [])
-            if isinstance(detail, dict) and str(detail.get("@type", "")).endswith("FcmError")
-        }
-        if codes & DEAD_TOKEN_CODES or response.status_code == 404:
+        status, message, codes = _fcm_error(response)
+        if codes & DEAD_TOKEN_CODES or (response.status_code == 404 and status == "NOT_FOUND"):
             return Outcome.BAD_TOKEN
         if "INVALID_ARGUMENT" in codes | {status} and "token" in message.lower():
             return Outcome.BAD_TOKEN
         if response.status_code in RETRY_STATUSES:
             return Outcome.RETRY
+        if THIRD_PARTY_AUTH_ERROR in codes:
+            # Apple refused: no APNs key uploaded in Firebase yet. Only iPhones are affected.
+            logger.error(
+                "FCM could not reach Apple for phone %s: upload an APNs key (docs/PUSH.md)",
+                _token_hint(token),
+            )
+            return Outcome.FAILED
+        if "SENDER_ID_MISMATCH" in codes:
+            # The phone belongs to another Firebase project than our service account. Not deleted: with a
+            # wrong service account that would wipe every phone.
+            logger.error(
+                "FCM: phone %s is from another Firebase project than the service account", _token_hint(token)
+            )
+            return Outcome.FAILED
         if response.status_code in (401, 403):
             raise PushConfigError(f"FCM refused our credentials: HTTP {response.status_code} {message[:200]}")
         logger.error(
@@ -210,6 +223,24 @@ class FcmSender:
 
     def close(self) -> None:
         self._http.close()
+
+
+def _fcm_error(response: httpx.Response) -> tuple[str, str, set[str]]:
+    """(status, message, FCM error codes) of an FCM error answer; empty when the body isn't one."""
+    try:
+        body = response.json()
+    except ValueError:
+        return "", "", set()
+    error = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return "", "", set()
+    details = error.get("details")
+    codes = {
+        str(detail.get("errorCode"))
+        for detail in (details if isinstance(details, list) else [])
+        if isinstance(detail, dict) and str(detail.get("@type", "")).endswith("FcmError")
+    }
+    return str(error.get("status", "")), str(error.get("message", "")), codes
 
 
 def load_service_account() -> dict:

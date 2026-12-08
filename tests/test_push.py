@@ -28,7 +28,7 @@ from app.services.push_sender import (
     PushConfigError,
     PushMessage,
 )
-from tests.conftest import alembic_config, make_user
+from tests.conftest import PASSWORD, alembic_config, make_user
 
 PHONE_A = "fcm-token-phone-a:" + "A" * 140
 PHONE_B = "fcm-token-phone-b:" + "B" * 140
@@ -37,18 +37,22 @@ NOW = datetime(2026, 12, 8, 18, 0, tzinfo=UTC)
 
 
 class FakeSender:
-    """Records each send; answers with the outcome set for that token (default SENT)."""
+    """Records each send; answers with the outcome set for that token (default SENT). An exception set
+    for a token (or for all, via `error`) is raised instead."""
 
-    def __init__(self, outcomes: dict[str, Outcome] | None = None, error: Exception | None = None) -> None:
+    def __init__(
+        self, outcomes: dict[str, Outcome | Exception] | None = None, error: Exception | None = None
+    ) -> None:
         self.outcomes = outcomes or {}
         self.error = error
         self.sent: list[tuple[str, PushMessage]] = []
 
     def send(self, token: str, message: PushMessage) -> Outcome:
-        if self.error is not None:
-            raise self.error
+        answer = self.error or self.outcomes.get(token, Outcome.SENT)
+        if isinstance(answer, Exception):
+            raise answer
         self.sent.append((token, message))
-        return self.outcomes.get(token, Outcome.SENT)
+        return answer
 
 
 @pytest.fixture(autouse=True)
@@ -260,6 +264,89 @@ def test_one_refused_phone_does_not_block_the_notification(db, user):
     assert notification.pushed_at is not None
 
 
+def test_fcm_does_not_renew_its_token_when_apple_refuses():
+    google = FakeGoogle([fcm_error(401, "UNAUTHENTICATED", "", "THIRD_PARTY_AUTH_ERROR")])
+    assert fcm(google).send(PHONE_A, MESSAGE) is Outcome.FAILED
+    assert len(google.token_requests) == 1 and len(google.send_requests) == 1
+
+
+def test_a_strange_answer_from_google_means_retry():
+    class OddGoogle(FakeGoogle):
+        def __call__(self, request):
+            if str(request.url) == GOOGLE_TOKEN_URL:
+                return httpx.Response(200, json={"unexpected": True})
+            return super().__call__(request)
+
+    assert fcm(OddGoogle()).send(PHONE_A, MESSAGE) is Outcome.RETRY
+
+
+def test_the_assertion_is_only_ever_posted_to_google():
+    with pytest.raises(PushConfigError, match="token_uri"):
+        FcmSender({**ACCOUNT, "token_uri": "https://attacker.example/token"})
+
+
+def test_credentials_failing_after_one_phone_got_it_still_stamp_the_notification(db, user, caplog):
+    push_service.register_token(db, user.id, PHONE_A, "android", NOW)
+    push_service.register_token(db, user.id, PHONE_B, "ios", NOW + timedelta(seconds=1))
+    first, second = notify(db, user, key="dose_missed:1"), notify(db, user, key="dose_missed:2")
+    sender = FakeSender({PHONE_B: PushConfigError("refused")})
+    with caplog.at_level(logging.ERROR):
+        counts = push_service.dispatch_pending(db, sender)
+    assert counts == {"phone_sent": 1, "config_error": 1, "pushed": 1}
+    assert first.pushed_at is not None  # phone A has it: never sent again
+    assert second.pushed_at is None  # waits for working credentials
+    assert [token for token, _ in sender.sent] == [PHONE_A]
+
+
+def test_a_surprise_error_on_one_phone_does_not_resend_the_others(db, user, caplog):
+    push_service.register_token(db, user.id, PHONE_A, "android", NOW)
+    push_service.register_token(db, user.id, PHONE_B, "ios", NOW + timedelta(seconds=1))
+    notification = notify(db, user)
+    with caplog.at_level(logging.ERROR):
+        counts = push_service.dispatch_pending(db, FakeSender({PHONE_A: RuntimeError("bug")}))
+    assert counts == {"phone_retry": 1, "phone_sent": 1, "pushed": 1}
+    assert notification.pushed_at is not None
+    assert "failed unexpectedly" in caplog.text
+
+
+def test_a_run_stops_when_its_time_is_up(db, user):
+    for number in range(3):
+        notify(db, user, key=f"dose_missed:{number}")
+    ticks = iter([0.0, 1.0, 2.0, settings.push_run_seconds + 1.0])
+    counts = push_service.dispatch_pending(db, FakeSender(), clock=lambda: next(ticks))
+    assert counts == {"no_phone": 2, "time_up": 1}
+    assert push_service.dispatch_pending(db, FakeSender()) == {"no_phone": 1}
+
+
+def test_no_caregiver_push_once_the_link_is_gone(db):
+    patient, caregiver = make_user(db, "rana@example.com"), make_user(db, "son@example.com")
+    push_service.register_token(db, caregiver.id, PHONE_B, "android")
+    notification = notify(
+        db, caregiver, key="caregiver_missed:9:x", type="caregiver_missed", patient_id=patient.id
+    )
+    sender = FakeSender()
+    assert push_service.dispatch_pending(db, sender) == {"unlinked": 1}
+    assert sender.sent == [] and notification.pushed_at is not None
+
+
+def test_phones_not_seen_for_a_login_lifetime_are_forgotten(db, user):
+    push_service.register_token(
+        db, user.id, PHONE_A, "android", NOW - timedelta(days=settings.refresh_token_expire_days + 1)
+    )
+    push_service.register_token(db, user.id, PHONE_B, "ios", NOW - timedelta(days=1))
+    assert push_service.purge_stale_tokens(db, NOW) == 1
+    assert tokens_of(db, user) == [PHONE_B]
+
+
+def test_ending_all_sessions_forgets_the_phones(db, user):
+    """Password reset or a stolen refresh token: a lost phone must stop showing alerts too."""
+    from app.services import auth_service
+
+    push_service.register_token(db, user.id, PHONE_A, "android")
+    auth_service.revoke_all_sessions(db, user.id)
+    assert tokens_of(db, user) == []
+
+
 def test_bad_credentials_stop_the_run_and_keep_notifications_waiting(db, user, caplog):
     push_service.register_token(db, user.id, PHONE_A, "android")
     first, second = notify(db, user, key="dose_missed:1"), notify(db, user, key="dose_missed:2")
@@ -439,7 +526,10 @@ def test_fcm_request_shape():
             "token": PHONE_A,
             "notification": {"title": "Missed dose", "body": "You missed Glucophage."},
             "data": {"type": "dose_missed"},
-            "android": {"priority": "high", "notification": {"channel_id": "medicue_alerts"}},
+            "android": {
+                "priority": "high",
+                "notification": {"channel_id": "medicue_alerts", "visibility": "PRIVATE"},
+            },
             "apns": {"headers": {"apns-priority": "10"}, "payload": {"aps": {"sound": "default"}}},
         }
     }
@@ -473,7 +563,14 @@ def test_fcm_renews_a_rejected_access_token_once():
     ("response", "outcome"),
     [
         (fcm_error(404, "NOT_FOUND", "Requested entity was not found.", "UNREGISTERED"), Outcome.BAD_TOKEN),
-        (fcm_error(403, "PERMISSION_DENIED", "SenderId mismatch", "SENDER_ID_MISMATCH"), Outcome.BAD_TOKEN),
+        # Not deleted: a service account from the wrong project would otherwise wipe every phone.
+        (fcm_error(403, "PERMISSION_DENIED", "SenderId mismatch", "SENDER_ID_MISMATCH"), Outcome.FAILED),
+        # Apple refused (no APNs key yet): only that iPhone fails, the run goes on.
+        (fcm_error(401, "UNAUTHENTICATED", "Auth error from APNS", "THIRD_PARTY_AUTH_ERROR"), Outcome.FAILED),
+        # A 404 that isn't FCM saying "unknown token" (wrong URL, proxy) must not delete phones.
+        (httpx.Response(404, text="<html>Not found</html>"), Outcome.FAILED),
+        (httpx.Response(400, json={"error": "just a string"}), Outcome.FAILED),
+        (httpx.Response(400, json=["not", "an", "object"]), Outcome.FAILED),
         (
             fcm_error(
                 400, "INVALID_ARGUMENT", "The registration token is not a valid FCM registration token"
@@ -598,3 +695,55 @@ def test_0008_marks_existing_notifications_pushed_and_downgrades():
         command.upgrade(cfg, "head")
         with engine.begin() as connection:
             connection.execute(text("DELETE FROM users WHERE email = 'migration-push@example.com'"))
+
+
+# ---------------------------------------------------------------- rate limits
+
+
+@pytest.fixture
+def rate_limits_on():
+    from app.core.rate_limit import limiter
+
+    limiter.reset()
+    limiter.enabled = True
+    yield
+    limiter.enabled = False
+    limiter.reset()
+
+
+def test_push_test_is_limited_per_account_not_per_ip(
+    rate_limits_on, client, db, user, auth_headers, monkeypatch
+):
+    monkeypatch.setattr(settings, "push_provider", "log")
+    codes = [client.post("/api/v1/users/me/push-test", headers=auth_headers).status_code for _ in range(6)]
+    assert codes == [200] * 5 + [429]
+    # Same IP (the test client), another account: its own budget.
+    other = make_user(db, "omar@example.com")
+    db.commit()
+    login = client.post("/api/v1/auth/login", json={"email": other.email, "password": PASSWORD})
+    other_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert client.post("/api/v1/users/me/push-test", headers=other_headers).status_code == 200
+
+
+def test_phone_registration_is_rate_limited(rate_limits_on, client, auth_headers):
+    body = {"token": PHONE_A, "platform": "android"}
+    codes = [client.post(URL, json=body, headers=auth_headers).status_code for _ in range(31)]
+    assert codes == [204] * 30 + [429]
+
+
+def test_rate_limit_key_without_a_valid_token_is_the_ip():
+    from starlette.requests import Request
+
+    from app.core.rate_limit import user_key
+
+    def request(headers):
+        return Request({"type": "http", "headers": headers, "client": ("1.2.3.4", 0)})
+
+    assert user_key(request([(b"authorization", b"Bearer not-a-jwt")])) == "1.2.3.4"
+    assert user_key(request([])) == "1.2.3.4"
+
+
+def test_push_test_stops_on_bad_credentials(db, user):
+    push_service.register_token(db, user.id, PHONE_A, "android")
+    with pytest.raises(PushConfigError):
+        push_service.send_test(db, user, FakeSender(error=PushConfigError("refused")))
