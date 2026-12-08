@@ -166,6 +166,7 @@ All training data is free and public; no team photo shoot. Details and download 
 
 - **CC BY 4.0** requires attribution: copy the `attribution` lines from `sources.yaml` into the project
   report (the model card gets them automatically).
+  The lines for the model in use are collected in `docs/CREDITS_AND_LICENCES.md`, with the AGPL decision below.
 - **AGPL-3.0**: Ultralytics (the training code) and the `yolo11n.pt` starting weights are AGPL-3.0, and
   so is the medical-pills dataset. A model trained with them is covered too; serving it over a network
   means offering the corresponding source under AGPL-3.0 (fine for an open grad project) or buying an
