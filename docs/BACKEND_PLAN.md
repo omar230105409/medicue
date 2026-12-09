@@ -2,7 +2,7 @@
 
 > Owner: Backend team (3 devs) · Stack: Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.0 + psycopg 3, Alembic, PostgreSQL 18, APScheduler 3.11, pytest
 > Status: **Draft v2 for team approval** · Last updated: 2026-12-09
-> Progress: Term 1 is built. Built early from Term 2: phone push (migration 0008, `docs/PUSH.md`), the bottle camera that counts pills from a drawer photo (migrations 0006–0007, `docs/CAMERA_VISION_PLAN.md`) and daily/weekly reports with streaks (no migration). Also built: Google sign-in (migration 0009). Also built this term: offline sync, app snooze and caregiver invite codes (migrations 0010–0011, `docs/OFFLINE_SYNC.md`). Still to do: the load test; the chatbot waits for the AI team.
+> Progress: Term 1 is built. Built early from Term 2: phone push (migration 0008, `docs/PUSH.md`), the bottle camera that counts pills from a drawer photo (migrations 0006–0007, `docs/CAMERA_VISION_PLAN.md`) and daily/weekly reports with streaks (no migration). Also built: Google sign-in (migration 0009). Also built this term: offline sync, app snooze and caregiver invite codes (migrations 0010–0011, `docs/OFFLINE_SYNC.md`). Load test done: p95 65 ms at the target load (`docs/LOAD_TEST.md`). Still to do: the chatbot waits for the AI team.
 > v2 merges the team design document *MediCue_Backend_API_and_Roadmap* (22 Nov 2026) into this plan. What changed and why is listed in `docs/PLAN_CHANGES_REPORT.md`.
 >
 > MediCue is an educational assistive monitoring system. Every insight it produces is informational and carries a disclaimer. It never diagnoses.
@@ -371,7 +371,7 @@ class ChatService(Protocol):
 | T2-2 Wearable | Migration 0012; wearable device auth; vitals batch ingest (bounds HR 20–250, SpO₂ 50–100, temp 25–45), clock correction; falls + `fall_watchdog`; `wearable_sim.py` | Duplicate/out-of-order batches stored once; fall emergency reaches caregivers in < 10 s; silent wearable escalated |
 | T2-3 Vitals engine | Migrations 0013–0015; baselines; critical vital alerts; side-effect rules seeded for catalog drugs; correlation engine incl. re-scan | Post-dose HR rise gives one insight; a single spike gives none; re-running the job adds nothing |
 | T2-4 Chatbot | Migration 0016; prescriptions CRUD; `ChatService` + mock + context builder + guardrails; AI team plugs in LangChain | Answers only from that patient's prescriptions; switch to the real adapter with one env var |
-| T2-5 Sync + hardening (this term) | **Done:** migrations 0010–0011, `GET /sync`, app snooze, offline take time and safe retries, invite codes (`docs/OFFLINE_SYNC.md`). Left: load test (50 wearables every 10 s + 200 users, p95 < 300 ms; bottles stand in until wearables exist). OpenAPI export for Flutter already exists (`scripts/export_openapi.py`) | Coverage still ≥ 95 %; load target met |
+| T2-5 Sync + hardening (this term) | **Done:** migrations 0010–0011, `GET /sync`, app snooze, offline take time and safe retries, invite codes (`docs/OFFLINE_SYNC.md`). Load test (50 bottles every 10 s + 200 users): p95 65 ms, 0 errors, `docs/LOAD_TEST.md`. OpenAPI export for Flutter already exists (`scripts/export_openapi.py`) | Coverage still ≥ 95 %; load target met |
 
 ---
 
