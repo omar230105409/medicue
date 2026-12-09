@@ -109,3 +109,18 @@ def test_0010_and_0011_add_and_remove_sync_snooze_and_invites() -> None:
     assert {"updated_at", "snooze_count", "snoozed_until", "client_event_id"} <= columns("dose_logs")
     assert "updated_at" in columns("medicines") and "updated_at" in columns("schedules")
     assert {"sync_deletions", "caregiver_invites"} <= set(inspect(engine).get_table_names())
+
+
+def test_models_match_the_migrations() -> None:
+    """The migrations at head build exactly what app/models.py declares (what `alembic check` tests).
+
+    Catches an index or column added in a migration but not in the models, or the other way round.
+    """
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+
+    from app.models import Base
+
+    with engine.connect() as connection:
+        diff = compare_metadata(MigrationContext.configure(connection), Base.metadata)
+    assert diff == []

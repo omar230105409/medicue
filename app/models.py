@@ -188,6 +188,7 @@ class Medicine(Base):
     __table_args__ = (
         CheckConstraint("pills_amount_taken > 0", name="medicines_pills_amount_taken_check"),
         Index("idx_medicines_user", "user_id"),
+        Index("idx_medicines_user_updated", "user_id", "updated_at"),  # 0010
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
@@ -264,6 +265,7 @@ class DoseLog(Base):
         ),
         Index("idx_dose_logs_due", "scheduled_at", postgresql_where=text("status = 'pending'::text")),
         Index("idx_dose_logs_history", "schedule_id", text("scheduled_at DESC")),
+        Index("idx_dose_logs_updated", "updated_at"),  # 0010
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
