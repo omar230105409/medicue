@@ -121,28 +121,46 @@ def test_signing_in_again_finds_the_account_by_google_id(client, db):
     assert db.scalars(select(User).where(User.google_sub == SUB)).one().email == "rana.ali@gmail.com"
 
 
-def test_existing_password_account_with_the_same_email_is_linked(client, db, user):
+def test_an_existing_password_account_asks_for_its_password_first(client, db, user):
     response = sign_in(client, google_token(email="PATIENT@example.com"))
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "GOOGLE_LINK_NEEDS_PASSWORD"
+    db.refresh(user)
+    assert user.google_sub is None
+
+
+def test_the_right_password_links_the_account(client, db, user):
+    response = sign_in(client, google_token(email="PATIENT@example.com"), password=PASSWORD)
+
     assert response.status_code == 200, response.text
     db.refresh(user)
     assert user.google_sub == SUB
-    assert db.scalar(select(User).where(User.email == "patient@example.com")).id == user.id
-    # Signing in with Google again finds the same account.
+    # Linking changes nothing else: the password still works, and Google alone signs in from now on.
+    assert client.post(LOGIN, json={"email": user.email, "password": PASSWORD}).status_code == 200
     assert sign_in(client, google_token(email=user.email)).status_code == 200
 
 
-def test_linking_cuts_off_whoever_registered_the_email_with_a_password(client, db, user):
-    # Someone registered the address first (MediCue never checked they own it) and is logged in.
-    old_refresh = client.post(LOGIN, json={"email": user.email, "password": PASSWORD}).json()["refresh_token"]
-    db.add(PushToken(user_id=user.id, token="squatter-phone", platform="android"))
+def test_a_wrong_password_does_not_link(client, db, user):
+    # Someone else registered this address first; the real owner signing in with Google can't take it
+    # over (with the other person's caregivers and bottles) without that person's password.
+    response = sign_in(client, google_token(email=user.email), password="not-the-password")
+
+    assert response.status_code == 401
+    assert response.json()["code"] == "BAD_CREDENTIALS"
+    db.refresh(user)
+    assert user.google_sub is None
+
+
+def test_linking_keeps_the_existing_sessions(client, db, user):
+    refresh = client.post(LOGIN, json={"email": user.email, "password": PASSWORD}).json()["refresh_token"]
+    db.add(PushToken(user_id=user.id, token="my-phone", platform="android"))
     db.commit()
 
-    assert sign_in(client, google_token(email=user.email)).status_code == 200
+    assert sign_in(client, google_token(email=user.email), password=PASSWORD).status_code == 200
 
-    # The Google user proved they own the email, so the earlier password, sessions and phones stop working.
-    assert client.post(LOGIN, json={"email": user.email, "password": PASSWORD}).status_code == 401
-    assert client.post(REFRESH, json={"refresh_token": old_refresh}).status_code == 401
-    assert db.scalars(select(PushToken).where(PushToken.user_id == user.id)).all() == []
+    assert client.post(REFRESH, json={"refresh_token": refresh}).status_code == 200
+    assert len(db.scalars(select(PushToken).where(PushToken.user_id == user.id)).all()) == 1
 
 
 def test_email_linked_to_another_google_account_is_refused(client, db, user):
@@ -217,6 +235,7 @@ def test_request_validation(client):
     assert client.post(GOOGLE, json={}).status_code == 422
     assert client.post(GOOGLE, json={"id_token": ""}).status_code == 422
     assert client.post(GOOGLE, json={"id_token": "x" * 5000}).status_code == 422
+    assert client.post(GOOGLE, json={"id_token": "x", "password": "p" * 129}).status_code == 422
     assert client.post(GOOGLE, json={"id_token": "x", "role": 0}).status_code == 422
 
 

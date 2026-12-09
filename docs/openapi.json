@@ -121,7 +121,7 @@
           "auth"
         ],
         "summary": "Google Sign In",
-        "description": "Sign in with a Google ID token; returns the same tokens as /auth/login.\n\nAn existing account (same Google account, or same email) is logged in. A new Google user needs\n`role` and `consent: true`; without them the answer is 400 GOOGLE_SIGNUP_REQUIRED.\n401 INVALID_GOOGLE_TOKEN or GOOGLE_EMAIL_UNVERIFIED; 409 GOOGLE_ACCOUNT_MISMATCH when the email's\naccount is linked to another Google account; 503 GOOGLE_SIGN_IN_DISABLED (no GOOGLE_CLIENT_IDS)\nor GOOGLE_UNAVAILABLE. Limited to 5 per minute per IP.",
+        "description": "Sign in with a Google ID token; returns the same tokens as /auth/login.\n\nAn account already linked to this Google account is logged in. A password account with the same\nemail is linked once the app sends its `password` (409 GOOGLE_LINK_NEEDS_PASSWORD asks for it,\n401 BAD_CREDENTIALS if it is wrong). A new Google user needs `role` and `consent: true`; without\nthem the answer is 400 GOOGLE_SIGNUP_REQUIRED. 401 INVALID_GOOGLE_TOKEN or GOOGLE_EMAIL_UNVERIFIED;\n409 GOOGLE_ACCOUNT_MISMATCH when the email's account is linked to another Google account;\n503 GOOGLE_SIGN_IN_DISABLED (no GOOGLE_CLIENT_IDS) or GOOGLE_UNAVAILABLE. Limited to 5 per minute\nper IP, which also limits password guesses.",
         "operationId": "google_sign_in_api_v1_auth_google_post",
         "requestBody": {
           "content": {
@@ -5084,6 +5084,19 @@
             "title": "Consent",
             "description": "Only for a new account: must be true, as in /auth/register.",
             "default": false
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password",
+            "description": "Only to link Google to an existing password account with the same email: that account's password. Without it such a sign-in gets 409 GOOGLE_LINK_NEEDS_PASSWORD."
           },
           "timezone": {
             "type": "string",

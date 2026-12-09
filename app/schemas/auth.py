@@ -31,6 +31,12 @@ class GoogleSignInRequest(BaseModel):
         "400 GOOGLE_SIGNUP_REQUIRED, so the app can ask.",
     )
     consent: bool = Field(False, description="Only for a new account: must be true, as in /auth/register.")
+    password: str | None = Field(
+        None,
+        max_length=128,
+        description="Only to link Google to an existing password account with the same email: that "
+        "account's password. Without it such a sign-in gets 409 GOOGLE_LINK_NEEDS_PASSWORD.",
+    )
     timezone: Timezone = "UTC"
 
 

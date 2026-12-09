@@ -45,11 +45,13 @@ def login(request: Request, data: LoginRequest, db: Session = Depends(get_db)):
 def google_sign_in(request: Request, data: GoogleSignInRequest, db: Session = Depends(get_db)):
     """Sign in with a Google ID token; returns the same tokens as /auth/login.
 
-    An existing account (same Google account, or same email) is logged in. A new Google user needs
-    `role` and `consent: true`; without them the answer is 400 GOOGLE_SIGNUP_REQUIRED.
-    401 INVALID_GOOGLE_TOKEN or GOOGLE_EMAIL_UNVERIFIED; 409 GOOGLE_ACCOUNT_MISMATCH when the email's
-    account is linked to another Google account; 503 GOOGLE_SIGN_IN_DISABLED (no GOOGLE_CLIENT_IDS)
-    or GOOGLE_UNAVAILABLE. Limited to 5 per minute per IP."""
+    An account already linked to this Google account is logged in. A password account with the same
+    email is linked once the app sends its `password` (409 GOOGLE_LINK_NEEDS_PASSWORD asks for it,
+    401 BAD_CREDENTIALS if it is wrong). A new Google user needs `role` and `consent: true`; without
+    them the answer is 400 GOOGLE_SIGNUP_REQUIRED. 401 INVALID_GOOGLE_TOKEN or GOOGLE_EMAIL_UNVERIFIED;
+    409 GOOGLE_ACCOUNT_MISMATCH when the email's account is linked to another Google account;
+    503 GOOGLE_SIGN_IN_DISABLED (no GOOGLE_CLIENT_IDS) or GOOGLE_UNAVAILABLE. Limited to 5 per minute
+    per IP, which also limits password guesses."""
     return google_auth_service.sign_in(db, data)
 
 

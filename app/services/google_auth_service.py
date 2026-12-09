@@ -5,7 +5,11 @@ sends us the ID token Google returns. We check it ourselves with Google's public
 audience = one of our client ids, issuer = Google, not expired, and a verified email. Then:
 
 * a user already linked to this Google account (users.google_sub) is logged in;
-* a user with the same email is linked to it and logged in (Google has proved the email);
+* a user with the same email who has no Google account yet is linked only after they enter that
+  account's password once (GOOGLE_LINK_NEEDS_PASSWORD asks for it). MediCue never checked that whoever
+  registered the email owns it, so linking straight away could hand the real owner an account someone
+  else set up first, with that person's caregivers and bottles still attached. Someone who forgot the
+  password resets it by email first, which proves they read the inbox;
 * otherwise a new account is created, but only when the app sends the role and the consent, which the
   normal sign-up asks for too. Without them the answer is GOOGLE_SIGNUP_REQUIRED and the app asks.
 
@@ -23,7 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.core.security import hash_password
+from app.core.security import hash_password, verify_password
 from app.exceptions import BadRequest, Conflict, ServiceUnavailable, Unauthorized
 from app.models import User, UserSettings
 from app.schemas.auth import GoogleSignInRequest, TokenResponse
@@ -94,7 +98,7 @@ def verify_id_token(token: str) -> GoogleIdentity:
     return GoogleIdentity(sub=str(claims["sub"]), email=email.lower(), name=claims.get("name"))
 
 
-def _find_or_link(db: Session, identity: GoogleIdentity) -> User | None:
+def _find_or_link(db: Session, identity: GoogleIdentity, password: str | None) -> User | None:
     user = db.scalar(select(User).where(User.google_sub == identity.sub))
     if user is not None:
         return user
@@ -106,15 +110,16 @@ def _find_or_link(db: Session, identity: GoogleIdentity) -> User | None:
             "This email's MediCue account is linked to a different Google account.",
             code="GOOGLE_ACCOUNT_MISMATCH",
         )
-    # MediCue never checked that whoever registered this email owns it, but Google just did. So the
-    # Google user takes the account over: anyone who registered it first with a password (possibly
-    # someone squatting on the address) loses that password and every session and phone. The real
-    # owner can set a password again with "Forgot password", which proves they read the inbox.
+    if password is None:
+        raise Conflict(
+            "An account already uses this email. Enter its password once to link Google to it.",
+            code="GOOGLE_LINK_NEEDS_PASSWORD",
+        )
+    if not verify_password(password, user.password_hash):
+        raise Unauthorized("Wrong password for this account.", code="BAD_CREDENTIALS")
     user.google_sub = identity.sub
-    user.password_hash = hash_password(secrets.token_urlsafe(32))
-    auth_service.revoke_all_sessions(db, user.id)
     db.commit()
-    logger.info("Linked a Google account to an existing user %s; password and sessions reset", user.id)
+    logger.info("Linked a Google account to existing user %s after a password check", user.id)
     return user
 
 
@@ -147,14 +152,14 @@ def _create(db: Session, identity: GoogleIdentity, data: GoogleSignInRequest) ->
 
 def sign_in(db: Session, data: GoogleSignInRequest) -> TokenResponse:
     identity = verify_id_token(data.id_token)
-    user = _find_or_link(db, identity)
+    user = _find_or_link(db, identity, data.password)
     if user is None:
         try:
             user = _create(db, identity, data)
         except IntegrityError:
             # The same Google account signed up twice at the same moment: the other request won.
             db.rollback()
-            user = _find_or_link(db, identity)
+            user = _find_or_link(db, identity, data.password)
             if user is None:
                 raise
     return auth_service.issue_tokens(db, user)
