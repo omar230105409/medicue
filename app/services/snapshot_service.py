@@ -62,7 +62,7 @@ def camera_active(device: Device) -> bool:
     return event_service.camera_usable(device)
 
 
-def _require_camera(device: Device) -> None:
+def require_camera(device: Device) -> None:
     if settings.camera_mode == "off":
         raise Conflict("The camera is turned off on the server.", code="CAMERA_OFF")
     if not device.camera_enabled:
@@ -102,7 +102,7 @@ def save_snapshot(
 
     Reads at most snapshot_max_bytes + 1 bytes. If storage fails, no row is left behind.
     """
-    _require_camera(device)
+    require_camera(device)
     existing = _existing_id(db, device.id, capture_id)
     if existing is not None:
         raise DuplicateSnapshot(existing)
@@ -214,6 +214,18 @@ def _absolute(url: str, base_url: str) -> str:
     return f"{base_url.rstrip('/')}{url}" if url.startswith("/") else url
 
 
+def photo_link(snapshot: DeviceSnapshot, base_url: str = "") -> tuple[str, datetime]:
+    """A short-lived link to the photo, and when it stops working."""
+    seconds = settings.snapshot_signed_url_seconds
+    expires_at = utcnow() + timedelta(seconds=seconds)
+    try:
+        url = get_storage().signed_url(snapshot.storage_key, seconds)
+    except StorageError as exc:
+        logger.exception("signing photo %s failed", snapshot.storage_key)
+        raise StorageUnavailable("Photo storage is unavailable. Try again later.") from exc
+    return _absolute(url, base_url), expires_at
+
+
 def list_dose_photos(db: Session, user: User, dose_id: uuid.UUID, base_url: str = "") -> list[DosePhotoOut]:
     """Photos linked to one of the patient's doses, oldest first, each with a short-lived link.
 
@@ -236,21 +248,14 @@ def list_dose_photos(db: Session, user: User, dose_id: uuid.UUID, base_url: str 
         .options(selectinload(DeviceSnapshot.readings))
     ).all()
 
-    seconds = settings.snapshot_signed_url_seconds
-    storage = get_storage()
     photos = []
     for snapshot in snapshots:
-        expires_at = utcnow() + timedelta(seconds=seconds)
-        try:
-            url = storage.signed_url(snapshot.storage_key, seconds)
-        except StorageError as exc:
-            logger.exception("signing photo %s failed", snapshot.storage_key)
-            raise StorageUnavailable("Photo storage is unavailable. Try again later.") from exc
+        url, expires_at = photo_link(snapshot, base_url)
         photos.append(
             DosePhotoOut(
                 snapshot_id=snapshot.id,
                 captured_at=snapshot.captured_at,
-                url=_absolute(url, base_url),
+                url=url,
                 expires_at=expires_at,
                 readings=[PhotoReadingOut.model_validate(r, from_attributes=True) for r in snapshot.readings],
             )

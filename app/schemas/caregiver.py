@@ -1,6 +1,9 @@
 import uuid
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+from app.constants import CaregiverLinkStatus
 
 
 class CaregiverAdd(BaseModel):
@@ -13,8 +16,8 @@ class CaregiverUpdate(BaseModel):
 
 
 class CaregiverPersonOut(BaseModel):
-    """What a patient sees about a caregiver they added. The caregiver never agreed to share more
-    (no phone or timezone) because links are created without their consent in Term 1."""
+    """What a patient sees about a caregiver they added: name and email only (no phone or timezone),
+    also once the caregiver has accepted."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -43,6 +46,12 @@ class CaregiverOut(BaseModel):
 
     id: uuid.UUID = Field(description="Link id, for PATCH/DELETE /caregivers/{link_id}.")
     notify_on_missed: bool
+    status: CaregiverLinkStatus = Field(
+        description="'pending' until the caregiver accepts (POST /caregivers/{link_id}/accept). A pending "
+        "link gives no access to doses and sends no alerts."
+    )
+    created_at: datetime | None = Field(description="When the invite was sent (null on links before 0008).")
+    accepted_at: datetime | None
     caregiver: CaregiverPersonOut
 
 
@@ -51,6 +60,14 @@ class PatientLinkOut(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-    id: uuid.UUID = Field(description="Link id, for PATCH/DELETE /caregivers/{link_id}.")
+    id: uuid.UUID = Field(
+        description="Link id, for PATCH/DELETE /caregivers/{link_id} and POST /caregivers/{link_id}/accept."
+    )
     notify_on_missed: bool
+    status: CaregiverLinkStatus = Field(
+        description="'pending' until the caregiver accepts (POST /caregivers/{link_id}/accept). A pending "
+        "link gives no access to doses and sends no alerts."
+    )
+    created_at: datetime | None = Field(description="When the invite was sent (null on links before 0008).")
+    accepted_at: datetime | None
     patient: PersonOut

@@ -6,6 +6,7 @@ import '../api/medicue_api.dart';
 import '../api/token_store.dart';
 import '../config.dart';
 import '../models/models.dart';
+import 'reminders.dart';
 
 /// App-wide state: the API and the signed-in user.
 ///
@@ -19,13 +20,29 @@ class AppSession extends ChangeNotifier {
   final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
   VoidCallback? onLoggedOut;
 
-  AppSession(this.api) {
+  /// Dose reminders on the phone. Tests get one that does nothing.
+  final PhoneReminders reminders;
+
+  AppSession(this.api, {this.reminders = const NoPhoneReminders()}) {
     api.client.onSessionExpired = _expired;
+    api.onSchedulesChanged = syncReminders;
+    api.onDoseRecorded = (dose) async {
+      await reminders.doseRecorded(dose);
+      syncReminders();
+    };
   }
 
   factory AppSession.live() => AppSession(
         MediCueApi(ApiClient(baseUrl: AppConfig.apiBaseUrl, tokenStore: SecureTokenStore())),
+        reminders: LocalPhoneReminders.supported ? LocalPhoneReminders() : const NoPhoneReminders(),
       );
+
+  /// Schedules the phone reminders again from the current schedules. Runs in
+  /// the background; failures only mean the reminders stay as they were.
+  void syncReminders() {
+    final user = _user;
+    if (user != null) reminders.sync(api, user);
+  }
 
   AppUser? get user => _user;
   bool get isLoggedIn => _user != null;
@@ -36,6 +53,7 @@ class AppSession extends ChangeNotifier {
       if (!await api.client.refresh()) return null;
       _user = await api.me();
       notifyListeners();
+      syncReminders();
       return _user;
     } on ApiException {
       return null; // offline or server down: show the normal start screens
@@ -46,6 +64,7 @@ class AppSession extends ChangeNotifier {
     await api.login(email, password, remember: remember);
     _user = await api.me();
     notifyListeners();
+    syncReminders();
     return _user!;
   }
 
@@ -66,6 +85,7 @@ class AppSession extends ChangeNotifier {
     );
     _user = await api.me();
     notifyListeners();
+    syncReminders();
     return _user!;
   }
 
@@ -80,7 +100,17 @@ class AppSession extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    await reminders.clear();
     await api.logout();
+    _user = null;
+    notifyListeners();
+    onLoggedOut?.call();
+  }
+
+  /// Deletes the account on the server, then returns to the login screen.
+  Future<void> deleteAccount() async {
+    await api.deleteAccount();
+    await reminders.clear();
     _user = null;
     notifyListeners();
     onLoggedOut?.call();
@@ -88,6 +118,7 @@ class AppSession extends ChangeNotifier {
 
   void _expired() {
     if (_user == null) return;
+    reminders.clear();
     _user = null;
     notifyListeners();
     onLoggedOut?.call();

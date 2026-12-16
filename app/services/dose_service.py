@@ -111,7 +111,9 @@ def mark_taken(
         raise Conflict("This dose is already recorded.", code="DOSE_ALREADY_RECORDED")
     status = classify_take(window_for(db, dose), taken_at)
     if status is None:
-        raise Conflict("This dose can no longer be taken: its window has closed.", code="DOSE_WINDOW_CLOSED")
+        raise Conflict(
+            "This dose can no longer be recorded: its window has closed.", code="DOSE_WINDOW_CLOSED"
+        )
     dose.status = status
     dose.taken_at = taken_at
     dose.source = source

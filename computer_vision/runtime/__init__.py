@@ -1,8 +1,10 @@
-"""Runtime part of the computer-vision code: imported by the backend worker, never by the API process.
+"""Runtime part of the computer-vision code: imported by the backend worker. The API process imports it only
+when the app's Camera test page asks for a photo (inspect_photo).
 
 Public API (the backend relies on exactly these names):
 
     read_photo(jpeg: bytes, hardware_version: str, counter: PocketCounter) -> PhotoReading
+    inspect_photo(jpeg, hardware_version, counter) -> PhotoInspection  (read_photo plus positions)
     get_counter(name: "opencv" | "onnx", model_path: Path | None = None) -> PocketCounter
     SlotReading, PhotoReading, Pocket, PocketCounter, POCKET_CLASSES
 
@@ -19,6 +21,7 @@ __all__ = [
     "PocketCounter",
     "SlotReading",
     "get_counter",
+    "inspect_photo",
     "read_photo",
 ]
 
@@ -28,4 +31,8 @@ def __getattr__(name: str):  # implemented in pipeline.py / counters (lazy so im
         from computer_vision.runtime import pipeline
 
         return getattr(pipeline, name)
+    if name == "inspect_photo":
+        from computer_vision.runtime import inspection
+
+        return inspection.inspect_photo
     raise AttributeError(name)

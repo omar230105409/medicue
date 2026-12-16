@@ -13,6 +13,10 @@ Every notification has a fixed text id that doubles as its dedup key, so writers
 * `wrong_slot:<snapshot_id>:<slot_number>`          -> the patient: pills left a slot with no dose due;
   details names the dose due in another slot, if any
 * `strip_unreadable:<snapshot_id>:<slot_number>`    -> the patient: the camera couldn't count a strip
+* `caregiver_invite:<link_id>`                      -> the invited caregiver: a patient asks them to
+  accept (migration 0008); patient_id is the patient, details has patient_name
+* `caregiver_accepted:<link_id>`                    -> the patient: the caregiver accepted; details has
+  caregiver_name
 
 `describe()` turns a notification into the sentence the app shows.
 
@@ -71,11 +75,15 @@ def create_notification(
 
 
 def _caregivers_to_alert(db: Session, patient_ids: set[uuid.UUID]) -> dict[uuid.UUID, list[uuid.UUID]]:
-    """Caregiver ids per patient, for caregivers with notify_on_missed."""
+    """Caregiver ids per patient, for accepted caregivers with notify_on_missed."""
     caregivers: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
     links = db.execute(
         select(Caregiver.patient_id, Caregiver.caregiver_id)
-        .where(Caregiver.patient_id.in_(patient_ids), Caregiver.notify_on_missed.is_(True))
+        .where(
+            Caregiver.patient_id.in_(patient_ids),
+            Caregiver.notify_on_missed.is_(True),
+            Caregiver.status == "accepted",  # a pending invite gets no alerts
+        )
         .order_by(Caregiver.caregiver_id)
     )
     for patient_id, caregiver_id in links:
@@ -117,6 +125,30 @@ def notify_dose_missed(db: Session, doses: list[DoseLog]) -> int:
                 **details,
             )
     return inserted
+
+
+def notify_caregiver_invite(db: Session, link: Caregiver) -> bool:
+    """`caregiver_invite` for the invited caregiver. `link.patient` must be loaded."""
+    return create_notification(
+        db,
+        key=f"caregiver_invite:{link.id}",
+        user_id=link.caregiver_id,
+        type="caregiver_invite",
+        patient_id=link.patient_id,
+        details={"patient_name": link.patient.full_name},
+    )
+
+
+def notify_caregiver_accepted(db: Session, link: Caregiver) -> bool:
+    """`caregiver_accepted` for the patient; marks the caregiver's invite notification read."""
+    mark_key_read(db, f"caregiver_invite:{link.id}")
+    return create_notification(
+        db,
+        key=f"caregiver_accepted:{link.id}",
+        user_id=link.patient_id,
+        type="caregiver_accepted",
+        details={"caregiver_name": link.caregiver.full_name},
+    )
 
 
 def notify_dose_unconfirmed(db: Session, dose: DoseLog) -> bool:
@@ -256,6 +288,13 @@ def describe(
     medicine = medicine_name or "your medicine"
     in_slot = f" in slot {slot_number}" if slot_number is not None else ""
     from_slot = f" from slot {slot_number}" if slot_number is not None else ""
+    extra = details or {}
+    if type == "caregiver_invite":
+        who = extra.get("patient_name") or "A patient"
+        return f"{who} asked you to be their caregiver. Accept or decline."
+    if type == "caregiver_accepted":
+        who = extra.get("caregiver_name") or "Your caregiver"
+        return f"{who} accepted your invite and can now see your doses."
     if type == "possible_double_dose" and patient_id is not None:
         return f"Your patient may have taken a double dose of {medicine}."
     due = details or {}
@@ -266,7 +305,10 @@ def describe(
         )
     texts = {
         "dose_due": f"It's time to take {medicine}{in_slot}.",
-        "dose_missed": f"You missed {medicine}.",
+        "dose_missed": (
+            f"You missed {medicine}. Don't take a double dose to make up for it. "
+            "Check the leaflet or ask your pharmacist what to do."
+        ),
         "caregiver_missed": f"Your patient missed {medicine}.",
         "low_supply": f"{medicine} is running low{in_slot}. Refill soon.",
         "device_offline": "Your MediCue bottle is offline. Check its power and Wi-Fi.",

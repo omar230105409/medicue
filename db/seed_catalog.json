@@ -1,5 +1,5 @@
 {
-  "_comment": "SAMPLE DATA for development and demos only. Brand names, strengths and the short notes below must be reviewed by the team (ideally a pharmacist) before any real use. This is general information, NOT medical advice: patients must follow their doctor's or pharmacist's instructions and the leaflet in the pack. Loaded by `python -m scripts.seed`; rows are matched on (lower(name), strength), so editing text here does not update rows that already exist.",
+  "_comment": "SAMPLE DATA for development and demos only. Brand names, strengths and the short notes below must be reviewed by the team (ideally a pharmacist) before any real use. This is general information, NOT medical advice: patients must follow their doctor's or pharmacist's instructions and the leaflet in the pack. Pills only (tablets and capsules): the MediCue bottle holds blister strips, so no inhalers, liquids or injections. Loaded by `python -m scripts.seed`; rows are matched on (lower(name), strength), so editing text here does not update rows that already exist.",
   "items": [
     {
       "name": "Glucophage",
@@ -200,22 +200,6 @@
       "form": "tablet",
       "uses": "Overactive thyroid (hyperthyroidism).",
       "warnings": "Tell your doctor at once about a sore throat, fever or mouth ulcers."
-    },
-    {
-      "name": "Ventolin",
-      "generic_name": "Salbutamol",
-      "strength": "100 mcg/dose",
-      "form": "inhaler",
-      "uses": "Quick relief of asthma and wheezing.",
-      "warnings": "May cause shaking or a fast heartbeat. See your doctor if you need it more often than usual."
-    },
-    {
-      "name": "Symbicort Turbuhaler",
-      "generic_name": "Budesonide + Formoterol",
-      "strength": "160/4.5 mcg/dose",
-      "form": "inhaler",
-      "uses": "Regular control of asthma and COPD.",
-      "warnings": "Rinse your mouth with water after each use."
     },
     {
       "name": "Singulair",

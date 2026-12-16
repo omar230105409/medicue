@@ -6,6 +6,7 @@ import '../widgets/common_widgets.dart';
 import '../widgets/ui_helpers.dart';
 import 'home_router.dart';
 import 'login_page.dart';
+import '../l10n/tr.dart';
 
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
@@ -41,9 +42,9 @@ class _RegisterPageState extends State<RegisterPage> {
   Future<void> register() async {
     if (selectedRole == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Please choose Patient or Caregiver',
+            tr('Please choose Patient or Caregiver'),
           ),
         ),
       );
@@ -53,7 +54,7 @@ class _RegisterPageState extends State<RegisterPage> {
     if (!formKey.currentState!.validate()) return;
 
     if (!consent) {
-      showInfo(context, 'Please accept how MediCue stores your health data.');
+      showInfo(context, tr('Please accept how MediCue stores your health data.'));
       return;
     }
 
@@ -117,7 +118,7 @@ class _RegisterPageState extends State<RegisterPage> {
               const SizedBox(height: 8),
 
               Text(
-                role,
+                tr(role),
                 style: const TextStyle(
                   color: AppColors.dark,
                   fontWeight: FontWeight.bold,
@@ -128,7 +129,7 @@ class _RegisterPageState extends State<RegisterPage> {
               const SizedBox(height: 5),
 
               Text(
-                description,
+                tr(description),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 10,
@@ -177,13 +178,13 @@ class _RegisterPageState extends State<RegisterPage> {
                 ),
 
                 const Center(
-                  child: DoseLogo(height: 85),
+                  child: MediCueLogo(height: 85),
                 ),
 
                 const SizedBox(height: 10),
 
-                const Text(
-                  'Create Account',
+                Text(
+                  tr('Create Account'),
                   style: TextStyle(
                     fontSize: 26,
                     fontWeight: FontWeight.bold,
@@ -193,8 +194,8 @@ class _RegisterPageState extends State<RegisterPage> {
 
                 const SizedBox(height: 5),
 
-                const Text(
-                  'Join MediCue and take control of your health.',
+                Text(
+                  tr('Join MediCue and take control of your health.'),
                   style: TextStyle(
                     color: AppColors.textGrey,
                     fontSize: 13,
@@ -232,13 +233,13 @@ class _RegisterPageState extends State<RegisterPage> {
                 const SizedBox(height: 8),
 
                 CustomTextField(
-                  hint: 'Enter your full name',
+                  hint: tr('Enter your full name'),
                   icon: Icons.person_outline,
                   controller: nameController,
                   validator: (value) {
                     if (value == null ||
                         value.trim().isEmpty) {
-                      return 'Please enter your name';
+                      return tr('Please enter your name');
                     }
                     return null;
                   },
@@ -251,7 +252,7 @@ class _RegisterPageState extends State<RegisterPage> {
                 const SizedBox(height: 8),
 
                 CustomTextField(
-                  hint: 'Enter your email',
+                  hint: tr('Enter your email'),
                   icon: Icons.email_outlined,
                   controller: emailController,
                   keyboardType: TextInputType.emailAddress,
@@ -265,13 +266,13 @@ class _RegisterPageState extends State<RegisterPage> {
                 const SizedBox(height: 8),
 
                 CustomTextField(
-                  hint: 'Create a password',
+                  hint: tr('Create a password'),
                   icon: Icons.lock_outline,
                   controller: passwordController,
                   obscureText: hidePassword,
                   validator: (value) {
                     if (value == null || value.length < 8) {
-                      return 'Password must be at least 8 characters';
+                      return tr('Password must be at least 8 characters');
                     }
                     return null;
                   },
@@ -297,17 +298,17 @@ class _RegisterPageState extends State<RegisterPage> {
                 const SizedBox(height: 8),
 
                 CustomTextField(
-                  hint: 'Confirm your password',
+                  hint: tr('Confirm your password'),
                   icon: Icons.lock_outline,
                   controller: confirmController,
                   obscureText: hideConfirm,
                   validator: (value) {
                     if (value == null || value.isEmpty) {
-                      return 'Please confirm your password';
+                      return tr('Please confirm your password');
                     }
 
                     if (value != passwordController.text) {
-                      return 'Passwords do not match';
+                      return tr('Passwords do not match');
                     }
 
                     return null;
@@ -338,13 +339,13 @@ class _RegisterPageState extends State<RegisterPage> {
                       activeColor: AppColors.primary,
                       onChanged: (value) => setState(() => consent = value ?? false),
                     ),
-                    const Expanded(
+                    Expanded(
                       child: Padding(
                         padding: EdgeInsets.only(top: 12),
                         child: Text(
-                          'I agree that MediCue stores my medicine and dose data to send '
+                          tr('I agree that MediCue stores my medicine and dose data to send '
                           'reminders. MediCue gives information only and does not replace '
-                          'a doctor or pharmacist.',
+                          'a doctor or pharmacist.'),
                           style: TextStyle(fontSize: 12, color: AppColors.textGrey),
                         ),
                       ),
@@ -355,18 +356,19 @@ class _RegisterPageState extends State<RegisterPage> {
                 const SizedBox(height: 14),
 
                 PrimaryButton(
-                  text: 'Create Account',
+                  text: tr('Create Account'),
                   onPressed: register,
                   loading: loading,
                 ),
 
                 const SizedBox(height: 18),
 
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Text(
-                      'Already have an account?',
+                    Text(
+                      tr('Already have an account?'),
                       style: TextStyle(
                         color: AppColors.dark,
                         fontSize: 13,
@@ -375,8 +377,8 @@ class _RegisterPageState extends State<RegisterPage> {
 
                     TextButton(
                       onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginPage())),
-                      child: const Text(
-                        'Log In',
+                      child: Text(
+                        tr('Log In'),
                         style: TextStyle(
                           color: AppColors.primary,
                           fontWeight: FontWeight.bold,

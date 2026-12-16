@@ -1,6 +1,6 @@
 {
-    "name": "mediguard",
-    "short_name": "mediguard",
+    "name": "MediCue",
+    "short_name": "MediCue",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

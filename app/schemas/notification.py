@@ -20,13 +20,17 @@ class NotificationOut(BaseModel):
     slot_number: int | None
     scheduled_at: datetime | None
     patient_id: uuid.UUID | None = Field(
-        description="Set on caregiver copies (caregiver_missed, possible_double_dose): whose dose it is."
+        description=(
+            "Set on caregiver copies (caregiver_missed, possible_double_dose): whose dose it is. On "
+            "caregiver_invite: the patient who sent the invite."
+        )
     )
     details: dict[str, Any] | None = Field(
         default=None,
         description=(
             "Extra facts, by type. wrong_slot: {due_medicine_name, due_slot_number} of the dose due in "
-            "another slot (absent when nothing is due), e.g. to highlight that slot."
+            "another slot (absent when nothing is due), e.g. to highlight that slot. "
+            "caregiver_invite: {patient_name}. caregiver_accepted: {caregiver_name}."
         ),
     )
 

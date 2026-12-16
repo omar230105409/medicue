@@ -5,6 +5,8 @@ import '../widgets/animated_medicue_logo.dart';
 import '../widgets/common_widgets.dart';
 import 'login_page.dart';
 import 'register_page.dart';
+import '../l10n/tr.dart';
+import '../widgets/phone_settings.dart';
 
 class SplashPage extends StatefulWidget {
   const SplashPage({super.key});
@@ -150,6 +152,11 @@ class _SplashPageState extends State<SplashPage>
                     ),
                     child: Column(
                       children: [
+                        // Older users can switch to Arabic before signing up.
+                        const Align(
+                          alignment: AlignmentDirectional.topEnd,
+                          child: LanguageToggle(),
+                        ),
                         const Spacer(flex: 2),
 
                         // 3. Centerpiece Animated Logo + Rotating Dashed Circle
@@ -201,7 +208,7 @@ class _SplashPageState extends State<SplashPage>
                               children: [
                                 RichText(
                                   textAlign: TextAlign.center,
-                                  text: const TextSpan(
+                                  text: TextSpan(
                                     style: TextStyle(
                                       fontSize: 23,
                                       fontWeight: FontWeight.w800,
@@ -209,9 +216,9 @@ class _SplashPageState extends State<SplashPage>
                                       letterSpacing: -0.3,
                                     ),
                                     children: [
-                                      TextSpan(text: 'Never Miss a Dose. '),
+                                      TextSpan(text: tr('Never Miss a Dose. ')),
                                       TextSpan(
-                                        text: 'Right on Cue.',
+                                        text: tr('Right on Cue.'),
                                         style: TextStyle(
                                           color: Color(0xFF00A6B8),
                                         ),
@@ -220,10 +227,10 @@ class _SplashPageState extends State<SplashPage>
                                   ),
                                 ),
                                 const SizedBox(height: 12),
-                                const Padding(
+                                Padding(
                                   padding: EdgeInsets.symmetric(horizontal: 10),
                                   child: Text(
-                                    'Your cheerful pocket pharmacist & timely health reminder',
+                                    tr('Your friendly medication reminder, right on time'),
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                       color: AppColors.dark,
@@ -246,13 +253,38 @@ class _SplashPageState extends State<SplashPage>
                           child: Transform.translate(
                             offset: Offset(0, (1.0 - btnEnter) * 20),
                             child: PrimaryButton(
-                              text: 'Get Started',
+                              text: tr('Get Started'),
                               onPressed: _openGetStarted,
                             ),
                           ),
                         ),
 
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 6),
+
+                        // 6. Returning users go straight to login
+                        Opacity(
+                          opacity: btnEnter.clamp(0.0, 1.0),
+                          child: TextButton(
+                            onPressed: _openLogin,
+                            child: Text.rich(
+                              TextSpan(
+                                text: tr('I already have an account  '),
+                                style: TextStyle(color: AppColors.textGrey),
+                                children: [
+                                  TextSpan(
+                                    text: tr('Log In'),
+                                    style: TextStyle(
+                                      color: AppColors.primary,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 6),
                       ],
                     ),
                   ),

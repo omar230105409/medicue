@@ -1009,6 +1009,58 @@
         }
       }
     },
+    "/api/v1/devices/{device_id}/camera-test": {
+      "get": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "Camera Test",
+        "description": "The bottle's newest photo with an outline around each slot and each pill found in it. For trying\nout the camera: it never changes a dose.",
+        "operationId": "camera_test_api_v1_devices__device_id__camera_test_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Device Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraTestOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "VISION_NOT_READY or STORAGE_UNAVAILABLE."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/devices/{device_id}/slots": {
       "get": {
         "tags": [
@@ -2346,7 +2398,7 @@
           "caregivers"
         ],
         "summary": "List Caregivers",
-        "description": "The people who can see your doses.",
+        "description": "Your caregivers, with pending invites (status 'pending') that they have not accepted yet.",
         "operationId": "list_caregivers_api_v1_caregivers_get",
         "responses": {
           "200": {
@@ -2375,7 +2427,7 @@
           "caregivers"
         ],
         "summary": "Add Caregiver",
-        "description": "Share your dose data with an existing account, found by email. Limited to 10 per minute.",
+        "description": "Invite an existing account, found by email, to see your doses. The link starts 'pending' and the\ncaregiver gets a caregiver_invite notification; nothing is shared until they accept. Limited to 10\nper minute.",
         "operationId": "add_caregiver_api_v1_caregivers_post",
         "requestBody": {
           "content": {
@@ -2422,7 +2474,7 @@
           "caregivers"
         ],
         "summary": "List Patients",
-        "description": "The patients whose doses you can see.",
+        "description": "The patients whose doses you can see (accepted links only).",
         "operationId": "list_patients_api_v1_caregivers_patients_get",
         "responses": {
           "200": {
@@ -2445,6 +2497,86 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/api/v1/caregivers/invites": {
+      "get": {
+        "tags": [
+          "caregivers"
+        ],
+        "summary": "List Invites",
+        "description": "Invites from patients that wait for you to accept (POST /caregivers/{link_id}/accept) or\ndecline (DELETE /caregivers/{link_id}).",
+        "operationId": "list_invites_api_v1_caregivers_invites_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PatientLinkOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Invites Api V1 Caregivers Invites Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/caregivers/{link_id}/accept": {
+      "post": {
+        "tags": [
+          "caregivers"
+        ],
+        "summary": "Accept Invite",
+        "description": "The invited caregiver accepts. Only the caregiver of the link can; for anyone else it is 404.\nAccepting twice is harmless. The patient gets a caregiver_accepted notification.",
+        "operationId": "accept_invite_api_v1_caregivers__link_id__accept_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Link Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientLinkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/caregivers/patients/{patient_id}/doses/today": {
@@ -2772,7 +2904,7 @@
           "caregivers"
         ],
         "summary": "Remove Link",
-        "description": "Either side ends the link; the caregiver loses access at once.",
+        "description": "Either side ends the link; the caregiver loses access at once. On a pending link this declines\n(caregiver) or cancels (patient) the invite.",
         "operationId": "remove_link_api_v1_caregivers__link_id__delete",
         "security": [
           {
@@ -3127,6 +3259,257 @@
         ],
         "title": "Body_upload_snapshot_api_v1_device_api_snapshots_post"
       },
+      "CameraTestOut": {
+        "properties": {
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Why the bottle can't send photos now, or null when it can."
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraTestPhoto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The bottle's newest photo, or null."
+          }
+        },
+        "type": "object",
+        "required": [
+          "problem",
+          "photo"
+        ],
+        "title": "CameraTestOut"
+      },
+      "CameraTestPhoto": {
+        "properties": {
+          "snapshot_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Snapshot Id"
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Captured At"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "width": {
+            "type": "integer",
+            "title": "Width",
+            "description": "Photo size in pixels; 0 when the photo could not be opened."
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height"
+          },
+          "aligned": {
+            "type": "boolean",
+            "title": "Aligned",
+            "description": "False: the corner markers were not found, so the slots are a guess."
+          },
+          "markers_found": {
+            "type": "integer",
+            "title": "Markers Found"
+          },
+          "markers_total": {
+            "type": "integer",
+            "title": "Markers Total"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/CameraTestSlot"
+            },
+            "type": "array",
+            "title": "Slots"
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot_id",
+          "captured_at",
+          "url",
+          "expires_at",
+          "width",
+          "height",
+          "aligned",
+          "markers_found",
+          "markers_total",
+          "error",
+          "model_version",
+          "slots"
+        ],
+        "title": "CameraTestPhoto"
+      },
+      "CameraTestPill": {
+        "properties": {
+          "full": {
+            "type": "boolean",
+            "title": "Full",
+            "description": "True: a pill is still in the pocket. False: the pocket is empty."
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "outline": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "title": "Outline"
+          }
+        },
+        "type": "object",
+        "required": [
+          "full",
+          "score",
+          "outline"
+        ],
+        "title": "CameraTestPill"
+      },
+      "CameraTestSlot": {
+        "properties": {
+          "slot_number": {
+            "type": "integer",
+            "title": "Slot Number"
+          },
+          "pills_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pills Left",
+            "description": "None when the slot could not be read."
+          },
+          "pockets_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pockets Used"
+          },
+          "strip_side": {
+            "type": "string",
+            "enum": [
+              "front",
+              "back",
+              "mixed",
+              "none"
+            ],
+            "title": "Strip Side"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "medicine_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Medicine Name"
+          },
+          "sure": {
+            "type": "boolean",
+            "title": "Sure",
+            "description": "The confidence is high enough to trust the count."
+          },
+          "outline": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "title": "Outline"
+          },
+          "pills": {
+            "items": {
+              "$ref": "#/components/schemas/CameraTestPill"
+            },
+            "type": "array",
+            "title": "Pills"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slot_number",
+          "pills_left",
+          "pockets_used",
+          "strip_side",
+          "confidence",
+          "medicine_name",
+          "sure",
+          "outline",
+          "pills"
+        ],
+        "title": "CameraTestSlot"
+      },
       "CaregiverAdd": {
         "properties": {
           "email": {
@@ -3159,6 +3542,40 @@
             "type": "boolean",
             "title": "Notify On Missed"
           },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted"
+            ],
+            "title": "Status",
+            "description": "'pending' until the caregiver accepts (POST /caregivers/{link_id}/accept). A pending link gives no access to doses and sends no alerts."
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At",
+            "description": "When the invite was sent (null on links before 0008)."
+          },
+          "accepted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
           "caregiver": {
             "$ref": "#/components/schemas/CaregiverPersonOut"
           }
@@ -3167,6 +3584,9 @@
         "required": [
           "id",
           "notify_on_missed",
+          "status",
+          "created_at",
+          "accepted_at",
           "caregiver"
         ],
         "title": "CaregiverOut",
@@ -3195,7 +3615,7 @@
           "email"
         ],
         "title": "CaregiverPersonOut",
-        "description": "What a patient sees about a caregiver they added. The caregiver never agreed to share more\n(no phone or timezone) because links are created without their consent in Term 1."
+        "description": "What a patient sees about a caregiver they added: name and email only (no phone or timezone),\nalso once the caregiver has accepted."
       },
       "CaregiverUpdate": {
         "properties": {
@@ -4199,7 +4619,9 @@
               "dose_unconfirmed",
               "wrong_slot",
               "strip_unreadable",
-              "possible_double_dose"
+              "possible_double_dose",
+              "caregiver_invite",
+              "caregiver_accepted"
             ],
             "title": "Type"
           },
@@ -4265,7 +4687,7 @@
               }
             ],
             "title": "Patient Id",
-            "description": "Set on caregiver copies (caregiver_missed, possible_double_dose): whose dose it is."
+            "description": "Set on caregiver copies (caregiver_missed, possible_double_dose): whose dose it is. On caregiver_invite: the patient who sent the invite."
           },
           "details": {
             "anyOf": [
@@ -4278,7 +4700,7 @@
               }
             ],
             "title": "Details",
-            "description": "Extra facts, by type. wrong_slot: {due_medicine_name, due_slot_number} of the dose due in another slot (absent when nothing is due), e.g. to highlight that slot."
+            "description": "Extra facts, by type. wrong_slot: {due_medicine_name, due_slot_number} of the dose due in another slot (absent when nothing is due), e.g. to highlight that slot. caregiver_invite: {patient_name}. caregiver_accepted: {caregiver_name}."
           },
           "message": {
             "type": "string",
@@ -4323,11 +4745,45 @@
             "type": "string",
             "format": "uuid",
             "title": "Id",
-            "description": "Link id, for PATCH/DELETE /caregivers/{link_id}."
+            "description": "Link id, for PATCH/DELETE /caregivers/{link_id} and POST /caregivers/{link_id}/accept."
           },
           "notify_on_missed": {
             "type": "boolean",
             "title": "Notify On Missed"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted"
+            ],
+            "title": "Status",
+            "description": "'pending' until the caregiver accepts (POST /caregivers/{link_id}/accept). A pending link gives no access to doses and sends no alerts."
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At",
+            "description": "When the invite was sent (null on links before 0008)."
+          },
+          "accepted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
           },
           "patient": {
             "$ref": "#/components/schemas/PersonOut"
@@ -4337,6 +4793,9 @@
         "required": [
           "id",
           "notify_on_missed",
+          "status",
+          "created_at",
+          "accepted_at",
           "patient"
         ],
         "title": "PatientLinkOut",
