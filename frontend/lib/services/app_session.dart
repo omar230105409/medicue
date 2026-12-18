@@ -149,13 +149,16 @@ class AppSession extends ChangeNotifier {
     } catch (_) {
       // Never block logging out (beforeLogout already logs its own problems).
     }
+    // Before clearing: syncReminders() does nothing without a user, so an app
+    // resume in the middle of logging out cannot start a sync for the person
+    // who is leaving.
+    _user = null;
     await reminders.clear();
     await api.logout();
     // So the next "Continue with Google" lets the user pick an account again.
     try {
       await google?.signOut().timeout(const Duration(seconds: 5));
     } catch (_) {}
-    _user = null;
     notifyListeners();
     onLoggedOut?.call();
   }
@@ -169,17 +172,28 @@ class AppSession extends ChangeNotifier {
 
   /// Deletes the account on the server, then returns to the login screen.
   Future<void> deleteAccount() async {
+    // The same cleanup as logging out, and in the same order: stop pushes while
+    // the access token still works. Without it the phone keeps its saved token
+    // and its Google account, both belonging to an account that no longer exists.
+    try {
+      await push?.beforeLogout().timeout(const Duration(seconds: 8));
+    } catch (_) {}
     await api.deleteAccount();
+    _user = null; // as in logout(): no sync can start for this account now
     await reminders.clear();
-    _user = null;
+    try {
+      await google?.signOut().timeout(const Duration(seconds: 5));
+    } catch (_) {}
     notifyListeners();
     onLoggedOut?.call();
   }
 
   void _expired() {
     if (_user == null) return;
-    reminders.clear();
     _user = null;
+    // clear() stops a running sync before its first await, so not waiting here
+    // still keeps this person's dose reminders off the phone.
+    unawaited(reminders.clear());
     unawaited(push?.onSessionExpired());
     notifyListeners();
     onLoggedOut?.call();
