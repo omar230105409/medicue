@@ -18,5 +18,10 @@ var/
 computer_vision/models/*.onnx
 computer_vision/models/*.pt
 
-# ESP32 firmware: the real config holds the bottle secret
-firmware/**/config.h
+# ESP32 firmware: your filled-in copy holds the Wi-Fi password and the bottle secret.
+# Copy settings_example.h to settings.h and change that; it never leaves your PC.
+firmware/**/settings.h
+
+# Claude Code session files and MCP server config (may hold tokens)
+.claude/
+.mcp.json

@@ -37,7 +37,15 @@ Window 2, the worker. It counts the pills and marks missed doses:
 
     .venv\Scripts\python -m app.worker
 
-## Step 3: change settings.h
+## Step 3: make your own settings.h
+
+Each folder has a `settings_example.h`. Copy it to `settings.h` **in the same folder** and change your copy:
+
+    copy firmware\bottle_main\settings_example.h firmware\bottle_main\settings.h
+    copy firmware\bottle_camera\settings_example.h firmware\bottle_camera\settings.h
+
+`settings.h` is ignored by git, so your Wi-Fi password and the bottle secret stay on your PC and are never
+pushed. Never type real values into `settings_example.h`: that one is in the repository.
 
 1. Find the laptop's address: run `ipconfig` and look for **IPv4 Address** under **Wireless LAN adapter Wi-Fi**.
 2. Open `bottle_main.ino`, click the `settings.h` tab, and fill in the Wi-Fi name, Wi-Fi password, server address and

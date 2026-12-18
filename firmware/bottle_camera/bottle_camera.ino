@@ -1,7 +1,7 @@
 /*
   MediCue bottle - code for the ESP32-CAM
   Board in Arduino IDE : "AI Thinker ESP32-CAM"
-  First change settings.h (the second tab).
+  First copy settings_example.h to settings.h, then change it (the second tab).
 
   Waits for a pulse from the main ESP32 (D13 -> 1k -> IO13), takes one photo of all 4 slots and sends it
   to the MediCue server.

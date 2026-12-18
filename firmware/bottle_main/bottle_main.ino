@@ -2,7 +2,7 @@
   MediCue bottle - code for the main ESP32
   Board in Arduino IDE : "ESP32 Dev Module"
   Library              : Arduino_JSON (by Arduino)
-  First change settings.h (the second tab).
+  First copy settings_example.h to settings.h, then change it (the second tab).
 
   Wiring: D33, D25, D26, D27 -> LED 1, 2, 3, 4     D23 -> buzzer transistor
           D13 -> 1k -> camera IO13                 no reed switch
