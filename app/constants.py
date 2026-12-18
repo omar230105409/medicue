@@ -51,6 +51,8 @@ NOTIFICATION_TYPES = (
     "wrong_slot",
     "strip_unreadable",
     "possible_double_dose",
+    "caregiver_invite",
+    "caregiver_accepted",
 )
 NotificationType = Literal[
     "dose_due",
@@ -62,7 +64,12 @@ NotificationType = Literal[
     "wrong_slot",
     "strip_unreadable",
     "possible_double_dose",
+    "caregiver_invite",
+    "caregiver_accepted",
 ]
+
+CAREGIVER_LINK_STATUSES = ("pending", "accepted")  # migration 0012
+CaregiverLinkStatus = Literal["pending", "accepted"]
 
 # Camera (migration 0006). See docs/CAMERA_VISION_PLAN.md and computer_vision/README.md.
 VERIFIED_BY = ("camera", "device", "app", "auto")  # device = the drawer/lid rule without the camera

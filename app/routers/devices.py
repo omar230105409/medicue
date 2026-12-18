@@ -7,8 +7,9 @@ from app.core.deps import get_current_user
 from app.core.rate_limit import PAIR_LIMIT, limiter
 from app.database import get_db
 from app.models import User
+from app.schemas.camera import CameraTestOut
 from app.schemas.device import DeviceOut, DevicePairRequest, DeviceUpdate, SlotAssign, SlotOut, SlotRefill
-from app.services import device_service
+from app.services import camera_test_service, device_service
 
 router = APIRouter(prefix="/devices", tags=["devices"])
 
@@ -55,6 +56,22 @@ def unpair_device(
 ):
     """Unpair the bottle. Its slots are emptied and their schedules stopped."""
     device_service.unpair_device(db, user, device_id)
+
+
+@router.get(
+    "/{device_id}/camera-test",
+    response_model=CameraTestOut,
+    responses={503: {"description": "VISION_NOT_READY or STORAGE_UNAVAILABLE."}},
+)
+def camera_test(
+    device_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """The bottle's newest photo with an outline around each slot and each pill found in it. For trying
+    out the camera: it never changes a dose."""
+    return camera_test_service.camera_test(db, user, device_id, base_url=str(request.base_url))
 
 
 @router.get("/{device_id}/slots", response_model=list[SlotOut])

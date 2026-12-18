@@ -115,6 +115,21 @@ strip bubbles up. Real-drawer accuracy is still to be measured (`training/evalua
 Keep the camera's JPEG quality at 85 or more and its LED and exposure fixed (model 3 card, "Independent
 checks").
 
+### First real drawer photos (16 Dec 2026)
+
+Amr's 10 photos from the cardboard drawer prototype (no markers yet, so the slots were guessed as 4 equal
+columns), each counted per column by both counters:
+
+| Strip side | OpenCV baseline | Model 4 (`onnx`) |
+|---|---|---|
+| Bubbles up | over-counts pills (photo 1: 7 for 6) | right or within 1 (photo 1: 6 pills, 4 empty, exact) |
+| Foil up | about twice the real pills | calls sealed pockets empty |
+
+So the server uses model 4 (`VISION_COUNTER=onnx`); OpenCV stays only for the simulator's drawn photos.
+Foil-up counts stay capped below the decision threshold, so the patient is asked. Before `CAMERA_MODE=on`:
+glue in the markers (the real dividers are not equal columns, so a strip can fall across two guessed
+slots), and label these photos plus more foil-up ones for the next training round.
+
 ## Deploying a model
 
 1. Train and export it (training/README.md); you get `model.onnx` and `model_card.md`.

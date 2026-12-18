@@ -341,6 +341,9 @@ class Caregiver(Base):
     __table_args__ = (
         UniqueConstraint("patient_id", "caregiver_id", name="caregivers_patient_id_caregiver_id_key"),
         CheckConstraint("patient_id <> caregiver_id", name="caregivers_check"),
+        CheckConstraint(
+            "status = ANY (ARRAY['pending'::text, 'accepted'::text])", name="caregivers_status_check"
+        ),  # migration 0012
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), **UUID_PK)
@@ -351,6 +354,11 @@ class Caregiver(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE")
     )
     notify_on_missed: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    # Migration 0012: a new link is 'pending' until the caregiver accepts it. Rows from before 0012
+    # are 'accepted'. Only accepted links give access to the patient's data or send alerts.
+    status: Mapped[str] = mapped_column(Text, server_default=text("'accepted'::text"))
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     patient: Mapped[User] = relationship(foreign_keys=[patient_id])
     caregiver: Mapped[User] = relationship(foreign_keys=[caregiver_id])
@@ -362,8 +370,9 @@ class Notification(Base):
         CheckConstraint(
             "type = ANY (ARRAY['dose_due'::text, 'dose_missed'::text, 'low_supply'::text, "
             "'device_offline'::text, 'caregiver_missed'::text, 'dose_unconfirmed'::text, 'wrong_slot'::text, "
-            "'strip_unreadable'::text, 'possible_double_dose'::text])",
-            name="notifications_type_check",  # extended in migration 0006
+            "'strip_unreadable'::text, 'possible_double_dose'::text, 'caregiver_invite'::text, "
+            "'caregiver_accepted'::text])",
+            name="notifications_type_check",  # extended in migrations 0006 and 0012
         ),
         Index("idx_notifications_user", "user_id", text("created_at DESC")),
         Index("idx_notifications_unpushed", "created_at", postgresql_where=text("pushed_at IS NULL")),  # 0008

@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.core.rate_limit import limiter
 from app.exceptions import BadRequest
-from app.models import Caregiver, CaregiverInvite
+from app.models import Caregiver, CaregiverInvite, Notification
 from app.services import caregiver_service
 from tests.conftest import PASSWORD, make_user
 
@@ -121,6 +121,18 @@ def test_wrong_code(client, carer_headers):
 @pytest.mark.parametrize("code", ["ABC", "A" * 21])
 def test_code_length_is_checked(client, carer_headers, code):
     assert accept(client, carer_headers, code).status_code == 422
+
+
+def test_a_code_link_starts_accepted_and_tells_the_patient(
+    db, client, user, auth_headers, carer, carer_headers
+):
+    """Typing the patient's code is the caregiver's consent (migration 0012): no pending invite to answer."""
+    assert accept(client, carer_headers, invite(client, auth_headers)["code"]).status_code == 201
+    link = db.scalar(select(Caregiver).where(Caregiver.caregiver_id == carer.id))
+    assert link.status == "accepted" and link.accepted_at is not None
+    kinds = {n.type: n.user_id for n in db.scalars(select(Notification))}
+    assert kinds == {"caregiver_accepted": user.id}
+    assert client.get(f"{CAREGIVERS}/invites", headers=carer_headers).json() == []
 
 
 def test_you_cannot_accept_your_own_code(client, auth_headers):

@@ -43,7 +43,9 @@ def add_caregiver(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Share your dose data with an existing account, found by email. Limited to 10 per minute."""
+    """Invite an existing account, found by email, to see your doses. The link starts 'pending' and the
+    caregiver gets a caregiver_invite notification; nothing is shared until they accept. Limited to 10
+    per minute."""
     link = caregiver_service.add_caregiver(db, user, body.email, body.notify_on_missed)
     db.commit()
     return link
@@ -51,14 +53,30 @@ def add_caregiver(
 
 @router.get("", response_model=list[CaregiverOut])
 def list_caregivers(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """The people who can see your doses."""
+    """Your caregivers, with pending invites (status 'pending') that they have not accepted yet."""
     return caregiver_service.list_caregivers(db, user.id)
 
 
 @router.get("/patients", response_model=list[PatientLinkOut])
 def list_patients(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """The patients whose doses you can see."""
+    """The patients whose doses you can see (accepted links only)."""
     return caregiver_service.list_patients(db, user.id)
+
+
+@router.get("/invites", response_model=list[PatientLinkOut])
+def list_invites(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Invites from patients that wait for you to accept (POST /caregivers/{link_id}/accept) or
+    decline (DELETE /caregivers/{link_id})."""
+    return caregiver_service.list_invites(db, user.id)
+
+
+@router.post("/{link_id}/accept", response_model=PatientLinkOut)
+def accept_link(link_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The invited caregiver accepts. Only the caregiver of the link can; for anyone else it is 404.
+    Accepting twice is harmless. The patient gets a caregiver_accepted notification."""
+    link = caregiver_service.accept_link(db, user, link_id)
+    db.commit()
+    return link
 
 
 @router.get("/patients/{patient_id}/doses/today", response_model=list[DoseOut])
@@ -197,6 +215,7 @@ def update_link(
 
 @router.delete("/{link_id}", status_code=http_status.HTTP_204_NO_CONTENT)
 def remove_link(link_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Either side ends the link; the caregiver loses access at once."""
+    """Either side ends the link; the caregiver loses access at once. On a pending link this declines
+    (caregiver) or cancels (patient) the invite."""
     caregiver_service.remove_link(db, user, link_id)
     db.commit()

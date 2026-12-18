@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app import jobs
 from app.config import settings
 from app.database import engine
-from app.models import Notification, PushToken, User
+from app.models import Caregiver, Notification, PushToken, User
 from app.services import notification_service, push_sender, push_service
 from app.services.push_sender import (
     FCM_SCOPE,
@@ -358,6 +358,37 @@ def test_no_caregiver_push_once_the_link_is_gone(db):
     sender = FakeSender()
     assert push_service.dispatch_pending(db, sender) == {"unlinked": 1}
     assert sender.sent == [] and notification.pushed_at is not None
+
+
+def test_a_pending_caregiver_gets_only_the_invite(db):
+    """Migration 0012: until the caregiver accepts, alerts about the patient are not pushed to them."""
+    patient, caregiver = make_user(db, "nour@example.com"), make_user(db, "aunt@example.com")
+    db.add(Caregiver(patient_id=patient.id, caregiver_id=caregiver.id, status="pending"))
+    db.flush()
+    push_service.register_token(db, caregiver.id, PHONE_B, "android")
+    missed = notify(db, caregiver, key="caregiver_missed:7:x", type="caregiver_missed", patient_id=patient.id)
+    invite = notify(
+        db,
+        caregiver,
+        key="caregiver_invite:7",
+        type="caregiver_invite",
+        patient_id=patient.id,
+        details={"patient_name": "Nour"},
+    )
+    sender = FakeSender()
+    counts = push_service.dispatch_pending(db, sender)
+    assert counts["unlinked"] == 1 and counts["pushed"] == 1
+    assert missed.pushed_at is not None and invite.pushed_at is not None
+    [(token, message)] = sender.sent
+    assert token == PHONE_B
+    assert message.title == "Caregiver invite"
+    assert "Nour" not in message.body and "accept" in message.body
+
+
+def test_caregiver_pushes_have_their_own_words():
+    for type in ("caregiver_invite", "caregiver_accepted"):
+        assert push_service.TITLES[type]
+    assert "Nour" not in push_service.BODIES["caregiver_accepted"]
 
 
 def test_phones_not_seen_for_a_login_lifetime_are_forgotten(db, user):

@@ -24,6 +24,7 @@ class Alignment:
     image: np.ndarray | None
     markers_found: tuple[int, ...]
     error: str | None = None
+    homography: np.ndarray | None = None  # photo pixels -> canonical pixels, when aligned
 
     @property
     def ok(self) -> bool:
@@ -74,4 +75,4 @@ def align_drawer(image: np.ndarray, layout: DrawerLayout) -> Alignment:
     warped = cv2.warpPerspective(
         image, homography, (layout.width, layout.height), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0)
     )
-    return Alignment(warped, ids)
+    return Alignment(warped, ids, homography=homography)

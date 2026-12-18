@@ -48,6 +48,8 @@ TITLES = {
     "wrong_slot": "Check your medicine",
     "strip_unreadable": "Check the strip",
     "possible_double_dose": "Possible double dose",
+    "caregiver_invite": "Caregiver invite",
+    "caregiver_accepted": "Caregiver added",
 }
 
 # Push text names neither the medicine nor the patient: a push can show on a locked phone, and a
@@ -62,10 +64,12 @@ BODIES = {
     "wrong_slot": "That may not be the medicine that's due. Open MediCue to check.",
     "strip_unreadable": "A strip couldn't be read. Open MediCue to see what to do.",
     "possible_double_dose": "More than one dose may have left the bottle. Open MediCue for details.",
+    "caregiver_accepted": "Your caregiver accepted your invite. Open MediCue for details.",
 }
 CAREGIVER_BODIES = {
     "caregiver_missed": "One of your patients missed a dose. Open MediCue for details.",
     "possible_double_dose": "One of your patients may have taken a double dose. Open MediCue for details.",
+    "caregiver_invite": "Someone asked you to be their caregiver. Open MediCue to accept or decline.",
 }
 GENERIC_BODY = "You have a new alert. Open MediCue for details."
 CAREGIVER_GENERIC_BODY = "There's a new alert about one of your patients. Open MediCue for details."
@@ -164,6 +168,13 @@ def _send_to_phones(
 # ---------------------------------------------------------------- the job
 
 
+def _link_allows(status: str | None, notification_type: str) -> bool:
+    """Whether a caregiver with this link status (None = no link) may get a push about the patient."""
+    if status is None:
+        return False
+    return status == "accepted" or notification_type == "caregiver_invite"
+
+
 def dispatch_pending(
     db: Session,
     sender: PushSender,
@@ -198,16 +209,19 @@ def dispatch_pending(
     ):
         phones[token.user_id].append(token)
     patient_ids = {n.patient_id for n in waiting if n.patient_id is not None}
-    linked = (
-        set(
-            db.execute(
-                select(Caregiver.patient_id, Caregiver.caregiver_id).where(
+    # (patient, caregiver) -> link status. A pending link only lets its own invite through: alerts about a
+    # patient need an accepted link (migration 0012).
+    links = (
+        {
+            (patient_id, caregiver_id): status
+            for patient_id, caregiver_id, status in db.execute(
+                select(Caregiver.patient_id, Caregiver.caregiver_id, Caregiver.status).where(
                     Caregiver.patient_id.in_(patient_ids)
                 )
             ).tuples()
-        )
+        }
         if patient_ids
-        else set()
+        else {}
     )
     too_old = now - timedelta(minutes=settings.push_max_age_minutes)
 
@@ -223,11 +237,10 @@ def dispatch_pending(
             notification.pushed_at = now
             counts["too_old"] += 1
             continue
-        if (
-            notification.patient_id is not None
-            and (notification.patient_id, notification.user_id) not in linked
+        if notification.patient_id is not None and not _link_allows(
+            links.get((notification.patient_id, notification.user_id)), notification.type
         ):
-            notification.pushed_at = now  # the caregiver link was removed meanwhile
+            notification.pushed_at = now  # the caregiver link was removed meanwhile, or isn't accepted
             counts["unlinked"] += 1
             continue
         tokens = phones[notification.user_id]

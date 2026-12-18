@@ -17,3 +17,6 @@ var/
 # Trained models: share the file outside git (see computer_vision/README.md, Deploying a model)
 computer_vision/models/*.onnx
 computer_vision/models/*.pt
+
+# ESP32 firmware: the real config holds the bottle secret
+firmware/**/config.h
