@@ -142,14 +142,40 @@ def test_you_cannot_accept_your_own_code(client, auth_headers):
     assert response.json()["code"] == "CANNOT_ADD_SELF"
 
 
-def test_an_existing_caregiver_gets_409_and_the_code_stays_usable(
+def test_the_code_accepts_an_invite_the_same_person_is_already_waiting_on(
     db, client, user, auth_headers, carer, carer_headers
 ):
+    """Invited by email, then given the code before opening the invite.
+
+    Typing the code is the same consent, so it accepts the link that is waiting. Refusing with
+    "already your caregiver" left them stuck for good: the pending link gave no access, and the
+    code was never used up, so trying again changed nothing.
+    """
     caregiver_service.add_caregiver(db, user, carer.email)
     db.commit()
     code = invite(client, auth_headers)["code"]
 
     response = accept(client, carer_headers, code)
+
+    assert response.status_code == 201
+    assert response.json()["status"] == "accepted"
+    links = db.scalars(select(Caregiver)).all()
+    assert len(links) == 1
+    assert links[0].status == "accepted"
+    assert db.scalar(select(CaregiverInvite)).used_at is not None
+
+
+def test_an_accepted_caregiver_gets_409_and_the_code_stays_usable(
+    db, client, user, auth_headers, carer, carer_headers
+):
+    """Already a caregiver: the code is somebody else's, so it must survive being typed here."""
+    link = caregiver_service.add_caregiver(db, user, carer.email)
+    caregiver_service.accept_link(db, carer, link.id)
+    db.commit()
+    code = invite(client, auth_headers)["code"]
+
+    response = accept(client, carer_headers, code)
+
     assert response.status_code == 409
     assert response.json()["code"] == "ALREADY_LINKED"
     assert db.scalar(select(CaregiverInvite)).used_at is None

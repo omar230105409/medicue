@@ -94,4 +94,8 @@ def test_server_without_the_vision_packages(client, db, auth_headers, device, st
     monkeypatch.setattr(camera_service, "get_counter", missing)
     response = client.get(url(device), headers=auth_headers)
     assert (response.status_code, response.json()["code"]) == (503, "VISION_NOT_READY")
-    assert "requirements-worker.txt" in response.json()["detail"]
+    # What the operator must install belongs in the log, not in a patient's error message: the
+    # same path also reports a missing model file, whose text names the server's filesystem.
+    detail = response.json()["detail"]
+    assert "requirements-worker.txt" not in detail
+    assert detail == "The camera test isn't available right now. Try again later."

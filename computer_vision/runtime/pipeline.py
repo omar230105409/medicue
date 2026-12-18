@@ -113,6 +113,12 @@ def find_slot_pockets(aligned: np.ndarray, slot: SlotRect, counter: PocketCounte
     ]
 
 
+# A bottle photo is a few megapixels. A small JPEG can still decode to an enormous image (a
+# 10 x 65535 strip costs little to send), so cap the decoded size: without it one odd photo can
+# take the whole process down with it.
+MAX_PIXELS = 40_000_000
+
+
 def decode_jpeg(jpeg: bytes) -> tuple[np.ndarray | None, str | None]:
     """BGR image, or None and the reason."""
     if not isinstance(jpeg, bytes | bytearray | memoryview) or bytes(jpeg[:3]) != JPEG_MAGIC:
@@ -120,6 +126,8 @@ def decode_jpeg(jpeg: bytes) -> tuple[np.ndarray | None, str | None]:
     image = cv2.imdecode(np.frombuffer(jpeg, dtype=np.uint8), cv2.IMREAD_COLOR)
     if image is None or image.size == 0:
         return None, "decode failed"
+    if image.shape[0] * image.shape[1] > MAX_PIXELS:
+        return None, "photo too large"
     return image, None
 
 

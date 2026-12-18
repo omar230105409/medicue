@@ -92,9 +92,17 @@ def _guess_slots(
 ) -> tuple[np.ndarray, tuple[SlotRect, ...], np.ndarray]:
     """The photo at about drawer size, cut into equal columns, and the matrix back to photo pixels."""
     height, width = image.shape[:2]
-    scale = layout.width / width
-    view = cv2.resize(image, (layout.width, max(1, round(height * scale))), interpolation=cv2.INTER_AREA)
-    column = layout.width // len(layout.slots)
+    # Never upscale: a tall thin photo would otherwise be blown up to the layout's width and
+    # cost gigabytes. Shrinking is what this is for.
+    scale = min(1.0, layout.width / width)
+    view = cv2.resize(
+        image,
+        (max(1, round(width * scale)), max(1, round(height * scale))),
+        interpolation=cv2.INTER_AREA,
+    )
+    # From the view's own width, not the layout's: the view is only resized down to the
+    # layout width, never up, so the two are not always the same.
+    column = max(1, view.shape[1] // len(layout.slots))
     slots = tuple(
         SlotRect(slot.slot_number, index * column, 0, column, view.shape[0])
         for index, slot in enumerate(sorted(layout.slots, key=lambda item: item.x))

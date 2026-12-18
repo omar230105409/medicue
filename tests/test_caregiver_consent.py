@@ -67,6 +67,33 @@ def test_caregiver_gets_invite_notification_and_list(client, db, user, carer, in
     assert note["message"] == "Mona Patient asked you to be their caregiver. Accept or decline."
 
 
+def test_a_waiting_invite_does_not_show_the_patients_phone_number(client, db, user, carer, invite):
+    """A pending link is meant to give no more than no link at all.
+
+    One wrong character in the email sends the invite to a stranger, and a stranger who never
+    accepts (or who declines) should not come away with the patient's phone number.
+    """
+    user.phone_number = "+201234567890"
+    db.commit()
+    headers = login(client, carer)
+
+    waiting = client.get(f"{CAREGIVERS}/invites", headers=headers).json()[0]
+
+    assert set(waiting["patient"]) == {"id", "full_name", "email"}
+    assert "+201234567890" not in str(waiting)
+
+    # The same link through PATCH, the other way a caregiver can read it back.
+    patched = client.patch(
+        f"{CAREGIVERS}/{invite['id']}", headers=headers, json={"notify_on_missed": False}
+    ).json()
+    assert "phone_number" not in patched["patient"]
+
+    # Once accepted, the patient has chosen them and contact details are shared.
+    client.post(f"{CAREGIVERS}/{invite['id']}/accept", headers=headers)
+    linked = client.get(f"{CAREGIVERS}/patients", headers=headers).json()[0]
+    assert linked["patient"]["phone_number"] == "+201234567890"
+
+
 @pytest.mark.parametrize("path", ["/doses/today", "/doses", "/adherence"])
 def test_pending_invite_gives_no_access(client, user, carer, invite, path):
     response = client.get(f"{CAREGIVERS}/patients/{user.id}{path}", headers=login(client, carer))

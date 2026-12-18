@@ -73,6 +73,25 @@ class PatientLinkOut(BaseModel):
     patient: PersonOut
 
 
+class PatientInviteOut(BaseModel):
+    """An invite the caregiver has not accepted yet.
+
+    Only the patient's name and email, never their phone number or timezone: until the caregiver
+    accepts, a pending link is meant to give no more than no link at all. One mistyped character in
+    the email sends the invite to a stranger, and a stranger who declines should still learn nothing
+    beyond who asked.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID = Field(description="Link id, for POST /caregivers/{link_id}/accept or DELETE to decline.")
+    notify_on_missed: bool
+    status: CaregiverLinkStatus = Field(description="Always 'pending' here.")
+    created_at: datetime | None = Field(description="When the invite was sent.")
+    accepted_at: datetime | None
+    patient: CaregiverPersonOut
+
+
 class InviteOut(BaseModel):
     code: str = Field(description="Give this to the caregiver, e.g. ABCD-EFGH. Shown only now.")
     expires_at: datetime = Field(description="The code works until then (48 hours) and only once.")

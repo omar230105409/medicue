@@ -1199,6 +1199,9 @@
               }
             }
           },
+          "429": {
+            "description": "Too many camera tests."
+          },
           "503": {
             "description": "VISION_NOT_READY or STORAGE_UNAVAILABLE."
           },
@@ -2795,7 +2798,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/PatientLinkOut"
+                    "$ref": "#/components/schemas/PatientInviteOut"
                   },
                   "type": "array",
                   "title": "Response List Invites Api V1 Caregivers Invites Get"
@@ -3527,6 +3530,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/PatientLinkOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PatientInviteOut"
                     }
                   ],
                   "title": "Response Update Link Api V1 Caregivers  Link Id  Patch"
@@ -6020,6 +6026,68 @@
           "pairing_code"
         ],
         "title": "PairingCodeIn"
+      },
+      "PatientInviteOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "Link id, for POST /caregivers/{link_id}/accept or DELETE to decline."
+          },
+          "notify_on_missed": {
+            "type": "boolean",
+            "title": "Notify On Missed"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted"
+            ],
+            "title": "Status",
+            "description": "Always 'pending' here."
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At",
+            "description": "When the invite was sent."
+          },
+          "accepted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "patient": {
+            "$ref": "#/components/schemas/CaregiverPersonOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "notify_on_missed",
+          "status",
+          "created_at",
+          "accepted_at",
+          "patient"
+        ],
+        "title": "PatientInviteOut",
+        "description": "An invite the caregiver has not accepted yet.\n\nOnly the patient's name and email, never their phone number or timezone: until the caregiver\naccepts, a pending link is meant to give no more than no link at all. One mistyped character in\nthe email sends the invite to a stranger, and a stranger who declines should still learn nothing\nbeyond who asked."
       },
       "PatientLinkOut": {
         "properties": {

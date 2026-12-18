@@ -227,7 +227,16 @@ def accept_invite(db: Session, caregiver: User, code: str, now: datetime | None 
     if invite.patient_id == caregiver.id:
         raise BadRequest("You cannot add yourself as a caregiver.", code="CANNOT_ADD_SELF")
     patient = db.get(User, invite.patient_id)
-    link = _link(db, patient, caregiver, accepted=True)
+    existing = _existing_link(db, invite.patient_id, caregiver.id)
+    if existing is not None and existing.status == PENDING:
+        # The patient had already invited them by email and that invite is still waiting. Typing the
+        # code is the same consent, so accept that link instead of refusing with "already your
+        # caregiver", which left them stuck: the link gave no access and the code was never used.
+        link = accept_link(db, caregiver, existing.id)
+    else:
+        # An accepted link still refuses, and _link leaves the code unused, so a code typed by the
+        # wrong person (or twice) is not burned.
+        link = _link(db, patient, caregiver, accepted=True)
     invite.used_at = now
     invite.used_by = caregiver.id
     db.flush()

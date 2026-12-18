@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Path, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
-from app.core.rate_limit import PAIR_LIMIT, limiter
+from app.core.rate_limit import CAMERA_TEST_LIMIT, PAIR_LIMIT, limiter, user_key
 from app.database import get_db
 from app.models import User
 from app.schemas.camera import CameraTestOut
@@ -61,8 +61,14 @@ def unpair_device(
 @router.get(
     "/{device_id}/camera-test",
     response_model=CameraTestOut,
-    responses={503: {"description": "VISION_NOT_READY or STORAGE_UNAVAILABLE."}},
+    responses={
+        429: {"description": "Too many camera tests."},
+        503: {"description": "VISION_NOT_READY or STORAGE_UNAVAILABLE."},
+    },
 )
+# Reading a photo with the model costs CPU and holds a database connection, so this is limited
+# per account, not per address: one phone on a loop must not take the API down for everyone.
+@limiter.limit(CAMERA_TEST_LIMIT, key_func=user_key)
 def camera_test(
     device_id: uuid.UUID,
     request: Request,

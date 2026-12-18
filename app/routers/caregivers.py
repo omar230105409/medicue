@@ -19,6 +19,7 @@ from app.schemas.caregiver import (
     CaregiverUpdate,
     InviteAccept,
     InviteOut,
+    PatientInviteOut,
     PatientLinkOut,
 )
 from app.schemas.dose import AdherenceOut, DoseOut
@@ -28,10 +29,16 @@ from app.services import caregiver_service, dose_service, report_service
 router = APIRouter(prefix="/caregivers", tags=["caregivers"])
 
 
-def _link_view(user: User, link: Caregiver) -> CaregiverOut | PatientLinkOut:
-    """The link from the caller's side: the patient sees the caregiver and vice versa."""
+def _link_view(user: User, link: Caregiver) -> CaregiverOut | PatientLinkOut | PatientInviteOut:
+    """The link from the caller's side: the patient sees the caregiver and vice versa.
+
+    A caregiver who has not accepted yet sees less of the patient (no phone number): until they
+    accept, the link is meant to give them no more than no link would.
+    """
     if link.patient_id == user.id:
         return CaregiverOut.model_validate(link)
+    if link.status != "accepted":
+        return PatientInviteOut.model_validate(link)
     return PatientLinkOut.model_validate(link)
 
 
@@ -63,7 +70,7 @@ def list_patients(user: User = Depends(get_current_user), db: Session = Depends(
     return caregiver_service.list_patients(db, user.id)
 
 
-@router.get("/invites", response_model=list[PatientLinkOut])
+@router.get("/invites", response_model=list[PatientInviteOut])
 def list_invites(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Invites from patients that wait for you to accept (POST /caregivers/{link_id}/accept) or
     decline (DELETE /caregivers/{link_id})."""
@@ -200,7 +207,7 @@ def accept_invite(
     return link
 
 
-@router.patch("/{link_id}", response_model=CaregiverOut | PatientLinkOut)
+@router.patch("/{link_id}", response_model=CaregiverOut | PatientLinkOut | PatientInviteOut)
 def update_link(
     link_id: uuid.UUID,
     body: CaregiverUpdate,

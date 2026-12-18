@@ -23,6 +23,7 @@ INVITE_LIMIT = "10/minute"  # invite codes, per account
 ACCEPT_INVITE_LIMIT = "10/minute"  # invite-code guessing
 FORGOT_PASSWORD_LIMIT = "5/minute"  # email bombing (also at most 3 codes per account per hour)
 RESET_PASSWORD_LIMIT = "10/minute"  # reset-code guessing (codes also die after 5 misses)
+CAMERA_TEST_LIMIT = "10/minute"  # reads a photo with the model: CPU and a database connection
 SNAPSHOT_LIMIT = "10/minute"  # photo uploads, per bottle (one photo per drawer close is far below this)
 PUSH_TEST_LIMIT = "5/minute"  # test pushes cost FCM quota, per account
 PUSH_TOKEN_LIMIT = "30/minute"  # phone registration / removal, per account (the app needs a few per login)

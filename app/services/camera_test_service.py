@@ -67,12 +67,13 @@ def camera_test(db: Session, user: User, device_id: uuid.UUID, base_url: str = "
     except storage.StorageError as exc:
         raise snapshot_service.StorageUnavailable("Photo storage is unavailable. Try again later.") from exc
     except ImportError as exc:
-        raise VisionNotReady(
-            "The server can't read photos yet: run pip install -r requirements-worker.txt and restart it."
-        ) from exc
+        # What the operator must do is in the log; the patient only needs to know it is not them.
+        logger.error("camera test needs the vision packages: pip install -r requirements-worker.txt")
+        raise VisionNotReady("The camera test isn't available right now. Try again later.") from exc
     except (FileNotFoundError, ValueError) as exc:  # model file missing, unknown drawer layout
+        # The reason names the model's path on the server, so it stays in the log.
         logger.exception("camera test of device %s failed", device.id)
-        raise VisionNotReady(f"The server can't read photos: {exc}") from exc
+        raise VisionNotReady("The camera test isn't available right now. Try again later.") from exc
 
     url, expires_at = snapshot_service.photo_link(snapshot, base_url)
     medicines = {slot.slot_number: slot.medicine.name for slot in device.slots if slot.medicine}
