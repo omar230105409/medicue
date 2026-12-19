@@ -3,9 +3,9 @@
 import uuid
 from datetime import datetime, time
 
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
-from app.constants import EventType
+from app.constants import DeviceEventType
 
 
 class DeviceSettingsOut(BaseModel):
@@ -23,6 +23,9 @@ class DeviceDoseOut(BaseModel):
     scheduled_at: datetime
     window_end: datetime = Field(description="After this the dose counts as missed; stop reminding.")
     pills: int
+    snoozed_until: datetime | None = Field(
+        None, description="The patient snoozed this reminder in the app: don't buzz again before this."
+    )
 
 
 class DeviceScheduleOut(BaseModel):
@@ -34,12 +37,32 @@ class DeviceScheduleOut(BaseModel):
         description="Unpaired and no valid code (never set, or cancelled after 5 wrong tries): "
         "generate a new 6-digit code, show it on the OLED and POST it to /device-api/pairing-code.",
     )
+    camera_active: bool = Field(
+        False,
+        description="Take a photo after every drawer close and POST it to /device-api/snapshots. False when "
+        "the server's camera mode is off, the camera is switched off for this bottle, or the owner has not "
+        "allowed photos.",
+    )
 
 
 class DeviceEventIn(BaseModel):
-    slot_number: int | None = Field(None, ge=1, le=32)
-    type: EventType
+    slot_number: int | None = Field(
+        None,
+        ge=1,
+        le=32,
+        description="Required for slot_opened / slot_closed; must be null for drawer_opened / drawer_closed "
+        "(the drawer bottle has one drawer for all slots).",
+    )
+    type: DeviceEventType
     occurred_at: AwareDatetime = Field(description="Real time on the bottle, with timezone (UTC 'Z').")
+
+    @model_validator(mode="after")
+    def _slot_number_fits_type(self) -> "DeviceEventIn":
+        if self.type in ("drawer_opened", "drawer_closed") and self.slot_number is not None:
+            raise ValueError(f"{self.type} has no slot_number (one drawer holds every slot)")
+        if self.type in ("slot_opened", "slot_closed") and self.slot_number is None:
+            raise ValueError(f"{self.type} needs a slot_number")
+        return self
 
 
 class DeviceEventsBatch(BaseModel):

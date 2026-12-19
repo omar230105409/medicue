@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 
 import '../services/app_session.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/google_sign_in_button.dart';
 import '../widgets/ui_helpers.dart';
 import 'home_router.dart';
 import 'register_page.dart';
 import 'password_pages.dart';
 import 'splash_page.dart';
+import '../l10n/tr.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -90,16 +92,16 @@ class _LoginPageState extends State<LoginPage> {
                 // Logo
 
                 const Center(
-                  child: DoseLogo(height: 105),
+                  child: MediCueLogo(height: 105),
                 ),
 
                 const SizedBox(height: 25),
 
                 // Title
 
-                const Center(
+                Center(
                   child: Text(
-                    'Welcome Back',
+                    tr('Welcome Back'),
                     style: TextStyle(
                       fontSize: 27,
                       fontWeight: FontWeight.bold,
@@ -110,9 +112,9 @@ class _LoginPageState extends State<LoginPage> {
 
                 const SizedBox(height: 8),
 
-                const Center(
+                Center(
                   child: Text(
-                    'Sign in to your account',
+                    tr('Sign in to your account'),
                     style: TextStyle(
                       fontSize: 15,
                       color: AppColors.textGrey,
@@ -129,7 +131,7 @@ class _LoginPageState extends State<LoginPage> {
                 const SizedBox(height: 9),
 
                 CustomTextField(
-                  hint: 'Enter your email',
+                  hint: tr('Enter your email'),
                   icon: Icons.email_outlined,
                   controller: emailController,
                   keyboardType: TextInputType.emailAddress,
@@ -145,17 +147,17 @@ class _LoginPageState extends State<LoginPage> {
                 const SizedBox(height: 9),
 
                 CustomTextField(
-                  hint: 'Enter your password',
+                  hint: tr('Enter your password'),
                   icon: Icons.lock_outline,
                   controller: passwordController,
                   obscureText: hidePassword,
                   validator: (value) {
                     if (value == null || value.isEmpty) {
-                      return 'Please enter your password';
+                      return tr('Please enter your password');
                     }
 
                     if (value.length < 6) {
-                      return 'Password must be at least 6 characters';
+                      return tr('Password must be at least 6 characters');
                     }
 
                     return null;
@@ -179,11 +181,13 @@ class _LoginPageState extends State<LoginPage> {
 
                 // Remember Me and Forgot Password
 
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
 
                     Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Checkbox(
                           value: rememberMe,
@@ -195,8 +199,8 @@ class _LoginPageState extends State<LoginPage> {
                           },
                         ),
 
-                        const Text(
-                          'Remember me',
+                        Text(
+                          tr('Remember me'),
                           style: TextStyle(
                             fontSize: 13,
                             color: AppColors.textGrey,
@@ -221,8 +225,8 @@ class _LoginPageState extends State<LoginPage> {
                           passwordController.clear();
                         }
                       },
-                      child: const Text(
-                        'Forgot password?',
+                      child: Text(
+                        tr('Forgot password?'),
                         style: TextStyle(
                           color: AppColors.primary,
                           fontSize: 13,
@@ -238,7 +242,7 @@ class _LoginPageState extends State<LoginPage> {
                 // Login Button
 
                 PrimaryButton(
-                  text: 'Log In',
+                  text: tr('Log In'),
                   onPressed: login,
                   loading: loading,
                 ),
@@ -256,7 +260,7 @@ class _LoginPageState extends State<LoginPage> {
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 15),
                       child: Text(
-                        'or',
+                        tr('or'),
                         style: TextStyle(
                           color: AppColors.textGrey,
                           fontSize: 13,
@@ -274,53 +278,19 @@ class _LoginPageState extends State<LoginPage> {
 
                 // Google Button
 
-                SizedBox(
-                  width: double.infinity,
-                  height: 53,
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Google login will be available soon.',
-                          ),
-                        ),
-                      );
-                    },
-                    icon: const Icon(
-                      Icons.g_mobiledata,
-                      size: 30,
-                      color: AppColors.dark,
-                    ),
-                    label: const Text(
-                      'Continue with Google',
-                      style: TextStyle(
-                        color: AppColors.dark,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(
-                        color: AppColors.border,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                  ),
-                ),
+                GoogleSignInButton(remember: rememberMe),
 
                 const SizedBox(height: 25),
 
                 // Create Account
 
                 Center(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      const Text(
-                        "Don't have an account? ",
+                      Text(
+                        tr("Don't have an account? "),
                         style: TextStyle(
                           color: AppColors.textGrey,
                           fontSize: 13,
@@ -336,8 +306,8 @@ class _LoginPageState extends State<LoginPage> {
                             ),
                           );
                         },
-                        child: const Text(
-                          'Create Account',
+                        child: Text(
+                          tr('Create Account'),
                           style: TextStyle(
                             color: AppColors.primary,
                             fontSize: 13,

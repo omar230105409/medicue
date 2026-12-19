@@ -39,3 +39,8 @@ class Forbidden(AppError):
 class BadRequest(AppError):
     status_code = 400
     code = "BAD_REQUEST"
+
+
+class ServiceUnavailable(AppError):
+    status_code = 503
+    code = "SERVICE_UNAVAILABLE"

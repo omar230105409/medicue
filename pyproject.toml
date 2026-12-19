@@ -13,7 +13,7 @@ requires-python = ">=3.12"
 [tool.ruff]
 target-version = "py312"
 line-length = 110
-extend-exclude = [".pgdata"]
+extend-exclude = [".pgdata", "frontend", "computer_vision/training/colab_train.ipynb"]  # generated notebook, Flutter app
 
 [tool.ruff.lint]
 select = [
@@ -46,9 +46,10 @@ filterwarnings = [
 # ---------------------------------------------------------------- Coverage
 
 [tool.coverage.run]
-source = ["app", "scripts"]
+source = ["app", "scripts", "computer_vision"]
 branch = true
-omit = ["*/__main__.py"]
+# computer_vision/training/ runs on Colab/Kaggle with its own packages; CI never imports it.
+omit = ["*/__main__.py", "computer_vision/training/*"]
 
 [tool.coverage.report]
 show_missing = true

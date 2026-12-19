@@ -4,11 +4,12 @@ from fastapi import APIRouter, Depends, Path, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
-from app.core.rate_limit import PAIR_LIMIT, limiter
+from app.core.rate_limit import CAMERA_TEST_LIMIT, PAIR_LIMIT, limiter, user_key
 from app.database import get_db
 from app.models import User
+from app.schemas.camera import CameraTestOut
 from app.schemas.device import DeviceOut, DevicePairRequest, DeviceUpdate, SlotAssign, SlotOut, SlotRefill
-from app.services import device_service
+from app.services import camera_test_service, device_service
 
 router = APIRouter(prefix="/devices", tags=["devices"])
 
@@ -39,13 +40,14 @@ def get_device(device_id: uuid.UUID, user: User = Depends(get_current_user), db:
 
 
 @router.patch("/{device_id}", response_model=DeviceOut)
-def rename_device(
+def update_device(
     device_id: uuid.UUID,
     data: DeviceUpdate,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return device_service.to_out(device_service.rename_device(db, user, device_id, data.name))
+    """Rename the bottle and/or switch its camera on or off. Send only the fields that change."""
+    return device_service.to_out(device_service.update_device(db, user, device_id, data))
 
 
 @router.delete("/{device_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -54,6 +56,28 @@ def unpair_device(
 ):
     """Unpair the bottle. Its slots are emptied and their schedules stopped."""
     device_service.unpair_device(db, user, device_id)
+
+
+@router.get(
+    "/{device_id}/camera-test",
+    response_model=CameraTestOut,
+    responses={
+        429: {"description": "Too many camera tests."},
+        503: {"description": "VISION_NOT_READY or STORAGE_UNAVAILABLE."},
+    },
+)
+# Reading a photo with the model costs CPU and holds a database connection, so this is limited
+# per account, not per address: one phone on a loop must not take the API down for everyone.
+@limiter.limit(CAMERA_TEST_LIMIT, key_func=user_key)
+def camera_test(
+    device_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """The bottle's newest photo with an outline around each slot and each pill found in it. For trying
+    out the camera: it never changes a dose."""
+    return camera_test_service.camera_test(db, user, device_id, base_url=str(request.base_url))
 
 
 @router.get("/{device_id}/slots", response_model=list[SlotOut])

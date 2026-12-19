@@ -10,3 +10,18 @@ __pycache__/
 coverage.xml
 htmlcov/
 .pgdata/
+
+# Bottle photos stored locally (STORAGE_BACKEND=local)
+var/
+
+# Trained models: share the file outside git (see computer_vision/README.md, Deploying a model)
+computer_vision/models/*.onnx
+computer_vision/models/*.pt
+
+# ESP32 firmware: your filled-in copy holds the Wi-Fi password and the bottle secret.
+# Copy settings_example.h to settings.h and change that; it never leaves your PC.
+firmware/**/settings.h
+
+# Claude Code session files and MCP server config (may hold tokens)
+.claude/
+.mcp.json

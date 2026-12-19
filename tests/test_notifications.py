@@ -403,6 +403,8 @@ def test_list_newest_first_only_mine(frozen_now, client, auth_headers, feed, use
         "slot_number",
         "scheduled_at",
         "patient_id",
+        "details",
+        "message",
     }
     assert first["user_id"] == str(user.id)
     assert first["type"] == "dose_missed"
@@ -495,3 +497,98 @@ def test_read_all(frozen_now, client, auth_headers, feed, db: Session) -> None:
     assert db.get(Notification, "low_supply:middle:2026-11-26").read_at == frozen_now - timedelta(minutes=90)
     assert db.get(Notification, "dose_missed:foreign").read_at is None
     assert client.post(f"{NOTIFICATIONS}/read-all", headers=auth_headers).json() == {"marked": 0}
+
+
+# ---------------------------------------------------------------- camera notification texts
+
+
+@pytest.mark.parametrize(
+    ("type", "medicine", "slot", "patient", "expected"),
+    [
+        ("dose_unconfirmed", "Glucophage", 1, None, "Did you take your Glucophage? Tap to confirm."),
+        (
+            "wrong_slot",
+            "Concor",
+            2,
+            None,
+            "You took Concor from slot 2, but it isn't due now. Check which medicine is due.",
+        ),
+        (
+            "strip_unreadable",
+            "Glucophage",
+            1,
+            None,
+            "Turn the Glucophage strip in slot 1 bubbles up, then close the drawer.",
+        ),
+        ("possible_double_dose", "Concor", 2, None, "More Concor than one dose left the bottle. "),
+        (
+            "possible_double_dose",
+            "Concor",
+            2,
+            "patient",
+            "Your patient may have taken a double dose of Concor.",
+        ),
+        ("dose_missed", None, None, None, "You missed your medicine."),
+        ("low_supply", "Concor", None, None, "Concor is running low. Refill soon."),
+        ("dose_due", "Concor", 3, None, "It's time to take Concor in slot 3."),
+        ("caregiver_missed", "Concor", 3, "patient", "Your patient missed Concor."),
+        ("device_offline", None, None, None, "Your MediCue bottle is offline."),
+        ("something_new", None, None, None, "New notification."),
+    ],
+)
+def test_describe(type, medicine, slot, patient, expected) -> None:
+    import uuid
+
+    patient_id = uuid.uuid4() if patient else None
+    assert notification_service.describe(type, medicine, slot, patient_id).startswith(expected)
+
+
+@pytest.mark.parametrize(
+    ("details", "expected"),
+    [
+        (
+            {"due_medicine_name": "Glucophage", "due_slot_number": 1},
+            "You took Concor from slot 2, but Glucophage in slot 1 is due.",
+        ),
+        (None, "You took Concor from slot 2, but it isn't due now. Check which medicine is due."),
+        ({}, "You took Concor from slot 2, but it isn't due now. Check which medicine is due."),
+        ({"due_medicine_name": "Glucophage"}, "You took Concor from slot 2, but it isn't due now."),
+    ],
+)
+def test_describe_wrong_slot_names_the_due_medicine(details, expected) -> None:
+    assert notification_service.describe("wrong_slot", "Concor", 2, None, details).startswith(expected)
+
+
+def test_feed_includes_the_message(frozen_now, client, db, auth_headers, user: User) -> None:
+    notification_service.create_notification(
+        db, key="wrong_slot:snap:2", user_id=user.id, type="wrong_slot", medicine_name="Concor", slot_number=2
+    )
+    db.commit()
+    [note] = client.get(NOTIFICATIONS, headers=auth_headers).json()
+    assert note["message"].startswith("You took Concor from slot 2")
+    assert note["details"] is None
+
+
+def test_feed_message_uses_the_details(frozen_now, client, db, auth_headers, user: User) -> None:
+    details = {"due_medicine_name": "Glucophage", "due_slot_number": 1}
+    notification_service.create_notification(
+        db,
+        key="wrong_slot:snap:2",
+        user_id=user.id,
+        type="wrong_slot",
+        medicine_name="Concor",
+        slot_number=2,
+        details=details,
+    )
+    db.commit()
+    [note] = client.get(NOTIFICATIONS, headers=auth_headers).json()
+    assert note["message"] == "You took Concor from slot 2, but Glucophage in slot 1 is due."
+    assert note["details"] == details
+
+
+def test_mark_key_read_only_touches_unread(frozen_now, db, user: User) -> None:
+    add_note(db, user, "dose_unconfirmed:a", frozen_now)
+    notification_service.mark_key_read(db, "dose_unconfirmed:a")
+    notification_service.mark_key_read(db, "dose_unconfirmed:missing")
+    db.expire_all()
+    assert db.get(Notification, "dose_unconfirmed:a").read_at is not None

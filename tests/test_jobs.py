@@ -275,13 +275,21 @@ def test_notify_devices_offline_job_calls_service_with_session(monkeypatch, fact
     assert seen == [db]
 
 
+def test_purge_snapshots_job_calls_the_retention_service(monkeypatch, factory, db: Session) -> None:
+    seen: list[Session] = []
+    monkeypatch.setattr(jobs.snapshot_service, "purge_old_snapshots", lambda s: (seen.append(s), 2)[1])
+    assert jobs.purge_snapshots_job(factory) == 2
+    assert seen == [db]
+    assert any(spec.id == jobs.PURGE_SNAPSHOTS and spec.run_at_start for spec in jobs.JOBS)
+
+
 # ---------------------------------------------------------------- registry + worker
 
 
 def test_registry() -> None:
     by_id = {job.id: job for job in JOBS}
-    assert len(JOBS) == 3
-    assert set(by_id) == {"generate_pending_doses", "mark_missed_doses", "notify_devices_offline"}
+    assert len(JOBS) == len(by_id)  # ids are unique
+    assert {"generate_pending_doses", "mark_missed_doses", "notify_devices_offline"} <= set(by_id)
     assert by_id["generate_pending_doses"].func is generate_doses_job
     assert by_id["generate_pending_doses"].interval == timedelta(minutes=60)
     assert by_id["generate_pending_doses"].run_at_start is True
@@ -299,7 +307,7 @@ def test_build_scheduler_registers_jobs() -> None:
     assert not scheduler.running
     assert str(scheduler.timezone) == "UTC"
     jobs_by_id = {job.id: job for job in scheduler.get_jobs()}
-    assert set(jobs_by_id) == {"generate_pending_doses", "mark_missed_doses", "notify_devices_offline"}
+    assert set(jobs_by_id) == {job.id for job in JOBS}
 
     generate, missed = jobs_by_id["generate_pending_doses"], jobs_by_id["mark_missed_doses"]
     offline = jobs_by_id["notify_devices_offline"]

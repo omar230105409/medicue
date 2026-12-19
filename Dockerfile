@@ -7,15 +7,22 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install -r requirements.txt
+# Both the worker and the API read bottle photos: the worker for every one that arrives, the API
+# for the camera test screen. So the default includes numpy, OpenCV and ONNX Runtime. Build with
+# REQUIREMENTS=requirements.txt for a smaller image without the camera test.
+ARG REQUIREMENTS=requirements-vision.txt
+COPY requirements.txt requirements-vision.txt ./
+RUN pip install -r ${REQUIREMENTS}
 
 COPY alembic.ini .
 COPY alembic/ alembic/
 COPY db/ db/
 COPY app/ app/
+COPY computer_vision/ computer_vision/
 
-RUN useradd --create-home --uid 10001 medicue
+RUN useradd --create-home --uid 10001 medicue \
+    && mkdir -p /app/var/snapshots \
+    && chown -R medicue /app/var
 USER medicue
 
 EXPOSE 8000

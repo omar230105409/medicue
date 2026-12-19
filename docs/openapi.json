@@ -115,6 +115,48 @@
         }
       }
     },
+    "/api/v1/auth/google": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Google Sign In",
+        "description": "Sign in with a Google ID token; returns the same tokens as /auth/login.\n\nAn account already linked to this Google account is logged in. A password account with the same\nemail is linked once the app sends its `password` (409 GOOGLE_LINK_NEEDS_PASSWORD asks for it,\n401 BAD_CREDENTIALS if it is wrong). A new Google user needs `role` and `consent: true`; without\nthem the answer is 400 GOOGLE_SIGNUP_REQUIRED. 401 INVALID_GOOGLE_TOKEN or GOOGLE_EMAIL_UNVERIFIED;\n409 GOOGLE_ACCOUNT_MISMATCH when the email's account is linked to another Google account;\n503 GOOGLE_SIGN_IN_DISABLED (no GOOGLE_CLIENT_IDS) or GOOGLE_UNAVAILABLE. Limited to 5 per minute\nper IP, which also limits password guesses.",
+        "operationId": "google_sign_in_api_v1_auth_google_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleSignInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/refresh": {
       "post": {
         "tags": [
@@ -198,7 +240,7 @@
           "auth"
         ],
         "summary": "Forgot Password",
-        "description": "Email a 6-digit reset code (valid 15 minutes). Always 202 with the same body, so the answer\nnever reveals whether the email has an account. At most 3 codes per account per hour and\n5 requests per minute per IP. The email is sent after the response, so timing gives nothing away.",
+        "description": "Email a 6-digit reset code (valid 15 minutes). Always 202 with the same body, so the answer\nnever reveals whether the email has an account. At most 3 codes per account per hour and\n5 requests per minute per IP. The account lookup, the code and the email all happen after the\nresponse, so timing gives nothing away either.",
         "operationId": "forgot_password_api_v1_auth_forgot_password_post",
         "requestBody": {
           "content": {
@@ -420,6 +462,118 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/push-tokens": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Register Push Token",
+        "description": "Register this phone for push notifications (missed doses, caregiver alerts, ...).\n\nCall it after every login and whenever Firebase gives the app a new token. Safe to repeat. If another\naccount registered the same phone before, the phone now belongs to this account. At most 10 phones per\naccount are kept (the least recently registered are dropped).",
+        "operationId": "register_push_token_api_v1_users_me_push_tokens_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/push-tokens/{token}": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Unregister Push Token",
+        "description": "Stop push notifications on this phone. Call it before logging out. Always 204, even if the phone\nwas not registered, so a retried logout never fails.",
+        "operationId": "unregister_push_token_api_v1_users_me_push_tokens__token__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_:\\-.]{20,4096}$",
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/me/push-test": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Send Push Test",
+        "description": "Send a test push to every phone of this account right now (nothing is added to the feed).\nUse it to check the Firebase setup. Limited to 5 per minute per account.",
+        "operationId": "send_push_test_api_v1_users_me_push_test_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushTestOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PUSH_NOT_CONFIGURED: the server has no working Firebase credentials."
           }
         },
         "security": [
@@ -915,8 +1069,9 @@
         "tags": [
           "devices"
         ],
-        "summary": "Rename Device",
-        "operationId": "rename_device_api_v1_devices__device_id__patch",
+        "summary": "Update Device",
+        "description": "Rename the bottle and/or switch its camera on or off. Send only the fields that change.",
+        "operationId": "update_device_api_v1_devices__device_id__patch",
         "security": [
           {
             "HTTPBearer": []
@@ -994,6 +1149,61 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{device_id}/camera-test": {
+      "get": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "Camera Test",
+        "description": "The bottle's newest photo with an outline around each slot and each pill found in it. For trying\nout the camera: it never changes a dose.",
+        "operationId": "camera_test_api_v1_devices__device_id__camera_test_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Device Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraTestOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many camera tests."
+          },
+          "503": {
+            "description": "VISION_NOT_READY or STORAGE_UNAVAILABLE."
           },
           "422": {
             "description": "Validation Error",
@@ -1567,6 +1777,33 @@
         }
       }
     },
+    "/api/v1/doses/streak": {
+      "get": {
+        "tags": [
+          "doses"
+        ],
+        "summary": "Streak",
+        "description": "Days in a row with every dose taken: current and best (last 365 days).",
+        "operationId": "streak_api_v1_doses_streak_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreakOut"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/doses": {
       "get": {
         "tags": [
@@ -1677,7 +1914,7 @@
           "doses"
         ],
         "summary": "Take Dose",
-        "description": "Record the dose as taken now from the app: 'taken' up to 30 min after the time, then 'late'\nuntil the window closes (409 DOSE_WINDOW_CLOSED after that).",
+        "description": "Record the dose as taken from the app: 'taken' up to 30 min after the time, then 'late' until the\nwindow closes (409 DOSE_WINDOW_CLOSED after that). The body is optional: `taken_at` for a take made\noffline, `client_event_id` so a retry isn't applied twice.",
         "operationId": "take_dose_api_v1_doses__dose_id__take_post",
         "security": [
           {
@@ -1696,6 +1933,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DoseTakeIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1720,13 +1974,141 @@
         }
       }
     },
+    "/api/v1/doses/{dose_id}/snooze": {
+      "post": {
+        "tags": [
+          "doses"
+        ],
+        "summary": "Snooze Dose",
+        "description": "Snooze the reminder of a due, pending dose (at most 3 times). The bottle won't buzz again before\nsnoozed_until; the dose window doesn't move.",
+        "operationId": "snooze_dose_api_v1_doses__dose_id__snooze_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dose_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Dose Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DoseSnoozeIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DoseOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/doses/{dose_id}/confirm": {
+      "post": {
+        "tags": [
+          "doses"
+        ],
+        "summary": "Confirm Dose",
+        "description": "Answer \"Did you take it?\" for a dose with needs_confirmation (the camera or the drawer wasn't\nsure). taken=true keeps the take; taken=false makes the dose pending again while its window is open,\notherwise missed. Patient only.",
+        "operationId": "confirm_dose_api_v1_doses__dose_id__confirm_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dose_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Dose Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DoseConfirmIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DoseOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DOSE_CONFIRMATION_NOT_NEEDED: the dose isn't flagged."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/doses/{dose_id}/skip": {
       "post": {
         "tags": [
           "doses"
         ],
         "summary": "Skip Dose",
-        "description": "The patient chose not to take a pending dose.",
+        "description": "The patient chose not to take a pending dose. Optional body: `client_event_id` for safe retries.",
         "operationId": "skip_dose_api_v1_doses__dose_id__skip_post",
         "security": [
           {
@@ -1745,6 +2127,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DoseActionIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2065,13 +2464,225 @@
         }
       }
     },
+    "/api/v1/device-api/snapshots": {
+      "post": {
+        "tags": [
+          "device api (bottle)"
+        ],
+        "summary": "Upload Snapshot",
+        "description": "Upload one photo of the drawer, taken after it closed (only while /schedule says camera_active).\nThe photo is stored privately and queued for the vision worker; 202 means it was accepted.",
+        "operationId": "upload_snapshot_api_v1_device_api_snapshots_post",
+        "parameters": [
+          {
+            "name": "X-Device-Serial",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Bottle serial number",
+              "title": "X-Device-Serial"
+            },
+            "description": "Bottle serial number"
+          },
+          {
+            "name": "X-Device-Secret",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Bottle secret from the firmware",
+              "title": "X-Device-Secret"
+            },
+            "description": "Bottle secret from the firmware"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_snapshot_api_v1_device_api_snapshots_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotAccepted"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DUPLICATE_SNAPSHOT (body has snapshot_id: stop retrying), CAMERA_OFF, CAMERA_DISABLED, DEVICE_NOT_PAIRED or PHOTO_CONSENT_MISSING.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotDuplicate"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "SNAPSHOT_TOO_LARGE: larger than SNAPSHOT_MAX_BYTES (250 KB)."
+          },
+          "415": {
+            "description": "NOT_A_JPEG."
+          },
+          "429": {
+            "description": "RATE_LIMITED: more than 10 uploads a minute from this bottle."
+          },
+          "503": {
+            "description": "STORAGE_UNAVAILABLE: try again later."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/doses/{dose_id}/photos": {
+      "get": {
+        "tags": [
+          "photos"
+        ],
+        "summary": "List Dose Photos",
+        "description": "Photos the bottle took around this dose, with what the camera saw in each slot, oldest first.\nOnly the patient can see them (not caregivers). Each url works for a few minutes only; ask\nagain for fresh links. Photos are deleted after 7 days.",
+        "operationId": "list_dose_photos_api_v1_doses__dose_id__photos_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dose_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Dose Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DosePhotoOut"
+                  },
+                  "title": "Response List Dose Photos Api V1 Doses  Dose Id  Photos Get"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "DOSE_NOT_FOUND: no such dose, or it is not yours."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/snapshots/file": {
+      "get": {
+        "tags": [
+          "photos"
+        ],
+        "summary": "Get Snapshot File",
+        "description": "The photo behind a signed link, when photos are stored on the API server's disk (development).\nIn production the links point straight at the private Supabase bucket instead.",
+        "operationId": "get_snapshot_file_api_v1_snapshots_file_get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From a photo url returned by /doses/{dose_id}/photos.",
+              "title": "Token"
+            },
+            "description": "From a photo url returned by /doses/{dose_id}/photos."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The JPEG.",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "401": {
+            "description": "NOT_AUTHENTICATED (no token) or PHOTO_LINK_INVALID (forged or expired)."
+          },
+          "404": {
+            "description": "PHOTO_NOT_FOUND: deleted, or the server stores photos in Supabase."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/caregivers": {
       "get": {
         "tags": [
           "caregivers"
         ],
         "summary": "List Caregivers",
-        "description": "The people who can see your doses.",
+        "description": "Your caregivers, with pending invites (status 'pending') that they have not accepted yet.",
         "operationId": "list_caregivers_api_v1_caregivers_get",
         "responses": {
           "200": {
@@ -2100,7 +2711,7 @@
           "caregivers"
         ],
         "summary": "Add Caregiver",
-        "description": "Share your dose data with an existing account, found by email. Limited to 10 per minute.",
+        "description": "Invite an existing account, found by email, to see your doses. The link starts 'pending' and the\ncaregiver gets a caregiver_invite notification; nothing is shared until they accept. Limited to 10\nper minute.",
         "operationId": "add_caregiver_api_v1_caregivers_post",
         "requestBody": {
           "content": {
@@ -2147,7 +2758,7 @@
           "caregivers"
         ],
         "summary": "List Patients",
-        "description": "The patients whose doses you can see.",
+        "description": "The patients whose doses you can see (accepted links only).",
         "operationId": "list_patients_api_v1_caregivers_patients_get",
         "responses": {
           "200": {
@@ -2170,6 +2781,129 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/api/v1/caregivers/invites": {
+      "get": {
+        "tags": [
+          "caregivers"
+        ],
+        "summary": "List Invites",
+        "description": "Invites from patients that wait for you to accept (POST /caregivers/{link_id}/accept) or\ndecline (DELETE /caregivers/{link_id}).",
+        "operationId": "list_invites_api_v1_caregivers_invites_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PatientInviteOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Invites Api V1 Caregivers Invites Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "caregivers"
+        ],
+        "summary": "Create Invite",
+        "description": "A one-time code (valid 48 hours) to give a caregiver, who enters it at POST /caregivers/accept.\nYour older unused code stops working.",
+        "operationId": "create_invite_api_v1_caregivers_invites_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteOut"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "caregivers"
+        ],
+        "summary": "Cancel Invites",
+        "description": "Stop your unused invite code from working.",
+        "operationId": "cancel_invites_api_v1_caregivers_invites_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/caregivers/{link_id}/accept": {
+      "post": {
+        "tags": [
+          "caregivers"
+        ],
+        "summary": "Accept Link",
+        "description": "The invited caregiver accepts. Only the caregiver of the link can; for anyone else it is 404.\nAccepting twice is harmless. The patient gets a caregiver_accepted notification.",
+        "operationId": "accept_link_api_v1_caregivers__link_id__accept_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Link Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientLinkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/caregivers/patients/{patient_id}/doses/today": {
@@ -2426,6 +3160,329 @@
         }
       }
     },
+    "/api/v1/caregivers/patients/{patient_id}/reports/daily": {
+      "get": {
+        "tags": [
+          "caregivers"
+        ],
+        "summary": "Patient Daily Report",
+        "description": "A linked patient's report for one local day (the PATIENT's timezone; default: their today).",
+        "operationId": "patient_daily_report_api_v1_caregivers_patients__patient_id__reports_daily_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Patient Id"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Local day (YYYY-MM-DD). Default: today.",
+              "title": "Date"
+            },
+            "description": "Local day (YYYY-MM-DD). Default: today."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyReportOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/caregivers/patients/{patient_id}/reports/weekly": {
+      "get": {
+        "tags": [
+          "caregivers"
+        ],
+        "summary": "Patient Weekly Report",
+        "description": "A linked patient's ISO-week report (default: the patient's current week).",
+        "operationId": "patient_weekly_report_api_v1_caregivers_patients__patient_id__reports_weekly_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Patient Id"
+            }
+          },
+          {
+            "name": "week",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^\\d{4}-W\\d{2}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO week, e.g. 2026-W48. Default: the current week.",
+              "title": "Week"
+            },
+            "description": "ISO week, e.g. 2026-W48. Default: the current week."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeeklyReportOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/caregivers/patients/{patient_id}/reports": {
+      "get": {
+        "tags": [
+          "caregivers"
+        ],
+        "summary": "Patient Day Reports",
+        "description": "A linked patient's report per local day `from`..`to` (default: last 7 days; at most 92).",
+        "operationId": "patient_day_reports_api_v1_caregivers_patients__patient_id__reports_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Patient Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "First local day (YYYY-MM-DD). Default: 6 days before `to`.",
+              "title": "From"
+            },
+            "description": "First local day (YYYY-MM-DD). Default: 6 days before `to`."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last local day, inclusive (YYYY-MM-DD). Default: today.",
+              "title": "To"
+            },
+            "description": "Last local day, inclusive (YYYY-MM-DD). Default: today."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DayReportOut"
+                  },
+                  "title": "Response Patient Day Reports Api V1 Caregivers Patients  Patient Id  Reports Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/caregivers/patients/{patient_id}/streak": {
+      "get": {
+        "tags": [
+          "caregivers"
+        ],
+        "summary": "Patient Streak",
+        "description": "A linked patient's streak of days with every dose taken.",
+        "operationId": "patient_streak_api_v1_caregivers_patients__patient_id__streak_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Patient Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreakOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/caregivers/accept": {
+      "post": {
+        "tags": [
+          "caregivers"
+        ],
+        "summary": "Accept Invite",
+        "description": "Enter a patient's invite code to look after them. Limited to 10 tries per minute.",
+        "operationId": "accept_invite_api_v1_caregivers_accept_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientLinkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/caregivers/{link_id}": {
       "patch": {
         "tags": [
@@ -2473,6 +3530,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/PatientLinkOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PatientInviteOut"
                     }
                   ],
                   "title": "Response Update Link Api V1 Caregivers  Link Id  Patch"
@@ -2497,7 +3557,7 @@
           "caregivers"
         ],
         "summary": "Remove Link",
-        "description": "Either side ends the link; the caregiver loses access at once.",
+        "description": "Either side ends the link; the caregiver loses access at once. On a pending link this declines\n(caregiver) or cancels (patient) the invite.",
         "operationId": "remove_link_api_v1_caregivers__link_id__delete",
         "security": [
           {
@@ -2721,6 +3781,254 @@
           }
         }
       }
+    },
+    "/api/v1/reports/daily": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Daily",
+        "description": "One local day: counts, whether it is final, and each medicine.",
+        "operationId": "daily_api_v1_reports_daily_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Local day (YYYY-MM-DD). Default: today.",
+              "title": "Date"
+            },
+            "description": "Local day (YYYY-MM-DD). Default: today."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyReportOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/weekly": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Weekly",
+        "description": "An ISO week (Monday to Sunday): totals, each day, each medicine, and last week's adherence.",
+        "operationId": "weekly_api_v1_reports_weekly_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "week",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^\\d{4}-W\\d{2}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO week, e.g. 2026-W48. Default: the current week.",
+              "title": "Week"
+            },
+            "description": "ISO week, e.g. 2026-W48. Default: the current week."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeeklyReportOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Day By Day",
+        "description": "One report per local day `from`..`to` (default: the last 7 days; at most 92), for charts.",
+        "operationId": "day_by_day_api_v1_reports_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "First local day (YYYY-MM-DD). Default: 6 days before `to`.",
+              "title": "From"
+            },
+            "description": "First local day (YYYY-MM-DD). Default: 6 days before `to`."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last local day, inclusive (YYYY-MM-DD). Default: today.",
+              "title": "To"
+            },
+            "description": "Last local day, inclusive (YYYY-MM-DD). Default: today."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DayReportOut"
+                  },
+                  "title": "Response Day By Day Api V1 Reports Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync": {
+      "get": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "Sync",
+        "description": "Medicines, schedules and doses that changed since `since`, and doses that were deleted.",
+        "operationId": "sync_api_v1_sync_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "next_since from the previous sync (at most 30 days ago). For the first sync, load /medicines, /schedules and /doses in full, then use the server_time of that moment minus a minute.",
+              "title": "Since"
+            },
+            "description": "next_since from the previous sync (at most 30 days ago). For the first sync, load /medicines, /schedules and /doses in full, then use the server_time of that moment minus a minute."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2813,6 +4121,296 @@
         ],
         "title": "AdherenceOut"
       },
+      "Body_upload_snapshot_api_v1_device_api_snapshots_post": {
+        "properties": {
+          "capture_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,64}$",
+            "title": "Capture Id",
+            "description": "Unique per photo on this bottle (8-64 of A-Z a-z 0-9 _ -). Resending it is safe."
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Captured At",
+            "description": "When the photo was taken, with timezone (UTC 'Z')."
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "drawer_closed",
+              "data_collection"
+            ],
+            "title": "Trigger",
+            "description": "drawer_closed normally; data_collection for training."
+          },
+          "image": {
+            "type": "string",
+            "format": "binary",
+            "title": "Image",
+            "description": "1024x768 JPEG, at most 250 KB."
+          }
+        },
+        "type": "object",
+        "required": [
+          "capture_id",
+          "captured_at",
+          "trigger",
+          "image"
+        ],
+        "title": "Body_upload_snapshot_api_v1_device_api_snapshots_post"
+      },
+      "CameraTestOut": {
+        "properties": {
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Why the bottle can't send photos now, or null when it can."
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraTestPhoto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The bottle's newest photo, or null."
+          }
+        },
+        "type": "object",
+        "required": [
+          "problem",
+          "photo"
+        ],
+        "title": "CameraTestOut"
+      },
+      "CameraTestPhoto": {
+        "properties": {
+          "snapshot_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Snapshot Id"
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Captured At"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "width": {
+            "type": "integer",
+            "title": "Width",
+            "description": "Photo size in pixels; 0 when the photo could not be opened."
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height"
+          },
+          "aligned": {
+            "type": "boolean",
+            "title": "Aligned",
+            "description": "False: the corner markers were not found, so the slots are a guess."
+          },
+          "markers_found": {
+            "type": "integer",
+            "title": "Markers Found"
+          },
+          "markers_total": {
+            "type": "integer",
+            "title": "Markers Total"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/CameraTestSlot"
+            },
+            "type": "array",
+            "title": "Slots"
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot_id",
+          "captured_at",
+          "url",
+          "expires_at",
+          "width",
+          "height",
+          "aligned",
+          "markers_found",
+          "markers_total",
+          "error",
+          "model_version",
+          "slots"
+        ],
+        "title": "CameraTestPhoto"
+      },
+      "CameraTestPill": {
+        "properties": {
+          "full": {
+            "type": "boolean",
+            "title": "Full",
+            "description": "True: a pill is still in the pocket. False: the pocket is empty."
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "outline": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "title": "Outline"
+          }
+        },
+        "type": "object",
+        "required": [
+          "full",
+          "score",
+          "outline"
+        ],
+        "title": "CameraTestPill"
+      },
+      "CameraTestSlot": {
+        "properties": {
+          "slot_number": {
+            "type": "integer",
+            "title": "Slot Number"
+          },
+          "pills_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pills Left",
+            "description": "None when the slot could not be read."
+          },
+          "pockets_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pockets Used"
+          },
+          "strip_side": {
+            "type": "string",
+            "enum": [
+              "front",
+              "back",
+              "mixed",
+              "none"
+            ],
+            "title": "Strip Side"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "medicine_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Medicine Name"
+          },
+          "sure": {
+            "type": "boolean",
+            "title": "Sure",
+            "description": "The confidence is high enough to trust the count."
+          },
+          "outline": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "title": "Outline"
+          },
+          "pills": {
+            "items": {
+              "$ref": "#/components/schemas/CameraTestPill"
+            },
+            "type": "array",
+            "title": "Pills"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slot_number",
+          "pills_left",
+          "pockets_used",
+          "strip_side",
+          "confidence",
+          "medicine_name",
+          "sure",
+          "outline",
+          "pills"
+        ],
+        "title": "CameraTestSlot"
+      },
       "CaregiverAdd": {
         "properties": {
           "email": {
@@ -2845,6 +4443,40 @@
             "type": "boolean",
             "title": "Notify On Missed"
           },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted"
+            ],
+            "title": "Status",
+            "description": "'pending' until the caregiver accepts (POST /caregivers/{link_id}/accept). A pending link gives no access to doses and sends no alerts."
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At",
+            "description": "When the invite was sent (null on links before 0012)."
+          },
+          "accepted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
           "caregiver": {
             "$ref": "#/components/schemas/CaregiverPersonOut"
           }
@@ -2853,6 +4485,9 @@
         "required": [
           "id",
           "notify_on_missed",
+          "status",
+          "created_at",
+          "accepted_at",
           "caregiver"
         ],
         "title": "CaregiverOut",
@@ -2881,7 +4516,7 @@
           "email"
         ],
         "title": "CaregiverPersonOut",
-        "description": "What a patient sees about a caregiver they added. The caregiver never agreed to share more\n(no phone or timezone) because links are created without their consent in Term 1."
+        "description": "What a patient sees about a caregiver they added: name and email only (no phone or timezone),\nalso once the caregiver has accepted."
       },
       "CaregiverUpdate": {
         "properties": {
@@ -2975,6 +4610,184 @@
         "title": "CatalogItemOut",
         "description": "A reference entry the app can prefill a medicine from. Information only, not medical advice."
       },
+      "DailyReportOut": {
+        "properties": {
+          "taken": {
+            "type": "integer",
+            "title": "Taken"
+          },
+          "late": {
+            "type": "integer",
+            "title": "Late"
+          },
+          "missed": {
+            "type": "integer",
+            "title": "Missed"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped"
+          },
+          "pending": {
+            "type": "integer",
+            "title": "Pending",
+            "description": "Not yet due or still inside its window; not counted in total."
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "taken + late + missed + skipped."
+          },
+          "adherence_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adherence Percent",
+            "description": "(taken + late) / total x 100; null when total is 0."
+          },
+          "on_time_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Time Percent",
+            "description": "taken / total x 100; null when total is 0."
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day",
+            "description": "Local day in the patient's timezone."
+          },
+          "is_final": {
+            "type": "boolean",
+            "title": "Is Final",
+            "description": "The day is over and no dose is pending, so the numbers won't change."
+          },
+          "perfect": {
+            "type": "boolean",
+            "title": "Perfect",
+            "description": "Every dose of the day was taken (on time or late), none missed, skipped or pending."
+          },
+          "by_medicine": {
+            "items": {
+              "$ref": "#/components/schemas/MedicineAdherenceOut"
+            },
+            "type": "array",
+            "title": "By Medicine"
+          }
+        },
+        "type": "object",
+        "required": [
+          "taken",
+          "late",
+          "missed",
+          "skipped",
+          "pending",
+          "total",
+          "adherence_percent",
+          "on_time_percent",
+          "day",
+          "is_final",
+          "perfect",
+          "by_medicine"
+        ],
+        "title": "DailyReportOut"
+      },
+      "DayReportOut": {
+        "properties": {
+          "taken": {
+            "type": "integer",
+            "title": "Taken"
+          },
+          "late": {
+            "type": "integer",
+            "title": "Late"
+          },
+          "missed": {
+            "type": "integer",
+            "title": "Missed"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped"
+          },
+          "pending": {
+            "type": "integer",
+            "title": "Pending",
+            "description": "Not yet due or still inside its window; not counted in total."
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "taken + late + missed + skipped."
+          },
+          "adherence_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adherence Percent",
+            "description": "(taken + late) / total x 100; null when total is 0."
+          },
+          "on_time_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Time Percent",
+            "description": "taken / total x 100; null when total is 0."
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day",
+            "description": "Local day in the patient's timezone."
+          },
+          "is_final": {
+            "type": "boolean",
+            "title": "Is Final",
+            "description": "The day is over and no dose is pending, so the numbers won't change."
+          },
+          "perfect": {
+            "type": "boolean",
+            "title": "Perfect",
+            "description": "Every dose of the day was taken (on time or late), none missed, skipped or pending."
+          }
+        },
+        "type": "object",
+        "required": [
+          "taken",
+          "late",
+          "missed",
+          "skipped",
+          "pending",
+          "total",
+          "adherence_percent",
+          "on_time_percent",
+          "day",
+          "is_final",
+          "perfect"
+        ],
+        "title": "DayReportOut"
+      },
       "DeviceDoseOut": {
         "properties": {
           "dose_id": {
@@ -3000,6 +4813,19 @@
           "pills": {
             "type": "integer",
             "title": "Pills"
+          },
+          "snoozed_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snoozed Until",
+            "description": "The patient snoozed this reminder in the app: don't buzz again before this."
           }
         },
         "type": "object",
@@ -3025,7 +4851,8 @@
                 "type": "null"
               }
             ],
-            "title": "Slot Number"
+            "title": "Slot Number",
+            "description": "Required for slot_opened / slot_closed; must be null for drawer_opened / drawer_closed (the drawer bottle has one drawer for all slots)."
           },
           "type": {
             "type": "string",
@@ -3034,7 +4861,9 @@
               "slot_closed",
               "reminder_started",
               "reminder_ignored",
-              "sensor_error"
+              "sensor_error",
+              "drawer_opened",
+              "drawer_closed"
             ],
             "title": "Type"
           },
@@ -3140,6 +4969,16 @@
             "type": "boolean",
             "title": "Is Online",
             "description": "Seen by the server in the last 10 minutes."
+          },
+          "hardware_version": {
+            "type": "string",
+            "title": "Hardware Version",
+            "description": "Bottle model, e.g. drawer-v1 (one drawer with 4 slots)."
+          },
+          "camera_enabled": {
+            "type": "boolean",
+            "title": "Camera Enabled",
+            "description": "The camera may take photos (with the patient's consent)."
           }
         },
         "type": "object",
@@ -3149,7 +4988,9 @@
           "name",
           "firmware_version",
           "last_seen_at",
-          "is_online"
+          "is_online",
+          "hardware_version",
+          "camera_enabled"
         ],
         "title": "DeviceOut"
       },
@@ -3220,6 +5061,12 @@
             "title": "Pairing Code Needed",
             "description": "Unpaired and no valid code (never set, or cancelled after 5 wrong tries): generate a new 6-digit code, show it on the OLED and POST it to /device-api/pairing-code.",
             "default": false
+          },
+          "camera_active": {
+            "type": "boolean",
+            "title": "Camera Active",
+            "description": "Take a photo after every drawer close and POST it to /device-api/snapshots. False when the server's camera mode is off, the camera is switched off for this bottle, or the owner has not allowed photos.",
+            "default": false
           }
         },
         "type": "object",
@@ -3288,17 +5135,67 @@
       "DeviceUpdate": {
         "properties": {
           "name": {
-            "type": "string",
-            "maxLength": 60,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 60,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Name"
+          },
+          "camera_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Enabled",
+            "description": "Switch the bottle's camera on or off (it also needs the patient's photo consent)."
+          }
+        },
+        "type": "object",
+        "title": "DeviceUpdate",
+        "description": "Send only the fields that change."
+      },
+      "DoseActionIn": {
+        "properties": {
+          "client_event_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Event Id",
+            "description": "A random UUID the app makes for this action. If the app retries after a lost connection, the server sees the same id and doesn't apply the action twice."
+          }
+        },
+        "type": "object",
+        "title": "DoseActionIn"
+      },
+      "DoseConfirmIn": {
+        "properties": {
+          "taken": {
+            "type": "boolean",
+            "title": "Taken",
+            "description": "true: I took it. false: I didn't (the dose is open again, or missed)."
           }
         },
         "type": "object",
         "required": [
-          "name"
+          "taken"
         ],
-        "title": "DeviceUpdate"
+        "title": "DoseConfirmIn"
       },
       "DoseOut": {
         "properties": {
@@ -3374,6 +5271,60 @@
               }
             ],
             "title": "Source"
+          },
+          "verified_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "camera",
+                  "device",
+                  "app",
+                  "auto"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified By",
+            "description": "What confirmed the take: camera (the bottle saw the pills leave), device (the drawer or lid opened in the dose window), app (the patient) or auto."
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence",
+            "description": "0..1, how sure the camera was. Null unless verified_by=camera."
+          },
+          "needs_confirmation": {
+            "type": "boolean",
+            "title": "Needs Confirmation",
+            "description": "The bottle isn't sure this dose was taken: ask the patient (POST /doses/{id}/confirm)."
+          },
+          "snooze_count": {
+            "type": "integer",
+            "title": "Snooze Count",
+            "description": "How many times the reminder was snoozed in the app.",
+            "default": 0
+          },
+          "snoozed_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snoozed Until",
+            "description": "Don't remind again before this moment."
           }
         },
         "type": "object",
@@ -3387,9 +5338,118 @@
           "window_end",
           "taken_at",
           "status",
-          "source"
+          "source",
+          "verified_by",
+          "confidence",
+          "needs_confirmation"
         ],
         "title": "DoseOut"
+      },
+      "DosePhotoOut": {
+        "properties": {
+          "snapshot_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Snapshot Id"
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Captured At"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "Open this to download the JPEG. It stops working at expires_at."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "readings": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoReadingOut"
+            },
+            "type": "array",
+            "title": "Readings",
+            "description": "What the camera saw in each slot of this photo."
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot_id",
+          "captured_at",
+          "url",
+          "expires_at",
+          "readings"
+        ],
+        "title": "DosePhotoOut"
+      },
+      "DoseSnoozeIn": {
+        "properties": {
+          "client_event_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Event Id",
+            "description": "A random UUID the app makes for this action. If the app retries after a lost connection, the server sees the same id and doesn't apply the action twice."
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes",
+            "description": "Remind again after this many minutes. Default: the user's snooze_min."
+          }
+        },
+        "type": "object",
+        "title": "DoseSnoozeIn"
+      },
+      "DoseTakeIn": {
+        "properties": {
+          "client_event_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Event Id",
+            "description": "A random UUID the app makes for this action. If the app retries after a lost connection, the server sees the same id and doesn't apply the action twice."
+          },
+          "taken_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken At",
+            "description": "When the patient tapped Taken, if the app was offline then (at most 7 days ago). Default: now. A missed dose taken inside its window is corrected."
+          }
+        },
+        "type": "object",
+        "title": "DoseTakeIn"
       },
       "ForgotPasswordRequest": {
         "properties": {
@@ -3417,6 +5477,62 @@
           "message"
         ],
         "title": "ForgotPasswordResponse"
+      },
+      "GoogleSignInRequest": {
+        "properties": {
+          "id_token": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Id Token",
+            "description": "The ID token Google gave the app (serverClientId = our Web client)."
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role",
+            "description": "Only for a new account: 1 = patient, 2 = caregiver. Without it a new Google user gets 400 GOOGLE_SIGNUP_REQUIRED, so the app can ask."
+          },
+          "consent": {
+            "type": "boolean",
+            "title": "Consent",
+            "description": "Only for a new account: must be true, as in /auth/register.",
+            "default": false
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password",
+            "description": "Only to link Google to an existing password account with the same email: that account's password. Without it such a sign-in gets 409 GOOGLE_LINK_NEEDS_PASSWORD."
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone",
+            "default": "UTC"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id_token"
+        ],
+        "title": "GoogleSignInRequest"
       },
       "HTTPValidationError": {
         "properties": {
@@ -3447,6 +5563,43 @@
           "firmware_version"
         ],
         "title": "HeartbeatIn"
+      },
+      "InviteAccept": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 8,
+            "title": "Code",
+            "description": "The patient's code; dashes and spaces are ignored."
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "InviteAccept"
+      },
+      "InviteOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "Give this to the caregiver, e.g. ABCD-EFGH. Shown only now."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At",
+            "description": "The code works until then (48 hours) and only once."
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "expires_at"
+        ],
+        "title": "InviteOut"
       },
       "LoginRequest": {
         "properties": {
@@ -3750,7 +5903,13 @@
               "dose_missed",
               "low_supply",
               "device_offline",
-              "caregiver_missed"
+              "caregiver_missed",
+              "dose_unconfirmed",
+              "wrong_slot",
+              "strip_unreadable",
+              "possible_double_dose",
+              "caregiver_invite",
+              "caregiver_accepted"
             ],
             "title": "Type"
           },
@@ -3816,7 +5975,26 @@
               }
             ],
             "title": "Patient Id",
-            "description": "Set on caregiver_missed: whose dose was missed."
+            "description": "Set on caregiver copies (caregiver_missed, possible_double_dose): whose dose it is. On caregiver_invite: the patient who sent the invite."
+          },
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details",
+            "description": "Extra facts, by type. wrong_slot: {due_medicine_name, due_slot_number} of the dose due in another slot (absent when nothing is due), e.g. to highlight that slot. caregiver_invite: {patient_name}. caregiver_accepted: {caregiver_name}."
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "The sentence to show, in English. Caregiver copies say 'Your patient'.",
+            "readOnly": true
           }
         },
         "type": "object",
@@ -3829,7 +6007,8 @@
           "medicine_name",
           "slot_number",
           "scheduled_at",
-          "patient_id"
+          "patient_id",
+          "message"
         ],
         "title": "NotificationOut"
       },
@@ -3848,17 +6027,113 @@
         ],
         "title": "PairingCodeIn"
       },
+      "PatientInviteOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "Link id, for POST /caregivers/{link_id}/accept or DELETE to decline."
+          },
+          "notify_on_missed": {
+            "type": "boolean",
+            "title": "Notify On Missed"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted"
+            ],
+            "title": "Status",
+            "description": "Always 'pending' here."
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At",
+            "description": "When the invite was sent."
+          },
+          "accepted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "patient": {
+            "$ref": "#/components/schemas/CaregiverPersonOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "notify_on_missed",
+          "status",
+          "created_at",
+          "accepted_at",
+          "patient"
+        ],
+        "title": "PatientInviteOut",
+        "description": "An invite the caregiver has not accepted yet.\n\nOnly the patient's name and email, never their phone number or timezone: until the caregiver\naccepts, a pending link is meant to give no more than no link at all. One mistyped character in\nthe email sends the invite to a stranger, and a stranger who declines should still learn nothing\nbeyond who asked."
+      },
       "PatientLinkOut": {
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid",
             "title": "Id",
-            "description": "Link id, for PATCH/DELETE /caregivers/{link_id}."
+            "description": "Link id, for PATCH/DELETE /caregivers/{link_id} and POST /caregivers/{link_id}/accept."
           },
           "notify_on_missed": {
             "type": "boolean",
             "title": "Notify On Missed"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted"
+            ],
+            "title": "Status",
+            "description": "'pending' until the caregiver accepts (POST /caregivers/{link_id}/accept). A pending link gives no access to doses and sends no alerts."
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At",
+            "description": "When the invite was sent (null on links before 0012)."
+          },
+          "accepted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
           },
           "patient": {
             "$ref": "#/components/schemas/PersonOut"
@@ -3868,6 +6143,9 @@
         "required": [
           "id",
           "notify_on_missed",
+          "status",
+          "created_at",
+          "accepted_at",
           "patient"
         ],
         "title": "PatientLinkOut",
@@ -3914,6 +6192,117 @@
         ],
         "title": "PersonOut",
         "description": "What a caregiver sees about a patient: the patient chose to add them, so contact details\nand the timezone (needed to read dose times) are shared."
+      },
+      "PhotoReadingOut": {
+        "properties": {
+          "slot_number": {
+            "type": "integer",
+            "title": "Slot Number"
+          },
+          "pills_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pills Left",
+            "description": "None when the slot could not be read."
+          },
+          "pockets_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pockets Used"
+          },
+          "strip_side": {
+            "type": "string",
+            "enum": [
+              "front",
+              "back",
+              "mixed",
+              "none"
+            ],
+            "title": "Strip Side"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slot_number",
+          "pills_left",
+          "pockets_used",
+          "strip_side",
+          "confidence"
+        ],
+        "title": "PhotoReadingOut"
+      },
+      "PushTestOut": {
+        "properties": {
+          "phones": {
+            "type": "integer",
+            "title": "Phones",
+            "description": "Phones registered to this account."
+          },
+          "sent": {
+            "type": "integer",
+            "title": "Sent",
+            "description": "Phones Firebase accepted the test push for."
+          },
+          "removed": {
+            "type": "integer",
+            "title": "Removed",
+            "description": "Phones Firebase no longer knows; they were removed."
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed",
+            "description": "Phones Firebase refused or could not reach right now."
+          }
+        },
+        "type": "object",
+        "required": [
+          "phones",
+          "sent",
+          "removed",
+          "failed"
+        ],
+        "title": "PushTestOut"
+      },
+      "PushTokenIn": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_:\\-.]{20,4096}$",
+            "title": "Token",
+            "description": "The phone's FCM registration token (FirebaseMessaging.instance.getToken()). Send it after every login and whenever onTokenRefresh fires."
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "android",
+              "ios",
+              "web"
+            ],
+            "title": "Platform"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "platform"
+        ],
+        "title": "PushTokenIn"
       },
       "RefreshRequest": {
         "properties": {
@@ -4534,6 +6923,166 @@
         ],
         "title": "SlotRefill"
       },
+      "SnapshotAccepted": {
+        "properties": {
+          "snapshot_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Snapshot Id"
+          },
+          "status": {
+            "type": "string",
+            "const": "queued",
+            "title": "Status",
+            "description": "The photo is stored and waits for the vision worker."
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot_id",
+          "status"
+        ],
+        "title": "SnapshotAccepted"
+      },
+      "SnapshotDuplicate": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "code": {
+            "type": "string",
+            "const": "DUPLICATE_SNAPSHOT",
+            "title": "Code"
+          },
+          "snapshot_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Snapshot Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail",
+          "code",
+          "snapshot_id"
+        ],
+        "title": "SnapshotDuplicate",
+        "description": "409 DUPLICATE_SNAPSHOT: this capture_id was already received. Stop retrying it."
+      },
+      "StreakOut": {
+        "properties": {
+          "current_days": {
+            "type": "integer",
+            "title": "Current Days",
+            "description": "Days in a row with every dose taken. Days without doses and today (while doses are still pending) neither count nor break it."
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since",
+            "description": "First day of the current streak; null when it is 0."
+          },
+          "best_days": {
+            "type": "integer",
+            "title": "Best Days",
+            "description": "Longest streak in the last 365 days."
+          },
+          "last_missed_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Missed Day",
+            "description": "Most recent day with a missed or skipped dose, within the last 365 days."
+          },
+          "today_done": {
+            "type": "boolean",
+            "title": "Today Done",
+            "description": "Today already counts: all of today's doses are taken."
+          }
+        },
+        "type": "object",
+        "required": [
+          "current_days",
+          "since",
+          "best_days",
+          "last_missed_day",
+          "today_done"
+        ],
+        "title": "StreakOut"
+      },
+      "SyncOut": {
+        "properties": {
+          "server_time": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Server Time",
+            "description": "The server's clock when the changes were read."
+          },
+          "next_since": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Next Since",
+            "description": "Send this as `since` next time. It is a little before server_time on purpose, so a change saved during this sync isn't missed; a row may come twice, upsert it."
+          },
+          "medicines": {
+            "items": {
+              "$ref": "#/components/schemas/MedicineOut"
+            },
+            "type": "array",
+            "title": "Medicines",
+            "description": "Changed medicines, archived ones included (is_active=false)."
+          },
+          "schedules": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleOut"
+            },
+            "type": "array",
+            "title": "Schedules",
+            "description": "Changed schedules, stopped ones included (is_active=false)."
+          },
+          "doses": {
+            "items": {
+              "$ref": "#/components/schemas/DoseOut"
+            },
+            "type": "array",
+            "title": "Doses",
+            "description": "New or changed doses."
+          },
+          "deleted_dose_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Deleted Dose Ids",
+            "description": "Doses that no longer exist (a schedule was edited or stopped): delete them locally."
+          }
+        },
+        "type": "object",
+        "required": [
+          "server_time",
+          "next_since",
+          "medicines",
+          "schedules",
+          "doses",
+          "deleted_dose_ids"
+        ],
+        "title": "SyncOut"
+      },
       "TokenResponse": {
         "properties": {
           "access_token": {
@@ -4615,6 +7164,19 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "photo_consent_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Consent At",
+            "description": "When the patient allowed the bottle's camera; null means no photos are taken."
           }
         },
         "type": "object",
@@ -4667,6 +7229,18 @@
               }
             ],
             "title": "Phone Number"
+          },
+          "photo_consent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Consent",
+            "description": "true allows the bottle's camera to photograph the drawer (health data, Law 151/2020). false withdraws consent and deletes every stored photo of this account."
           }
         },
         "type": "object",
@@ -4704,6 +7278,128 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WeeklyReportOut": {
+        "properties": {
+          "taken": {
+            "type": "integer",
+            "title": "Taken"
+          },
+          "late": {
+            "type": "integer",
+            "title": "Late"
+          },
+          "missed": {
+            "type": "integer",
+            "title": "Missed"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped"
+          },
+          "pending": {
+            "type": "integer",
+            "title": "Pending",
+            "description": "Not yet due or still inside its window; not counted in total."
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "taken + late + missed + skipped."
+          },
+          "adherence_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adherence Percent",
+            "description": "(taken + late) / total x 100; null when total is 0."
+          },
+          "on_time_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Time Percent",
+            "description": "taken / total x 100; null when total is 0."
+          },
+          "week": {
+            "type": "string",
+            "title": "Week",
+            "description": "ISO week, e.g. 2026-W48 (Monday to Sunday)."
+          },
+          "start_day": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Day",
+            "description": "Monday."
+          },
+          "end_day": {
+            "type": "string",
+            "format": "date",
+            "title": "End Day",
+            "description": "Sunday."
+          },
+          "perfect_days": {
+            "type": "integer",
+            "title": "Perfect Days",
+            "description": "Days of the week with every dose taken."
+          },
+          "previous_week_adherence_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Week Adherence Percent",
+            "description": "The week before, for 'up / down from last week'; null when it had no closed dose."
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DayReportOut"
+            },
+            "type": "array",
+            "title": "Days",
+            "description": "Monday to Sunday, days without doses included."
+          },
+          "by_medicine": {
+            "items": {
+              "$ref": "#/components/schemas/MedicineAdherenceOut"
+            },
+            "type": "array",
+            "title": "By Medicine"
+          }
+        },
+        "type": "object",
+        "required": [
+          "taken",
+          "late",
+          "missed",
+          "skipped",
+          "pending",
+          "total",
+          "adherence_percent",
+          "on_time_percent",
+          "week",
+          "start_day",
+          "end_day",
+          "perfect_days",
+          "previous_week_adherence_percent",
+          "days",
+          "by_medicine"
+        ],
+        "title": "WeeklyReportOut"
       }
     },
     "securitySchemes": {

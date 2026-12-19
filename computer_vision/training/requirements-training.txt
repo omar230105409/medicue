@@ -1,0 +1,12 @@
+# Training only (Google Colab / Kaggle). Never installed by the backend, the worker or CI.
+#   pip install -r computer_vision/training/requirements-training.txt
+# Versions checked on PyPI on 2026-11-29. If Colab's preinstalled packages clash, relax a pin to >=.
+ultralytics==8.4.221
+huggingface_hub==2.5.0
+roboflow==1.7.4
+ImageHash==4.3.2
+pandas==3.1.1
+PyYAML==6.0.4
+onnx==1.23.2
+onnxslim==0.1.99
+onnxruntime==1.22.0

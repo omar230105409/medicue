@@ -1,6 +1,7 @@
 from sqlalchemy import text
 
-from app.database import get_db
+from app.config import settings
+from app.database import engine_options, get_db
 
 
 def test_get_db_yields_a_working_session_and_closes_it():
@@ -38,3 +39,30 @@ def test_background_tasks_get_their_own_session_factory():
     from app.database import SessionLocal, get_session_factory
 
     assert get_session_factory() is SessionLocal
+
+
+# ---------------------------------------------------------------- engine settings
+
+SESSION_POOLER = "postgresql+psycopg://u:p@aws-1-eu-west-1.pooler.supabase.com:5432/postgres?sslmode=require"
+TRANSACTION_POOLER = (
+    "postgresql+psycopg://u:p@aws-1-eu-west-1.pooler.supabase.com:6543/postgres?sslmode=require"
+)
+
+
+def test_pools_are_bounded_and_fail_fast():
+    options = engine_options(SESSION_POOLER)
+    assert options["pool_size"] == settings.db_pool_size
+    assert options["max_overflow"] == settings.db_max_overflow
+    assert options["pool_timeout"] == settings.db_pool_timeout
+    assert options["connect_args"]["connect_timeout"] == settings.db_connect_timeout
+    assert options["connect_args"]["options"] == "-c timezone=UTC"
+
+
+def test_session_pooler_and_local_keep_prepared_statements():
+    assert "prepare_threshold" not in engine_options(SESSION_POOLER)["connect_args"]
+    local = "postgresql+psycopg://postgres:postgres@localhost:5433/medicue_test"
+    assert "prepare_threshold" not in engine_options(local)["connect_args"]
+
+
+def test_transaction_pooler_turns_prepared_statements_off():
+    assert engine_options(TRANSACTION_POOLER)["connect_args"]["prepare_threshold"] is None

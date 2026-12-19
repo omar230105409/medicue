@@ -293,3 +293,70 @@ def test_bottle_opening_that_reaches_the_threshold_alerts_low_supply(
     feed = client.get("/api/v1/notifications", headers=auth_headers).json()
     assert [(n["type"], n["slot_number"]) for n in feed] == [("low_supply", 1)]
     assert feed[0]["id"] == f"low_supply:{slot.id}:2026-11-26"
+
+
+# --- drawer bottle (one drawer, camera on top) ----------------------------------------
+
+
+def drawer(kind, at):
+    return {"slot_number": None, "type": kind, "occurred_at": iso(at)}
+
+
+def test_drawer_and_slot_events_validate_slot_number(frozen_now, client, db):
+    make_device(db)
+    for event in (
+        {"slot_number": 1, "type": "drawer_opened", "occurred_at": iso(utc(26, 9))},
+        {"slot_number": 2, "type": "drawer_closed", "occurred_at": iso(utc(26, 9))},
+        {"slot_number": None, "type": "slot_opened", "occurred_at": iso(utc(26, 9))},
+        {"type": "slot_closed", "occurred_at": iso(utc(26, 9))},
+    ):
+        response = client.post(f"{API}/events", headers=DEV, json={"events": [event]})
+        assert (response.status_code, response.json()["code"]) == (422, "VALIDATION_ERROR"), event
+
+
+def test_drawer_opened_takes_the_due_dose_when_the_camera_is_off(frozen_now, client, db, user, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "camera_mode", "off")
+    _, slot, _, dose = bottle_with_dose(db, user, pills=10)
+    events = [drawer("drawer_opened", utc(26, 8, 2)), drawer("drawer_closed", utc(26, 8, 2, 20))]
+    result = client.post(f"{API}/events", headers=DEV, json={"events": events}).json()
+    assert result == {"saved": 2, "duplicates": 0, "rejected": [], "matched_dose_ids": [str(dose.id)]}
+
+    db.expire_all()
+    fresh = db.get(DoseLog, dose.id)
+    assert (fresh.status, fresh.source, fresh.verified_by, fresh.needs_confirmation) == (
+        "taken",
+        "device",
+        "device",
+        False,
+    )
+    assert db.get(Slot, slot.id).pills_remaining == 9
+    again = client.post(f"{API}/events", headers=DEV, json={"events": events}).json()
+    assert (again["duplicates"], again["matched_dose_ids"]) == (2, [])
+
+
+def test_drawer_opened_waits_for_the_camera_when_it_decides(frozen_now, client, db, user, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "camera_mode", "on")
+    user.photo_consent_at = frozen_now
+    db.commit()
+    _, _, _, dose = bottle_with_dose(db, user)
+    result = client.post(
+        f"{API}/events", headers=DEV, json={"events": [drawer("drawer_opened", utc(26, 8, 2))]}
+    )
+    assert result.json()["matched_dose_ids"] == []
+    db.expire_all()
+    assert db.get(DoseLog, dose.id).status == "pending"
+
+
+def test_slot_opened_still_works_with_the_camera_on(frozen_now, client, db, user, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "camera_mode", "on")
+    _, _, _, dose = bottle_with_dose(db, user)
+    result = client.post(f"{API}/events", headers=DEV, json={"events": [opened(1, utc(26, 8, 2))]}).json()
+    assert result["matched_dose_ids"] == [str(dose.id)]
+    db.expire_all()
+    assert db.get(DoseLog, dose.id).verified_by == "device"

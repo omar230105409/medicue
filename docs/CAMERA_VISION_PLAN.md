@@ -1,139 +1,106 @@
-# Plan: camera (computer vision) instead of a weight sensor
+# Camera plan (approved): counting pills on the server
 
-Status: **plan only, nothing implemented.** Written 2026-11-29 after the hardware team switched
-from a weight sensor to a camera for detecting whether a dose was taken.
+Status: **approved, in progress on the `computer-vision` branch.** This replaces the earlier draft that
+compared option A (model on the bottle) and option B (model on the server). The team chose **option B**.
+The detailed plan with every task is the "MediCue Server Vision Plan" page; this file is the repo copy.
 
-## 1. Where we are today
+## 1. The bottle
 
-- A dose is marked **taken** when the bottle sends `slot_opened` for that slot inside the dose window.
-  The matching is in `app/services/event_service.py` (`_match`).
-- The backend never used weight. It was listed as an open question for the hardware team.
-- `pills_remaining` is estimated by subtracting `pills_amount_taken` on each take.
-- Bottle events live in `schedule_events` (the renamed `device_events`). Its CHECK constraint allows
-  `slot_opened`, `slot_closed`, `reminder_started`, `reminder_ignored` and `sensor_error`.
-- `dose_logs.source` allows `device`, `app` and `auto`.
+- One **drawer** split into **4 slots**. Each slot holds one piece of **blister strip**.
+- One **camera on top**, centred over the drawer, looking straight down, with diffused LEDs (ideally
+  cross-polarised against foil glare). The closed drawer shuts out room light.
+- A **drawer switch** reports open / fully closed. Small **ArUco alignment marks** sit in the drawer corners.
+- After every drawer close the bottle takes **one 1024×768 JPEG (≤ 250 KB)** of all 4 slots and uploads it.
+- The bottle sends `drawer_opened` / `drawer_closed` events **without a slot number** (old firmware that sends
+  `slot_opened` per slot keeps working).
 
-So the camera adds **stronger evidence** of a dose. Nothing that exists has to be removed.
+Because one drawer exposes all 4 slots, the drawer sensor can't tell which slot was used: **the camera is the
+main signal**, the drawer rule is the fallback.
 
-## 2. Decision needed first (hardware team)
+## 2. Flow
 
-| Question | Why it matters |
-|---|---|
-| **Where does the model run?** On the bottle (ESP32-S3 + TFLite) or on the server (ESP32-CAM uploads photos)? | Decides between Option A (small change) and Option B (upload, storage, inference worker). |
-| What does the camera see: the pill tray, or the patient? | Tray only: low privacy risk. Patient: faces, so consent and retention become much stricter. |
-| What does it output: "pill removed yes/no", or a pill count? | A count lets us replace the `pills_remaining` estimate with real numbers. |
-| Does the lid sensor stay? | It gives a fallback when the camera fails. |
-| Photo size and how often? | Sets the upload limit, rate limit and storage cost (Option B only). |
+1. Drawer closes → the bottle takes one photo → `POST /api/v1/device-api/snapshots` (multipart, `capture_id`
+   for safe resends). Offline: the bottle queues photos in flash.
+2. The API checks size and type, stores the JPEG (local disk or a **private Supabase Storage bucket**, never
+   Postgres), writes a `device_snapshots` row (`queued`) and answers `202`.
+3. The worker job `classify_snapshots` reads the photo with `computer_vision.runtime.read_photo`: finds the
+   marks, cuts the 4 slots, finds every blister pocket and counts the pills left per slot.
+4. Per slot: `removed = pills left before − pills left now` → camera events and dose decisions (§4).
+5. The app shows "Verified by camera", a confirm prompt, a wrong-slot warning, or "turn the strip bubbles up".
 
-**Recommendation:** Option A if the bottle can run the model, because the backend only receives
-results. Option B otherwise.
+## 3. What the camera sees: 4 pocket classes
 
-## 3. Option A: the bottle sends results (recommended)
-
-### 3.1 Database (Alembic migration `0004_camera_events`)
-- `schedule_events`:
-  - extend the type CHECK with `pill_removed`, `intake_not_seen` and `camera_error`;
-  - add `confidence numeric(4,3) NULL` (0–1) and `pills_seen smallint NULL`.
-- `dose_logs`:
-  - add `verified_by text NULL` with CHECK `camera | lid | app | auto`;
-  - add `confidence numeric(4,3) NULL`;
-  - add `needs_confirmation boolean NOT NULL DEFAULT false`.
-- `user_settings` (optional): `camera_confidence_min numeric(3,2) DEFAULT 0.80`.
-- The migration needs a full downgrade, the same as 0002 and 0003.
-
-### 3.2 Bottle API contract (`/device-api/events`)
-```json
-{ "events": [
-  { "slot_number": 1, "type": "slot_opened",  "occurred_at": "2026-12-01T06:00:02Z" },
-  { "slot_number": 1, "type": "pill_removed", "occurred_at": "2026-12-01T06:00:09Z",
-    "confidence": 0.93, "pills_seen": 17 },
-  { "slot_number": 1, "type": "slot_closed",  "occurred_at": "2026-12-01T06:00:15Z" }
-]}
-```
-- `DeviceEventIn` (`app/schemas/device_api.py`) gets optional `confidence` (0–1) and `pills_seen`
-  (0–1000). They are only valid on camera event types and rejected on the others.
-- `EventType` and `EVENT_TYPES` in `app/constants.py` get the three new types.
-- Duplicates still collapse on the existing unique key, so resends stay safe.
-
-### 3.3 Matching rules (`event_service._match`)
-| Evidence in the dose window | Result |
-|---|---|
-| `pill_removed`, confidence ≥ threshold | `taken` or `late`, `verified_by = camera` |
-| `pill_removed`, confidence < threshold | `taken`/`late`, `needs_confirmation = true` → the app asks the patient |
-| `slot_opened` then `intake_not_seen` | stays `pending`, notify the patient: "Bottle opened but no pill taken" |
-| `slot_opened` and a `camera_error` (or no camera result within 2 min) | fall back to today's rule: `taken`, `verified_by = lid` |
-| nothing | unchanged: the worker marks it `missed` at the window end |
-
-- Feature flag `CAMERA_MODE=off|shadow|on` in `app/config.py`:
-  - `shadow` stores camera events but keeps the lid rule, so we can compare before trusting it;
-  - `on` switches to the table above.
-- The bottle keeps sending `slot_opened`, so old firmware keeps working.
-
-### 3.4 Pill count
-- When `pills_seen` arrives, set `slots.pills_remaining = pills_seen` instead of subtracting.
-- A jump up of more than 3 pills counts as a refill (no low-supply alert). A drop larger than the
-  dose is logged as a possible double take.
-- The low-supply notification is unchanged, but it now uses real counts.
-
-### 3.5 App-facing API
-- `DoseOut` gets `verified_by`, `confidence` and `needs_confirmation`.
-- New: `POST /doses/{id}/confirm` (the patient confirms or rejects a flagged camera take).
-- New notification type `dose_unconfirmed` ("Did you take your Glucophage?"). It needs the
-  notification type CHECK extended in the same migration.
-- Caregiver views show the same fields (read-only).
-- Flutter (`integrated-v1`): a "verified by camera" badge, and a confirm prompt on flagged doses.
-
-### 3.6 Tests
-- Unit: each row of the matching table, the threshold boundary, the fallback timer, refill and
-  double-take detection, and validation (confidence on a non-camera type is rejected).
-- Integration: resending a camera batch stays idempotent; `shadow` mode doesn't change dose status.
-- `bottle_sim.py`: add `take --camera [--confidence 0.6]` and `--no-pill` for demos.
-- Keep the 95% coverage gate.
-
-## 4. Option B: the server runs the model (only if the bottle can't)
-
-Everything in Option A, plus:
-
-1. **Upload:** `POST /device-api/snapshots` takes a multipart JPEG (≤ 200 KB, `image/jpeg` only)
-   with the same `X-Device-Serial` / `X-Device-Secret` auth. It's rate limited (e.g. 20/min per
-   bottle) and returns `202` with a `snapshot_id`.
-2. **Storage:** files go on disk (`/data/snapshots/<device>/<date>/<id>.jpg`) or object storage,
-   never in Postgres. New table `device_snapshots`:
-   - `id`, `device_id`, `slot_number`, `captured_at`;
-   - `path`, `sha256`;
-   - `status` (`queued` / `done` / `failed`);
-   - `result`, `confidence`, `pills_seen`, `model_version`, `dose_id`.
-3. **Inference:** a new worker job `classify_snapshots` (APScheduler, advisory lock like the other
-   jobs). It loads the model once (OpenCV / YOLOv8n via `onnxruntime`), classifies queued photos
-   and writes an internal `pill_removed` / `intake_not_seen` event, so the matching code from
-   Option A is reused. Inference never runs inside an API request.
-4. **Dependencies:** `onnxruntime`, `opencv-python-headless` and the model file. This makes the
-   worker image larger, so the API image can stay slim.
-5. **Privacy (Law 151/2020):**
-   - photos are health data;
-   - aim the camera at the tray only;
-   - update the consent text;
-   - a retention job deletes photos after 7 days (configurable);
-   - only the owner can view a photo (`GET /doses/{id}/snapshot`, optional), never caregivers by default;
-   - deleting the account deletes the photos.
-6. **Ops:** disk usage alert, failed-inference retry (max 3), and `model_version` stored per result
-   so a model upgrade can be compared.
-
-## 5. What does not change
-Dose generation, the dose windows (DST included), missed-dose detection, caregivers, auth, pairing,
-rate limits and the existing app screens.
-
-## 6. Order of work and rough effort
-| Step | Option A | Option B |
+| Side facing the camera | Pocket still has its pill | Pocket used |
 |---|---|---|
-| Agree the contract with the hardware team (section 2) | 0.5 day | 0.5 day |
-| Migration + schemas + constants | 0.5 day | 1 day |
-| Matching rules + flag + pill count | 1 day | 1 day |
-| Confirm endpoint + notification + DoseOut fields | 0.5 day | 0.5 day |
-| Upload endpoint + storage + inference worker + retention | – | 2–3 days |
-| Tests + simulator + docs/OpenAPI | 1 day | 1.5 days |
-| Flutter badge + confirm prompt | 0.5 day | 0.5 day |
-| **Total** | **≈ 4 days** | **≈ 7–8 days** |
+| Bubbles up (normal) | `full_front` | `empty_front` |
+| Foil up (upside down) | `full_back`: foil intact | `empty_back`: foil torn / pushed through |
 
-Run it in `shadow` mode first, compare camera results with lid events on real use, and switch to
-`on` before the demo only if the results match well.
+`pills_left = full_front + full_back`. A strip that is only turned over keeps the same count, so it is never
+counted as a dose. Pushing a pill out always breaks the foil, so a taken pill is visible from either side.
+If a slot can't be read clearly (`confidence < CAMERA_CONFIDENCE_MIN`, default 0.80), the slot is
+`strip_unreadable`: drawer rule + "turn the strip bubbles up".
+
+## 4. How a dose gets its status
+
+| What the camera finds | Dose result |
+|---|---|
+| Slot with a dose due: removed = dose, confidence ≥ threshold | taken / late, `verified_by = camera` |
+| removed = dose but low confidence, or 0 < removed < dose | taken, `needs_confirmation` + `dose_unconfirmed` |
+| Drawer opened, nothing removed from the slot with a dose due | stays pending (`intake_not_seen`) |
+| Pills removed from a slot with no dose due | due dose stays pending, `wrong_slot` warning |
+| removed > dose | taken + `possible_double_dose` |
+| Pills left went up | refill: `pills_remaining` = new count |
+| Strip unreadable | that slot uses the drawer rule + `strip_unreadable` |
+| Photo unreadable / marks not found / failed 3× / no result 2 min after the drawer opened | drawer rule: one dose due → taken (`verified_by = device`); several → each taken + needs confirming |
+| Drawer never opened | missed at the window end (unchanged) |
+
+`CAMERA_MODE`: `off` rejects uploads (drawer rule only). `shadow` stores readings and camera events but the
+drawer rule decides, so the two can be compared. `on` applies the table above.
+
+## 5. Model and data (no team photo shoot)
+
+**Status (2026-12-05):** model `pockets-yolo11n-mixed-2026-12-05` (model 4) is trained (Colab T4) on four
+public sources, two of them new from Roboflow Universe, and runs in the worker with `VISION_COUNTER=onnx`. On
+32 strips no model had seen, it counts 75% of bubbles-up strips exactly (model 3: 65%), decides 24 slots
+(model 3: 14), and made one confident wrong reading (10 pills read as 9; model 3: none). On validation strips
+from all four sources it made 19 confident wrong readings to model 3's 79. Foil-up strips are still not
+reliable (worse than model 3 on unseen strips), so their confidence is capped below the decision threshold and
+the patient is asked to turn the strip. No overfitting in the training curves. Details:
+`computer_vision/models/pockets-yolo11n-mixed-2026-12-05.md`.
+
+- Training uses **free public datasets only**, merged into the 4 classes: RF100-VL "pill" (MIT; front and
+  foil side), Ultralytics Medical Pills (AGPL-3.0; full pockets from the front), and Roboflow Universe blister
+  sets (CC BY 4.0 where listed: name them in the report). Details: `computer_vision/training/`.
+- Model: YOLO11n trained on Colab/Kaggle, exported to ONNX, run on the server CPU with ONNX Runtime
+  (`VISION_COUNTER=onnx`, `VISION_MODEL_PATH=...`). Until then an OpenCV baseline (`VISION_COUNTER=opencv`)
+  handles clear strips bubbles up.
+- About 100 photos the bottle uploads during the team's own bottle test are labelled as **our test set** (never
+  trained on) to measure accuracy in the real drawer. Targets: ≥ 95 % exact pills left per slot (bubbles up),
+  ≥ 99 % right slot, false "taken" ≤ 1 %.
+
+## 6. Privacy (Law 151/2020)
+
+The camera only sees the closed drawer. Photos are health data: the patient's photo consent
+(`users.photo_consent_at`) is required, the bucket is private, only the patient can open a photo through a
+link that expires in 5 minutes, photos are deleted after 7 days (`SNAPSHOT_RETENTION_DAYS`), and deleting the
+account deletes its photos first.
+
+## 7. Database (migration `0006_camera`)
+
+`device_snapshots`, `camera_readings` (both with RLS); `schedule_events` drawer/camera types + `confidence`,
+`pills_seen`, `reading_id`; `dose_logs.verified_by`, `confidence`, `needs_confirmation`; new notification types
+`dose_unconfirmed`, `wrong_slot`, `strip_unreadable`, `possible_double_dose`; `devices.hardware_version`,
+`camera_enabled`; `users.photo_consent_at`.
+
+Migration `0007_camera_polish`: `notifications.details` (wrong_slot names the medicine due instead: "You took
+Concor from slot 2, but Glucophage in slot 1 is due."), `device_snapshots.claimed_at` (the worker commits its
+claim before reading, so a crashed worker's photo is reclaimed after 5 minutes and fails for good after 3
+attempts), and a "decided" marker for every past drawer opening, so switching `CAMERA_MODE` to `on` never
+re-decides openings the drawer rule already decided.
+
+## 8. Where the code lives
+
+- `computer_vision/`: everything vision-specific (runtime used by the worker, synthetic test images, marker
+  sheet, training scripts). See `computer_vision/README.md`.
+- Backend wiring: `app/storage.py`, `app/services/snapshot_service.py`, `app/services/camera_service.py`,
+  `app/routers/camera.py`, the drawer events in `app/services/event_service.py`, jobs in `app/jobs.py`.

@@ -1,0 +1,234 @@
+# Public datasets used to train the pocket detector. Read by download.py and merge.py.
+# Checked on 2026-11-29. Every entry says where the data comes from, its licence, how to download it and
+# how its classes map to our 4 pocket classes (anything mapped to null is dropped).
+#
+# split: train  -> all images go to train (a share is held back for val, see merge.py --val-share)
+#        test   -> the whole dataset is the held-out test set (a different source than the training data)
+#        keep   -> keep the dataset's own train/valid/test split
+# side:  front  -> the dataset only shows strips bubbles-up (its class names don't say)
+#        mixed  -> strips both ways up and the classes don't say which: not usable (kept off, for the record)
+#
+# CC BY 4.0 datasets need the attribution text in the project report and in the model card.
+
+classes: [full_front, empty_front, full_back, empty_back]
+
+sources:
+  - name: rf100vl_pill
+    use: true
+    title: RF100-VL "pill" (Roboflow100-VL benchmark, version 2)
+    url: https://huggingface.co/datasets/LibreYOLO/rf100-vl
+    origin: https://universe.roboflow.com/rf100-vl/pill-j8vgy-o5udx-7xdez-ehbb
+    licence: MIT
+    download: {kind: huggingface, repo_id: LibreYOLO/rf100-vl, filename: pill.tar}
+    format: coco  # <split>/_annotations.coco.json inside the tar; read category names from the json
+    split: keep  # the only source with foil-side pockets, so it must stay in training
+    group_by: roboflow_source  # augmented copies of one photo stay in one split (the export mixes them)
+    images: 1392  # train 974 / valid 278 / test 140 (463 / 175 / 121 original photos)
+    classes:
+      # All four are single pockets: their median box is 0.3-0.8% of the photo (measured 2026-12-04).
+      Pill Front: full_front  # a pill visible in its bubble (bubbles up)
+      No Pill Front: empty_front  # an empty bubble
+      Pill Back: full_back  # a pill under intact foil (strip upside down)
+      No Pill Back: empty_back  # torn / pushed-through foil
+      Light Front: null  # a backlit strip, boxed as a whole (24% of the photo), not a pocket
+    attribution: >-
+      RF100-VL "pill" dataset, Roboflow100-VL benchmark (Robicheaux et al., 2025),
+      https://universe.roboflow.com/rf100-vl/pill-j8vgy-o5udx-7xdez-ehbb, MIT licence.
+
+  - name: medical_pills
+    use: true
+    title: Ultralytics Medical Pills
+    url: https://docs.ultralytics.com/datasets/detect/medical-pills/
+    licence: AGPL-3.0
+    download: {kind: ultralytics, yaml: medical-pills.yaml}  # fetches medical-pills.zip (8 MB) from GitHub
+    format: yolo
+    split: train
+    side: front
+    images: 115  # train 92 / val 23
+    classes:
+      pill: full_front
+    note: >-
+      Only pills are labelled. Look at a few images before training: if they show empty pockets, those
+      would be learned as background, so set use to false.
+    attribution: Ultralytics Medical Pills dataset, https://docs.ultralytics.com/datasets/detect/medical-pills/, AGPL-3.0.
+
+  - name: phms_pill_11_08
+    use: true
+    title: PHMS pill_dataset_11_08 (replaces the removed Pill_Dataset_800 / Pill_Dataset_600)
+    url: https://universe.roboflow.com/phms-workspace-ptgtz/pill_dataset_11_08
+    licence: CC BY 4.0
+    download: {kind: roboflow, workspace: phms-workspace-ptgtz, project: pill_dataset_11_08, version: 1, format: yolov11}
+    format: yolo
+    split: train
+    side: front
+    images: 896
+    classes:
+      Good pill: full_front
+      Crack pill: full_front  # a damaged pill is still a pill in the pocket
+      Bad pill: full_front
+      Missing pill: empty_front
+      Blisterpack: null
+    attribution: >-
+      "pill_dataset_11_08" by PHMS workspace on Roboflow Universe,
+      https://universe.roboflow.com/phms-workspace-ptgtz/pill_dataset_11_08, licensed under CC BY 4.0.
+
+  - name: ai_tablet_strip
+    # Off: many photos label only the damaged or missing pockets, so their full pills have no box and would be
+    # learned as background (checked by drawing the labels, 2026-12-05).
+    use: false
+    title: AI Tablet Strip Inspection (version 3)
+    url: https://universe.roboflow.com/jayashrees-workspace/ai-tablet-strip-inspection-g5vgi
+    licence: CC BY 4.0
+    download: {kind: roboflow, workspace: jayashrees-workspace, project: ai-tablet-strip-inspection-g5vgi, version: 3, format: yolov11}
+    format: yolo
+    split: train
+    side: front
+    images: 407  # 153 have no boxes and are dropped by merge.py; clear strips on a dark mat, like our drawer
+    classes:
+      Normal: full_front
+      Defect: full_front  # a damaged pill is still in its pocket
+      Missing: empty_front
+      AI-Tablet-Strip-Inspection: null
+    attribution: >-
+      "AI Tablet Strip Inspection" by Jayashrees Workspace on Roboflow Universe,
+      https://universe.roboflow.com/jayashrees-workspace/ai-tablet-strip-inspection-g5vgi, licensed under CC BY 4.0.
+
+  - name: can_handling
+    use: true
+    title: Can Handling (blister strips under an industrial camera, version 2)
+    url: https://universe.roboflow.com/edraak-highoon-project/can-handling
+    licence: CC BY 4.0
+    download: {kind: roboflow, workspace: edraak-highoon-project, project: can-handling, version: 2, format: yolov11}
+    format: yolo
+    split: train
+    side: front
+    images: 2276  # green-tinted inspection camera, many strip shapes; adds variety, not our camera's look
+    classes:
+      pill: full_front
+      broken: full_front
+      empty: empty_front
+      "0": null
+    attribution: >-
+      "Can Handling" by Edraak Highoon Project on Roboflow Universe,
+      https://universe.roboflow.com/edraak-highoon-project/can-handling, licensed under CC BY 4.0.
+
+  - name: blister_phone_photos
+    # Off: strips lie both ways up and the classes don't say which; model 3 judged the side wrongly on many
+    # photos (checked by eye, 2026-12-05), and a foil-up strip learned as bubbles up would lift the safety cap.
+    use: false
+    title: Phone photos of blister strips, both sides ("My First Project" by AHMEDs Workspace, version 2)
+    url: https://universe.roboflow.com/ahmeds-workspace-vulrm/my-first-project-n0ri2
+    licence: CC BY 4.0
+    download: {kind: roboflow, workspace: ahmeds-workspace-vulrm, project: my-first-project-n0ri2, version: 2, format: yolov11}
+    format: yolo
+    split: train
+    side: mixed  # strips lie bubbles up and foil up; the classes don't say which, so they can't be mapped
+    group_by: roboflow_source
+    images: 5198  # train 3808 / valid 1057 / test 333; hand-held and on-table phone photos, many strip types
+    classes:
+      pill: full
+      Empty: empty
+    attribution: >-
+      "My First Project" by AHMEDs Workspace on Roboflow Universe,
+      https://universe.roboflow.com/ahmeds-workspace-vulrm/my-first-project-n0ri2, licensed under CC BY 4.0.
+
+  - name: pharma_blister
+    # Off: same backlit box as blister_pills_segmentation (our held-out test set), and some strips lie foil up
+    # with classes that don't say so.
+    use: false
+    title: pharma pill blister inspection (version 2)
+    url: https://universe.roboflow.com/pharma-inspection-ewpw6/pharma-pill-blister-inspection
+    licence: CC BY 4.0
+    download: {kind: roboflow, workspace: pharma-inspection-ewpw6, project: pharma-pill-blister-inspection, version: 2, format: yolov11}
+    format: yolo
+    split: train
+    side: mixed  # backlit box, strips both ways up
+    group_by: roboflow_source  # version 2 has 3 augmented copies of each of its 737 photos
+    images: 1917
+    classes:
+      pill: full
+      no_pill: empty
+    attribution: >-
+      "pharma pill blister inspection" by pharma inspection on Roboflow Universe,
+      https://universe.roboflow.com/pharma-inspection-ewpw6/pharma-pill-blister-inspection, licensed under CC BY 4.0.
+
+  - name: phms_pill_696
+    use: false  # same workspace and probably overlapping photos; enable for more data (merge.py removes duplicates)
+    title: PHMS pill_dataset_696_ver2
+    url: https://universe.roboflow.com/phms-workspace-ptgtz/pill_dataset_696_ver2
+    licence: CC BY 4.0
+    download: {kind: roboflow, workspace: phms-workspace-ptgtz, project: pill_dataset_696_ver2, version: 5, format: yolov11}
+    format: yolo
+    split: train
+    side: front
+    images: 697
+    classes:
+      Good pill: full_front
+      Crack pill: full_front
+      Bad pill: full_front
+      Missing pill: empty_front
+      Blisterpack: null
+    attribution: >-
+      "pill_dataset_696_ver2" by PHMS workspace on Roboflow Universe,
+      https://universe.roboflow.com/phms-workspace-ptgtz/pill_dataset_696_ver2, licensed under CC BY 4.0.
+
+  - name: blister_pack_aug2023
+    # Off: only defective pockets are labelled; normal full pills have no box and would be learned as
+    # background (checked by drawing the labels, 2026-12-05).
+    use: false
+    title: blister_pack_28th_aug_2023
+    url: https://universe.roboflow.com/sastra-qv7ma/blister_pack_28th_aug_2023
+    licence: CC BY 4.0
+    # v1 = the photos with little augmentation (v7 is 11455 augmented images; v8 is grayscale, train only)
+    download: {kind: roboflow, workspace: sastra-qv7ma, project: blister_pack_28th_aug_2023, version: 1, format: yolov11}
+    format: yolo
+    split: train
+    side: front
+    images: 4419
+    classes:
+      empty_pills: empty_front
+      broken_pill: full_front
+      crack_pill: full_front
+      color_mismatch: full_front
+      foreign_object: null
+    attribution: >-
+      "blister_pack_28th_aug_2023" by sastra-qv7ma on Roboflow Universe,
+      https://universe.roboflow.com/sastra-qv7ma/blister_pack_28th_aug_2023, licensed under CC BY 4.0.
+
+  - name: blister_pills_segmentation
+    # Off: shot in the same backlit box as RF100-VL "pill", with some of the very same photos (perceptual hash
+    # distance 0, checked 2026-12-05), so it is not an independent test, and as the test set it pushed 628
+    # RF100-VL photos (the only foil-side data) out of training. Test on strips from elsewhere instead.
+    use: false
+    title: Blister Pills Segmentation (polygons, converted to boxes by merge.py)
+    url: https://universe.roboflow.com/blisterdetection/blister-pills-segmentation
+    licence: CC BY 4.0
+    download: {kind: roboflow, workspace: blisterdetection, project: blister-pills-segmentation, version: 9, format: yolov11}
+    format: yolo
+    split: test  # held-out test set: never seen in training
+    side: front
+    images: 1349
+    classes:
+      Full: full_front
+      Empty: empty_front
+      Blister: null
+    attribution: >-
+      "Blister Pills Segmentation" by blisterdetection on Roboflow Universe,
+      https://universe.roboflow.com/blisterdetection/blister-pills-segmentation, licensed under CC BY 4.0.
+
+  - name: defect_tablet_detection
+    use: false  # the project page lists 0 images and 0 versions (2026-11-29): nothing to download
+    title: defect_tablet_detection
+    url: https://universe.roboflow.com/briste/defect_tablet_detection-kjn4b
+    licence: CC BY 4.0
+    download: {kind: roboflow, workspace: briste, project: defect_tablet_detection-kjn4b, version: 1, format: yolov11}
+    format: yolo
+    split: train
+    side: front
+    classes:
+      empty_blister: empty_front
+      empty_pill: empty_front
+      broken_pill: full_front
+    attribution: >-
+      "defect_tablet_detection" by briste on Roboflow Universe,
+      https://universe.roboflow.com/briste/defect_tablet_detection-kjn4b, licensed under CC BY 4.0.

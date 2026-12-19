@@ -42,6 +42,17 @@ def rename(db, user, full_name: str, **extra):
     return user
 
 
+def core(body):
+    """A link (or list of links) without the consent fields from migration 0012, which must say the
+    link is accepted."""
+    if isinstance(body, list):
+        return [core(item) for item in body]
+    assert body.pop("status") == "accepted"
+    body.pop("created_at")
+    body.pop("accepted_at")
+    return body
+
+
 def caregiver_person(user) -> dict:
     return {"id": str(user.id), "full_name": user.full_name, "email": user.email}
 
@@ -185,7 +196,7 @@ def test_caregiver_lists_patients(client, db, user, carer, stranger, link):
     response = client.get(f"{CAREGIVERS}/patients", headers=headers)
 
     assert response.status_code == 200
-    assert response.json() == [
+    assert core(response.json()) == [
         {"id": str(other.id), "notify_on_missed": False, "patient": person(stranger)},
         {"id": str(link.id), "notify_on_missed": True, "patient": person(user)},
     ]
@@ -204,7 +215,7 @@ def test_patient_updates_link(client, db, auth_headers, link, carer):
     response = client.patch(f"{CAREGIVERS}/{link.id}", json={"notify_on_missed": False}, headers=auth_headers)
 
     assert response.status_code == 200
-    assert response.json() == {
+    assert core(response.json()) == {
         "id": str(link.id),
         "notify_on_missed": False,
         "caregiver": caregiver_person(carer),
@@ -222,7 +233,7 @@ def test_caregiver_updates_link(client, db, user, link, carer):
     )
 
     assert response.status_code == 200
-    assert response.json() == {"id": str(link.id), "notify_on_missed": True, "patient": person(user)}
+    assert core(response.json()) == {"id": str(link.id), "notify_on_missed": True, "patient": person(user)}
     db.refresh(link)
     assert link.notify_on_missed is True
 

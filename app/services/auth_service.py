@@ -5,7 +5,7 @@ Adapted from the first version by Amr Azzam (registration branch).
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -18,7 +18,7 @@ from app.core.security import (
     verify_password,
 )
 from app.exceptions import BadRequest, Conflict, Unauthorized
-from app.models import RefreshToken, User, UserSettings
+from app.models import PushToken, RefreshToken, User, UserSettings
 from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse
 
 # A real bcrypt hash of a random string, so a login for an unknown email takes as long as a real one.
@@ -56,7 +56,7 @@ def register_user(db: Session, data: RegisterRequest) -> User:
     return user
 
 
-def _issue_tokens(db: Session, user: User) -> TokenResponse:
+def issue_tokens(db: Session, user: User) -> TokenResponse:
     raw = generate_refresh_token()
     db.add(
         RefreshToken(
@@ -80,16 +80,18 @@ def login(db: Session, data: LoginRequest) -> TokenResponse:
         raise Unauthorized("Wrong email or password.", code="BAD_CREDENTIALS")
     if not verify_password(data.password, user.password_hash):
         raise Unauthorized("Wrong email or password.", code="BAD_CREDENTIALS")
-    return _issue_tokens(db, user)
+    return issue_tokens(db, user)
 
 
 def revoke_all_sessions(db: Session, user_id) -> None:
-    """Revoke every live refresh token of the user (log out everywhere). The caller commits."""
+    """Revoke every live refresh token of the user (log out everywhere) and forget their phones, so a
+    lost or borrowed phone stops getting push alerts too. The caller commits."""
     db.execute(
         update(RefreshToken)
         .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
         .values(revoked_at=_now())
     )
+    db.execute(delete(PushToken).where(PushToken.user_id == user_id))
 
 
 def refresh(db: Session, raw_token: str) -> TokenResponse:
@@ -111,7 +113,7 @@ def refresh(db: Session, raw_token: str) -> TokenResponse:
         raise Unauthorized("Refresh token has expired. Please log in again.", code="REFRESH_EXPIRED")
 
     row.revoked_at = _now()
-    return _issue_tokens(db, row.user)
+    return issue_tokens(db, row.user)
 
 
 def logout(db: Session, raw_token: str) -> None:

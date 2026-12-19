@@ -10,7 +10,7 @@ from app.core.security import hash_token, verify_token_hash
 from app.core.timeutil import utcnow
 from app.exceptions import BadRequest, Conflict, NotFound
 from app.models import Device, Slot, User
-from app.schemas.device import DeviceOut, DevicePairRequest, SlotAssign, SlotOut
+from app.schemas.device import DeviceOut, DevicePairRequest, DeviceUpdate, SlotAssign, SlotOut
 from app.services.medicine_service import deactivate_slot_schedules, get_active_medicine
 
 ONLINE_WINDOW = timedelta(minutes=10)
@@ -40,6 +40,8 @@ def to_out(device: Device) -> DeviceOut:
         firmware_version=device.firmware_version,
         last_seen_at=device.last_seen_at,
         is_online=is_online(device),
+        hardware_version=device.hardware_version,
+        camera_enabled=device.camera_enabled,
     )
 
 
@@ -90,9 +92,13 @@ def get_device(db: Session, user: User, device_id: uuid.UUID) -> Device:
     return device
 
 
-def rename_device(db: Session, user: User, device_id: uuid.UUID, name: str) -> Device:
+def update_device(db: Session, user: User, device_id: uuid.UUID, data: DeviceUpdate) -> Device:
+    """Rename the bottle and/or switch its camera on or off."""
     device = get_device(db, user, device_id)
-    device.name = name
+    if data.name is not None:
+        device.name = data.name
+    if data.camera_enabled is not None:
+        device.camera_enabled = data.camera_enabled
     db.commit()
     db.refresh(device)
     return device
