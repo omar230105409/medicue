@@ -45,7 +45,7 @@ services:
     build:
       context: .
       args:
-        REQUIREMENTS: requirements-worker.txt
+        REQUIREMENTS: requirements-vision.txt
     command: ["python", "-m", "app.worker"]
     depends_on:
       db:

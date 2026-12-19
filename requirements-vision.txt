@@ -1,0 +1,6 @@
+-r requirements.txt
+# Computer vision. The worker reads every bottle photo; the API reads one on request for the
+# camera test screen (app/services/camera_test_service.py), so both images install this.
+numpy==2.2.6
+opencv-python-headless==4.11.0.86
+onnxruntime==1.22.0

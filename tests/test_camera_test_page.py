@@ -97,5 +97,5 @@ def test_server_without_the_vision_packages(client, db, auth_headers, device, st
     # What the operator must install belongs in the log, not in a patient's error message: the
     # same path also reports a missing model file, whose text names the server's filesystem.
     detail = response.json()["detail"]
-    assert "requirements-worker.txt" not in detail
+    assert "requirements-vision.txt" not in detail
     assert detail == "The camera test isn't available right now. Try again later."

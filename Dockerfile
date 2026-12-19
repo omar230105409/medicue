@@ -7,10 +7,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# The API needs requirements.txt; the worker image is built with REQUIREMENTS=requirements-worker.txt,
-# which adds numpy, OpenCV and ONNX Runtime for reading the bottle's photos (computer_vision/).
-ARG REQUIREMENTS=requirements.txt
-COPY requirements.txt requirements-worker.txt ./
+# Both the worker and the API read bottle photos: the worker for every one that arrives, the API
+# for the camera test screen. So the default includes numpy, OpenCV and ONNX Runtime. Build with
+# REQUIREMENTS=requirements.txt for a smaller image without the camera test.
+ARG REQUIREMENTS=requirements-vision.txt
+COPY requirements.txt requirements-vision.txt ./
 RUN pip install -r ${REQUIREMENTS}
 
 COPY alembic.ini .

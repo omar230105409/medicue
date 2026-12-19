@@ -66,7 +66,7 @@ FALLBACK_LOOKBACK = event_service.MAX_AGE  # openings synced late from an offlin
 
 def read_photo(jpeg: bytes, hardware_version: str, counter: object):
     """computer_vision.runtime.read_photo, imported on first use: it needs numpy/OpenCV, which only the
-    worker installs (requirements-worker.txt)."""
+    worker installs (requirements-vision.txt)."""
     from computer_vision import runtime
 
     return runtime.read_photo(jpeg, hardware_version, counter)

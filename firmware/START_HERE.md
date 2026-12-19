@@ -14,7 +14,7 @@ Run the server commands in the `medicue_backend` folder, in PowerShell:
 
 1. Install the photo-reading packages:
 
-       .venv\Scripts\python -m pip install -r requirements-worker.txt
+       .venv\Scripts\python -m pip install -r requirements-vision.txt
 
 2. Create the bottles:
 

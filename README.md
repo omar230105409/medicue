@@ -25,7 +25,7 @@ from the team design document and why is in [docs/PLAN_CHANGES_REPORT.md](docs/P
 ├─ .env.example            settings template (copy to .env)
 ├─ pyproject.toml          project metadata + Ruff / pytest / coverage config
 ├─ requirements.txt        runtime dependencies
-├─ requirements-worker.txt runtime + numpy / OpenCV / ONNX Runtime for the worker (camera)
+├─ requirements-vision.txt runtime + numpy / OpenCV / ONNX Runtime (worker, and the API's camera test)
 ├─ requirements-dev.txt    worker + test/lint dependencies
 ├─ docker-compose.yml  Dockerfile    db (postgres:18), api, worker
 ├─ alembic.ini  alembic/versions/    0001 baseline (= db/mydb.sql), 0002 Term 1 fixes, ...
@@ -232,7 +232,7 @@ deploy a model are in [computer_vision/README.md](computer_vision/README.md). In
 Settings (see `.env.example`): `CAMERA_MODE` (`off` / `shadow` / `on`), `VISION_COUNTER` (`opencv` baseline or
 `onnx` with `VISION_MODEL_PATH`), `CAMERA_CONFIDENCE_MIN`, `SNAPSHOT_RETENTION_DAYS`, `STORAGE_BACKEND` and the
 Supabase Storage keys. Start with `shadow` to compare the camera with the drawer rule before switching `on`.
-Install the worker's packages with `pip install -r requirements-worker.txt` (already included in
+Install the vision packages with `pip install -r requirements-vision.txt` (already included in
 `requirements-dev.txt`).
 
 ## Tests and coverage

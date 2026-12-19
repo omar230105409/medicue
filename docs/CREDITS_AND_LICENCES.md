@@ -29,6 +29,18 @@ are not in the repository and were not used for training. The list of their auth
 kept. If the report **shows** any of these photos, look the photo up on commons.wikimedia.org and credit its
 author and licence (usually CC BY or CC BY-SA) under it.
 
+**IBM Plex Sans Arabic, in the app.** The PDF report is set in IBM Plex Sans Arabic, bundled at
+`frontend/assets/fonts/`. It is used because the typefaces built into PDF have no Arabic letters: without
+it an Arabic report prints a page of empty boxes. One family covers Arabic and Latin, so an Arabic report
+and an English one look like the same document, and it is embedded in the file, so it reads the same on a
+phone or a printer that has no Arabic font of its own.
+
+Copyright 2021 IBM Corp., licensed under the **SIL Open Font Licence 1.1**, the usual licence for Google
+Fonts. The OFL allows bundling in an application, including a commercial one, with no payment and no
+obligation to open the app's own source. Two conditions matter here, and both are met: the full licence
+travels with the fonts (`frontend/assets/fonts/OFL.txt`), and the font files are not sold on their own.
+A modified font may not use the reserved name "IBM Plex"; these are unmodified.
+
 ## 2. Decision needed: the AGPL licence of the model
 
 **Why it matters.** The Ultralytics training code and starting weights are AGPL-3.0, and so is the Medical
