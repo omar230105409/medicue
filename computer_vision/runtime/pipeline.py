@@ -15,6 +15,7 @@ The backend decides what "unreadable" means with its own threshold (camera_confi
 pills_left is None only when the slot is physically unreadable (black or blown-out crop).
 """
 
+import struct
 import threading
 from collections.abc import Sequence
 from pathlib import Path
@@ -115,20 +116,55 @@ def find_slot_pockets(aligned: np.ndarray, slot: SlotRect, counter: PocketCounte
 
 # A bottle photo is a few megapixels. A small JPEG can still decode to an enormous image (a
 # 10 x 65535 strip costs little to send), so cap the decoded size: without it one odd photo can
-# take the whole process down with it.
+# take the whole process down with it. The size is read from the header, before decoding.
 MAX_PIXELS = 40_000_000
+
+FRAME_MARKERS = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}  # SOF0-15; the others are tables
+MARKERS_WITHOUT_LENGTH = frozenset({0x00, 0x01, *range(0xD0, 0xD8)})
 
 
 def decode_jpeg(jpeg: bytes) -> tuple[np.ndarray | None, str | None]:
     """BGR image, or None and the reason."""
     if not isinstance(jpeg, bytes | bytearray | memoryview) or bytes(jpeg[:3]) != JPEG_MAGIC:
         return None, "not a JPEG"
+    size = jpeg_size(bytes(jpeg))
+    if size is None:
+        return None, "decode failed"
+    if size[0] * size[1] > MAX_PIXELS:
+        return None, "photo too large"
     image = cv2.imdecode(np.frombuffer(jpeg, dtype=np.uint8), cv2.IMREAD_COLOR)
     if image is None or image.size == 0:
         return None, "decode failed"
-    if image.shape[0] * image.shape[1] > MAX_PIXELS:
-        return None, "photo too large"
     return image, None
+
+
+def jpeg_size(jpeg: bytes) -> tuple[int, int] | None:
+    """(width, height) from the JPEG's frame header without decoding it; None if there is no such header.
+
+    Walks the segments the way the decoder does, so a thumbnail inside the metadata is not mistaken for
+    the photo.
+    """
+    at = 2  # after the start-of-image marker
+    while True:
+        at = jpeg.find(b"\xff", at)
+        if at < 0:
+            return None
+        while jpeg[at : at + 1] == b"\xff":  # a marker may be padded with extra 0xFF bytes
+            at += 1
+        if at + 3 > len(jpeg):
+            return None
+        marker = jpeg[at]
+        at += 1
+        if marker in MARKERS_WITHOUT_LENGTH:
+            continue
+        if marker in FRAME_MARKERS:
+            if at + 7 > len(jpeg):
+                return None
+            height, width = struct.unpack(">HH", jpeg[at + 3 : at + 7])
+            return width, height
+        if marker in (0xD9, 0xDA):  # end of image, or pixel data before any frame header
+            return None
+        at += struct.unpack(">H", jpeg[at : at + 2])[0]
 
 
 def read_slot(

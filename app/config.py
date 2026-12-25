@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     camera_result_timeout_minutes: int = 2
     default_hardware_version: str = "drawer-v1"  # picks the drawer layout in computer_vision/runtime/layouts
     snapshot_max_bytes: int = 250_000
+    max_request_bytes: int = 1_000_000  # any request body; must stay above snapshot_max_bytes
     snapshot_retention_days: int = 7
     snapshot_signed_url_seconds: int = 300
     storage_backend: Literal["local", "supabase"] = "local"

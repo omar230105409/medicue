@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 
 from app.config import settings
+from app.core.body_limit import BodyLimitMiddleware
 from app.core.rate_limit import limiter, rate_limit_exceeded_handler
 from app.exceptions import AppError
 from app.routers import (
@@ -47,6 +48,9 @@ def create_app() -> FastAPI:
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 
+    app.add_middleware(BodyLimitMiddleware, max_bytes=settings.max_request_bytes)
+
+    # Added last, so it is the outermost and even a refused request gets its CORS headers.
     origins = settings.cors_origin_list
     app.add_middleware(
         CORSMiddleware,

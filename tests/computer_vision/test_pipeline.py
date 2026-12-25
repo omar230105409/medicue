@@ -21,6 +21,55 @@ def pocket(cls: str, score: float = 0.95, box: tuple[float, float, float, float]
     return Pocket(cls=cls, score=score, box=box)
 
 
+# ---------------------------------------------------------------- decoding
+
+
+def small_jpeg(width: int = 48, height: int = 32, *options: int) -> bytes:
+    return cv2.imencode(".jpg", np.full((height, width, 3), 128, np.uint8), list(options))[1].tobytes()
+
+
+def test_huge_photo_is_refused_before_it_is_decoded(monkeypatch) -> None:
+    jpeg = bytearray(small_jpeg())
+    frame = jpeg.index(b"\xff\xc0")
+    jpeg[frame + 5 : frame + 9] = b"\xfd\xe8\xfd\xe8"  # claims 65000 x 65000 in under 1 KB
+    monkeypatch.setattr(pipeline.cv2, "imdecode", lambda *_: pytest.fail("the photo was decoded"))
+    assert pipeline.decode_jpeg(bytes(jpeg)) == (None, "photo too large")
+
+
+@pytest.mark.parametrize("options", [(), (cv2.IMWRITE_JPEG_PROGRESSIVE, 1)])
+def test_jpeg_size_matches_the_decoder(options: tuple[int, ...]) -> None:
+    jpeg = small_jpeg(48, 32, *options)
+    assert pipeline.jpeg_size(jpeg) == (48, 32)
+    image, error = pipeline.decode_jpeg(jpeg)
+    assert error is None and image.shape == (32, 48, 3)
+
+
+def test_jpeg_size_skips_thumbnails_and_padding() -> None:
+    jpeg, thumbnail = small_jpeg(), small_jpeg(8, 8)
+    metadata = b"\xff\xe1" + (len(thumbnail) + 2).to_bytes(2, "big") + thumbnail
+    padded = jpeg[:2] + metadata + b"\xff\x01" + b"\xff\xff" + jpeg[2:]
+    assert pipeline.jpeg_size(padded) == (48, 32)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"\xff\xd8\xff",
+        b"\xff\xd8\xff\xe0\x00",
+        b"\xff\xd8\xff\xc0\x00\x11\x08",  # cut inside the frame header
+        b"\xff\xd8\xff\xe0\x00\x02 no more markers",
+        b"\xff\xd8\xff\xda\x00\x02",  # pixel data first
+    ],
+)
+def test_jpeg_without_a_frame_header_does_not_decode(data: bytes) -> None:
+    assert pipeline.decode_jpeg(data) == (None, "decode failed")
+
+
+def test_jpeg_with_a_header_but_no_pixels_does_not_decode() -> None:
+    jpeg = small_jpeg()
+    assert pipeline.decode_jpeg(jpeg[: jpeg.index(b"\xff\xc0") + 19]) == (None, "decode failed")
+
+
 # ---------------------------------------------------------------- read_photo on synthetic photos
 
 
