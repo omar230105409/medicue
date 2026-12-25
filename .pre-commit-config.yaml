@@ -19,4 +19,5 @@ repos:
         exclude: ^(db/mydb\.sql|frontend/)
       - id: check-yaml
       - id: check-added-large-files
+        exclude: ^computer_vision/models/model\.onnx$
       - id: check-merge-conflict

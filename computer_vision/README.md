@@ -132,18 +132,22 @@ slots), and label these photos plus more foil-up ones for the next training roun
 
 ## Deploying a model
 
-1. Train and export it (training/README.md); you get `model.onnx` and `model_card.md`.
-2. Copy `model.onnx` to the worker machine (not into git), e.g. `/srv/medicue/models/model.onnx`.
-3. Set in the worker's environment / `.env`:
+The current model (model 4) is in the repository: `computer_vision/models/model.onnx`, 10.7 MB. There is
+nothing to train or download. Install `requirements-vision.txt` and set in the environment / `.env` of the
+API and the worker (`.env.example` already has it):
 
-   ```
-   VISION_COUNTER=onnx
-   VISION_MODEL_PATH=/srv/medicue/models/model.onnx
-   ```
+```
+VISION_COUNTER=onnx
+VISION_MODEL_PATH=computer_vision/models/model.onnx
+```
 
-4. Restart the worker. Every reading stores `model_version` (the `medicue_version` written by
-   `export.py`, else `onnx-<first 12 hex of the file's SHA-256>`), so you can tell old and new readings
-   apart. To roll back, point `VISION_MODEL_PATH` at the old file or set `VISION_COUNTER=opencv`.
+Then restart both. Every reading stores `model_version` (the `medicue_version` written by
+`export.py`, else `onnx-<first 12 hex of the file's SHA-256>`), so you can tell old and new readings
+apart. To roll back, point `VISION_MODEL_PATH` at the old file or set `VISION_COUNTER=opencv`.
+
+To replace it, train and export a new one (training/README.md), overwrite `model.onnx`, and add its model
+card with the new SHA-256; a test checks that the current card matches the file. Every version stays in the
+git history, so commit only a model that is better, never experiments, `.pt` files or datasets.
 
 ## Markers and the drawer layout
 

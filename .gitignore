@@ -16,6 +16,9 @@ var/
 
 # Trained models: share the file outside git (see computer_vision/README.md, Deploying a model)
 computer_vision/models/*.onnx
+# ...except the current one, which the server uses (10.7 MB). Replace it only for a better model:
+# every version stays in the history.
+!computer_vision/models/model.onnx
 computer_vision/models/*.pt
 
 # ESP32 firmware: your filled-in copy holds the Wi-Fi password and the bottle secret.
