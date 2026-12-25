@@ -2541,8 +2541,11 @@
               }
             }
           },
+          "400": {
+            "description": "CAPTURED_AT_IN_FUTURE: more than 5 minutes ahead; sync the clock."
+          },
           "413": {
-            "description": "SNAPSHOT_TOO_LARGE: larger than SNAPSHOT_MAX_BYTES (250 KB)."
+            "description": "SNAPSHOT_TOO_LARGE: larger than SNAPSHOT_MAX_BYTES (250 KB). REQUEST_TOO_LARGE: the whole request is over MAX_REQUEST_BYTES (1 MB)."
           },
           "415": {
             "description": "NOT_A_JPEG."

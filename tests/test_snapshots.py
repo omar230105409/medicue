@@ -168,6 +168,16 @@ def test_not_a_jpeg(client, db, storage, camera_on, bottle, data):
     assert (response.status_code, response.json()["code"]) == (415, "NOT_A_JPEG")
 
 
+def test_photo_dated_in_the_future_is_refused(frozen_now, client, db, storage, camera_on, bottle):
+    ahead = (frozen_now + timedelta(minutes=5, seconds=1)).isoformat()
+    response = upload(client, captured_at=ahead)
+    assert (response.status_code, response.json()["code"]) == (400, "CAPTURED_AT_IN_FUTURE")
+    assert db.scalar(select(DeviceSnapshot)) is None
+
+    small_drift = (frozen_now + timedelta(minutes=5)).isoformat()
+    assert upload(client, captured_at=small_drift).status_code == 202
+
+
 def test_duplicate_capture_returns_the_existing_snapshot(client, db, storage, camera_on, bottle):
     first = upload(client).json()["snapshot_id"]
     response = upload(client)
@@ -305,6 +315,22 @@ def test_purge_skips_items_storage_cannot_delete(frozen_now, db, storage, bottle
     assert snapshot_service.purge_old_snapshots(db) == 1
     assert (first.status, second.status) == ("queued", "deleted")
     assert "will retry" in caplog.text
+
+
+def test_purge_uses_the_arrival_time_when_the_bottle_clock_was_wrong(db, storage, bottle):
+    """A photo dated in the future must not outlive the retention period."""
+    now = datetime(2026, 11, 26, 10, 0, tzinfo=UTC)
+    future = now + timedelta(days=3650)
+    old = make_snapshot(
+        db, bottle, future, "capture-old", storage, received_at=now - timedelta(days=7, minutes=1)
+    )
+    recent = make_snapshot(
+        db, bottle, future, "capture-new", storage, received_at=now - timedelta(days=6, hours=23)
+    )
+
+    assert snapshot_service.purge_old_snapshots(db, now=now) == 1
+    assert (old.status, recent.status) == ("deleted", "queued")
+    assert not (storage.root / old.storage_key).exists()
 
 
 # ---------------------------------------------------------------- consent and account deletion

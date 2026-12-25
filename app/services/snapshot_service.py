@@ -11,13 +11,13 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import BinaryIO
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
 from app.core.timeutil import utcnow
-from app.exceptions import AppError, Conflict, NotFound
+from app.exceptions import AppError, BadRequest, Conflict, NotFound
 from app.models import CameraReading, Device, DeviceSnapshot, ScheduleEvent, User
 from app.schemas.camera import DosePhotoOut, PhotoReadingOut
 from app.services import dose_service, event_service
@@ -106,6 +106,8 @@ def save_snapshot(
     existing = _existing_id(db, device.id, capture_id)
     if existing is not None:
         raise DuplicateSnapshot(existing)
+    if captured_at > utcnow() + event_service.MAX_FUTURE:
+        raise BadRequest("captured_at is in the future; sync the clock.", code="CAPTURED_AT_IN_FUTURE")
 
     limit = settings.snapshot_max_bytes
     data = image.read(limit + 1)
@@ -177,11 +179,16 @@ def _delete_and_mark(db: Session, query: Select, now: datetime) -> tuple[int, in
 
 
 def purge_old_snapshots(db: Session, now: datetime | None = None) -> int:
-    """Retention job: delete photos captured more than snapshot_retention_days ago. The caller commits."""
+    """Retention job: delete photos captured more than snapshot_retention_days ago. The caller commits.
+
+    captured_at is the bottle's clock and can be wrong, so received_at (the server's clock) counts too:
+    no photo is kept longer than the retention period after it arrived.
+    """
     now = now or utcnow()
     cutoff = now - timedelta(days=settings.snapshot_retention_days)
     query = select(DeviceSnapshot).where(
-        DeviceSnapshot.captured_at < cutoff, DeviceSnapshot.status != "deleted"
+        or_(DeviceSnapshot.captured_at < cutoff, DeviceSnapshot.received_at < cutoff),
+        DeviceSnapshot.status != "deleted",
     )
     return _delete_and_mark(db, query, now)[0]
 

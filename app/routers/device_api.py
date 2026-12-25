@@ -76,7 +76,11 @@ def _device_for_rate_limit(request: Request, device: Device = Depends(get_curren
             "description": "DUPLICATE_SNAPSHOT (body has snapshot_id: stop retrying), CAMERA_OFF, "
             "CAMERA_DISABLED, DEVICE_NOT_PAIRED or PHOTO_CONSENT_MISSING.",
         },
-        413: {"description": "SNAPSHOT_TOO_LARGE: larger than SNAPSHOT_MAX_BYTES (250 KB)."},
+        400: {"description": "CAPTURED_AT_IN_FUTURE: more than 5 minutes ahead; sync the clock."},
+        413: {
+            "description": "SNAPSHOT_TOO_LARGE: larger than SNAPSHOT_MAX_BYTES (250 KB). "
+            "REQUEST_TOO_LARGE: the whole request is over MAX_REQUEST_BYTES (1 MB)."
+        },
         415: {"description": "NOT_A_JPEG."},
         429: {"description": "RATE_LIMITED: more than 10 uploads a minute from this bottle."},
         503: {"description": "STORAGE_UNAVAILABLE: try again later."},
