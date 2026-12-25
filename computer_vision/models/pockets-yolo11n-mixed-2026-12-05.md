@@ -3,7 +3,7 @@
 The deployed pocket detector for the MediCue drawer camera ("model 4"). It replaces
 [pockets-yolo11n-foil-2026-12-04](pockets-yolo11n-foil-2026-12-04.md) (model 3), which had seen strips from
 one camera box only. Model 4 was trained on three more kinds of strip photo from Roboflow Universe. The
-`.onnx` file is not in git (10.7 MB); see "Getting the file".
+file is next to this card: `model.onnx` (10.7 MB).
 
 | | |
 |---|---|
@@ -12,7 +12,7 @@ one camera box only. Model 4 was trained on three more kinds of strip photo from
 | Trained | 2026-12-05, Google Colab, Tesla T4: model 3 fine-tuned for 50 epochs (132 minutes) |
 | Architecture | YOLO11n (Ultralytics 8.4.221), 2.6 M parameters, input 640 x 640, ONNX opset 17 |
 | Classes | full_front, empty_front, full_back, empty_back |
-| Server settings | `VISION_COUNTER=onnx`, `VISION_MODEL_PATH=<path>/model.onnx`; score threshold 0.45 (the default) |
+| Server settings | `VISION_COUNTER=onnx`, `VISION_MODEL_PATH=computer_vision/models/model.onnx`; score threshold 0.45 (the default) |
 
 ## Data
 
@@ -91,9 +91,9 @@ as pills (0 read as 5 to 10, unsure), very dark or gold-foil strips under-counte
 
 ## Getting the file
 
-`G:\medicue-cv\models\model.onnx` on the training PC (model 3 is kept next to it as
-`model-v3-foil-2026-12-04.onnx`; to roll back, point `VISION_MODEL_PATH` at it and set the threshold back
-to 0.55). To retrain: download (with `--zip` for the Roboflow exports), merge, `slot_views`, train
+`computer_vision/models/model.onnx` in this repository. Older models are only on the training PC (model 3 is
+`G:\medicue-cv\models\model-v3-foil-2026-12-04.onnx`; to roll back, point `VISION_MODEL_PATH`
+at it and set the threshold back to 0.55). To retrain: download (with `--zip` for the Roboflow exports), merge, `slot_views`, train
 (`--weights` of the current model to fine-tune), export.
 
 ## Improving it
