@@ -18,7 +18,7 @@ from the team design document and why is in [docs/PLAN_CHANGES_REPORT.md](docs/P
 - Brevo HTTP API (via httpx) for password reset emails
 - pytest + pytest-cov + httpx (`TestClient`) + time-machine; Ruff for lint and format; pre-commit; GitHub Actions
 
-## Project structure
+## Project structure ->
 
 ```
 .
