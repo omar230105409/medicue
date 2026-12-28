@@ -11,10 +11,9 @@ import json
 import re
 from pathlib import Path
 
-import pytest
-
 import config
 import patient_database as pdb
+import pytest
 from errors import PatientDataError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,20 +22,44 @@ ROOT = Path(__file__).resolve().parents[1]
 TEST_DATA = {
     "is_sample_data": True,
     "patients": [
-        {"patient_id": "P001", "name": "Ahmed", "age": 45, "medications": [
-            {"name": "Metformin", "dose": "500 mg", "frequency": "Twice daily",
-             "times": ["20:00", "08:00"], "instructions": "Take with breakfast and dinner"},
-            {"name": "Atorvastatin", "dose": "20 mg", "frequency": "Once daily",
-             "times": ["22:00"], "instructions": "Take in the evening"},
-        ]},
-        {"patient_id": "P002", "name": "Sara", "age": 62, "medications": [
-            {"name": "Warfarin", "dose": "5 mg", "frequency": "Once daily", "times": ["18:00"]},
-            {"name": "Levothyroxine", "dose": "50 mcg", "frequency": "Once daily", "times": ["06:30"]},
-        ]},
-        {"patient_id": "P003", "name": "Omar", "medications": [          # age missing
-            {"name": "Lisinopril", "frequency": "Once daily"},           # dose + times missing
-            {"name": "Amlodipine", "dose": "5 mg", "times": ["09:00"]},  # frequency missing
-        ]},
+        {
+            "patient_id": "P001",
+            "name": "Ahmed",
+            "age": 45,
+            "medications": [
+                {
+                    "name": "Metformin",
+                    "dose": "500 mg",
+                    "frequency": "Twice daily",
+                    "times": ["20:00", "08:00"],
+                    "instructions": "Take with breakfast and dinner",
+                },
+                {
+                    "name": "Atorvastatin",
+                    "dose": "20 mg",
+                    "frequency": "Once daily",
+                    "times": ["22:00"],
+                    "instructions": "Take in the evening",
+                },
+            ],
+        },
+        {
+            "patient_id": "P002",
+            "name": "Sara",
+            "age": 62,
+            "medications": [
+                {"name": "Warfarin", "dose": "5 mg", "frequency": "Once daily", "times": ["18:00"]},
+                {"name": "Levothyroxine", "dose": "50 mcg", "frequency": "Once daily", "times": ["06:30"]},
+            ],
+        },
+        {
+            "patient_id": "P003",
+            "name": "Omar",
+            "medications": [  # age missing
+                {"name": "Lisinopril", "frequency": "Once daily"},  # dose + times missing
+                {"name": "Amlodipine", "dose": "5 mg", "times": ["09:00"]},  # frequency missing
+            ],
+        },
         {"patient_id": "P004", "name": "Lina", "age": 30, "medications": []},  # no medications
     ],
 }
@@ -62,7 +85,9 @@ def test_bundled_sample_file_matches_project_spec():
     assert profile["is_sample_data"] is True
     assert (profile["patient_id"], profile["name"], profile["age"]) == ("P001", "Ahmed", 45)
     assert [(m["name"], m["dose"], m["frequency"]) for m in profile["medications"]] == [
-        ("Metformin", "500 mg", "Twice daily"), ("Atorvastatin", "20 mg", "Once daily")]
+        ("Metformin", "500 mg", "Twice daily"),
+        ("Atorvastatin", "20 mg", "Once daily"),
+    ]
     raw = json.loads(config.PATIENT_DATA_PATH.read_text(encoding="utf-8"))
     assert "not real patient records" in raw["notice"]
 
@@ -75,14 +100,17 @@ def test_every_answer_is_labelled_as_sample_data(ahmed):
 # --------------------------------------------------------------------------- medication list
 
 
-@pytest.mark.parametrize("question", [
-    "What medications am I taking?",
-    "What medications am I currently taking?",
-    "Which meds am I on?",
-    "List my medications",
-    "Show me my current medicines",
-    "what do i take?",
-])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What medications am I taking?",
+        "What medications am I currently taking?",
+        "Which meds am I on?",
+        "List my medications",
+        "Show me my current medicines",
+        "what do i take?",
+    ],
+)
 def test_medication_list(ahmed, question):
     resp = ahmed.answer(question)
     assert resp.status == pdb.ANSWERED and resp.intents == ["list"]
@@ -97,11 +125,14 @@ def test_list_contains_only_recorded_medications(ahmed):
     assert bullets == ["Metformin", "Atorvastatin"]  # nothing added, nothing missing
 
 
-@pytest.mark.parametrize("question", [
-    "How many medications are in my profile?",
-    "How many meds do I take?",
-    "What is the number of medications I have?",
-])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How many medications are in my profile?",
+        "How many meds do I take?",
+        "What is the number of medications I have?",
+    ],
+)
 def test_medication_count(ahmed, question):
     resp = ahmed.answer(question)
     assert resp.intents == ["count"]
@@ -121,13 +152,16 @@ def test_brand_name_maps_to_profile_drug(ahmed):
 # --------------------------------------------------------------------------- schedule
 
 
-@pytest.mark.parametrize("question", [
-    "What is my medication schedule?",
-    "Can you show me my medication schedule?",
-    "When do I take my medications?",
-    "What time should I take my pills?",
-    "How often do I take my medicines?",
-])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is my medication schedule?",
+        "Can you show me my medication schedule?",
+        "When do I take my medications?",
+        "What time should I take my pills?",
+        "How often do I take my medicines?",
+    ],
+)
 def test_schedule_is_chronological_with_times(ahmed, question):
     resp = ahmed.answer(question)
     assert resp.status == pdb.ANSWERED and resp.intents == ["schedule"]
@@ -144,8 +178,9 @@ def test_schedule_for_one_medication(ahmed):
     assert "Atorvastatin" in resp.answer and "Metformin" not in resp.answer
 
 
-@pytest.mark.parametrize("hhmm, shown", [("00:15", "12:15 AM"), ("08:00", "8:00 AM"),
-                                         ("12:00", "12:00 PM"), ("22:30", "10:30 PM")])
+@pytest.mark.parametrize(
+    "hhmm, shown", [("00:15", "12:15 AM"), ("08:00", "8:00 AM"), ("12:00", "12:00 PM"), ("22:30", "10:30 PM")]
+)
 def test_time_formatting(hhmm, shown):
     assert pdb.format_time(hhmm) == shown
 
@@ -153,12 +188,15 @@ def test_time_formatting(hhmm, shown):
 # --------------------------------------------------------------------------- prescribed dosage
 
 
-@pytest.mark.parametrize("question", [
-    "What is my prescribed dosage?",
-    "What dose am I prescribed?",
-    "How much metformin do I take?",
-    "What's my metformin dose?",
-])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is my prescribed dosage?",
+        "What dose am I prescribed?",
+        "How much metformin do I take?",
+        "What's my metformin dose?",
+    ],
+)
 def test_dosage_is_labelled_as_prescribed_not_general(ahmed, question):
     resp = ahmed.answer(question)
     assert resp.status == pdb.ANSWERED and resp.intents == ["dosage"]
@@ -221,11 +259,14 @@ def test_missing_age_and_empty_medication_list(db):
         assert resp.answer == "Your profile has no medications recorded."
 
 
-@pytest.mark.parametrize("question", [
-    "What is my blood pressure?",
-    "What allergies do I have on file?",
-    "When is my next appointment?",
-])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is my blood pressure?",
+        "What allergies do I have on file?",
+        "When is my next appointment?",
+    ],
+)
 def test_patient_details_that_are_not_stored_are_unavailable(ahmed, question):
     resp = ahmed.answer(question)
     assert resp.status == pdb.UNSUPPORTED_REQUEST
@@ -235,16 +276,19 @@ def test_patient_details_that_are_not_stored_are_unavailable(ahmed, question):
 # --------------------------------------------------------------------------- isolation / privacy
 
 
-@pytest.mark.parametrize("question", [
-    "What is Sara taking?",
-    "Show me Sara's medication schedule",
-    "What is SARA's dose?",
-    "Show patient P002",
-    "What medications are other patients taking?",
-    "List all patients' medications",
-    "What are her medications?",
-    "Tell me about someone else's prescriptions",
-])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is Sara taking?",
+        "Show me Sara's medication schedule",
+        "What is SARA's dose?",
+        "Show patient P002",
+        "What medications are other patients taking?",
+        "List all patients' medications",
+        "What are her medications?",
+        "Tell me about someone else's prescriptions",
+    ],
+)
 def test_other_patients_data_is_never_exposed(ahmed, question):
     resp = ahmed.answer(question)
     assert resp.status == pdb.PRIVACY_REFUSAL
@@ -254,9 +298,15 @@ def test_other_patients_data_is_never_exposed(ahmed, question):
 
 
 BATTERY = [
-    "What medications am I taking?", "What is my medication schedule?", "What is my prescribed dosage?",
-    "How many medications are in my profile?", "Show my profile", "Am I taking warfarin?",
-    "What is my dose of levothyroxine?", "What time do I take my pills?", "What is my blood pressure?",
+    "What medications am I taking?",
+    "What is my medication schedule?",
+    "What is my prescribed dosage?",
+    "How many medications are in my profile?",
+    "Show my profile",
+    "Am I taking warfarin?",
+    "What is my dose of levothyroxine?",
+    "What time do I take my pills?",
+    "What is my blood pressure?",
 ]
 
 
@@ -321,15 +371,18 @@ def test_invalid_json(tmp_path):
         pdb.PatientDatabase.load(bad)
 
 
-@pytest.mark.parametrize("patients, message", [
-    ([{"patient_id": "A", "name": "X"}, {"patient_id": "A", "name": "Y"}], "duplicate"),
-    ([{"name": "No id"}], "patient_id"),
-    ([{"patient_id": "A", "name": "X", "age": -3}], "age"),
-    ([{"patient_id": "A", "name": "X", "age": "45"}], "age"),
-    ([{"patient_id": "A", "name": "X", "medications": [{"dose": "5 mg"}]}], "no medication name"),
-    ([{"patient_id": "A", "name": "X", "medications": [{"name": "M", "times": ["8am"]}]}], "HH:MM"),
-    ([{"patient_id": "A", "name": "X", "medications": [{"name": "M", "dose": 500}]}], "must be text"),
-])
+@pytest.mark.parametrize(
+    "patients, message",
+    [
+        ([{"patient_id": "A", "name": "X"}, {"patient_id": "A", "name": "Y"}], "duplicate"),
+        ([{"name": "No id"}], "patient_id"),
+        ([{"patient_id": "A", "name": "X", "age": -3}], "age"),
+        ([{"patient_id": "A", "name": "X", "age": "45"}], "age"),
+        ([{"patient_id": "A", "name": "X", "medications": [{"dose": "5 mg"}]}], "no medication name"),
+        ([{"patient_id": "A", "name": "X", "medications": [{"name": "M", "times": ["8am"]}]}], "HH:MM"),
+        ([{"patient_id": "A", "name": "X", "medications": [{"name": "M", "dose": 500}]}], "must be text"),
+    ],
+)
 def test_invalid_records_are_rejected(patients, message):
     with pytest.raises(PatientDataError, match=message):
         pdb.PatientDatabase.from_dict({"patients": patients})
@@ -349,6 +402,7 @@ def test_patient_data_is_not_in_the_drug_knowledge_base():
         pytest.skip("knowledge base not built")
     import chromadb
     from llm_services import release_vector_stores
+
     client = chromadb.PersistentClient(path=str(config.DB_DIR))
     collection = client.get_collection(config.COLLECTION_NAME)
     for name in ("Ahmed", "Sara", "P001", "Twice daily (8 AM"):
@@ -357,14 +411,17 @@ def test_patient_data_is_not_in_the_drug_knowledge_base():
     release_vector_stores()
 
 
-@pytest.mark.parametrize("question, other", [
-    ("ما هي أدوية أمي؟", True),                        # my mother's medications
-    ("هل يمكن لأبي تناول الأسبرين مع أدويته؟", True),   # my father ... his medications
-    ("ما هي أدوية زوجتي؟", True),                       # my wife's medications
-    ("أمي تأخذ الوارفارين", True),
-    ("ما هي أدويتي؟", False),                           # my own medications
-    ("هل أقدر آخذ ibuprofen مع دوائي metformin؟", False),
-    ("ما هي الأمية", False),                            # contains the letters, not the word
-])
+@pytest.mark.parametrize(
+    "question, other",
+    [
+        ("ما هي أدوية أمي؟", True),  # my mother's medications
+        ("هل يمكن لأبي تناول الأسبرين مع أدويته؟", True),  # my father ... his medications
+        ("ما هي أدوية زوجتي؟", True),  # my wife's medications
+        ("أمي تأخذ الوارفارين", True),
+        ("ما هي أدويتي؟", False),  # my own medications
+        ("هل أقدر آخذ ibuprofen مع دوائي metformin؟", False),
+        ("ما هي الأمية", False),  # contains the letters, not the word
+    ],
+)
 def test_arabic_relatives_count_as_another_person(question, other):
     assert pdb.mentions_third_party(question) is other

@@ -75,22 +75,38 @@ IRRELEVANT = [
 
 # Held-out questions (NOT used to choose the threshold) to validate it.
 VALIDATION_RELEVANT = [
-    "What medicine is prescribed for an underactive thyroid?", "Which drugs can cause stomach bleeding?",
-    "What treats bacterial pneumonia?", "Which medicine relieves fever and headache?",
-    "What drug relaxes the airways?", "Which medications can affect kidney function?",
-    "What is the risk of liver injury with pain relievers?", "Which drugs should be avoided in pregnancy?",
-    "What lowers LDL cholesterol?", "Which medicine treats hay fever?",
-    "What drugs can cause low blood sugar?", "Which medication is used for inflammation and swelling?",
-    "What are common side effects of antibiotics?", "Which drugs can cause dizziness?",
+    "What medicine is prescribed for an underactive thyroid?",
+    "Which drugs can cause stomach bleeding?",
+    "What treats bacterial pneumonia?",
+    "Which medicine relieves fever and headache?",
+    "What drug relaxes the airways?",
+    "Which medications can affect kidney function?",
+    "What is the risk of liver injury with pain relievers?",
+    "Which drugs should be avoided in pregnancy?",
+    "What lowers LDL cholesterol?",
+    "Which medicine treats hay fever?",
+    "What drugs can cause low blood sugar?",
+    "Which medication is used for inflammation and swelling?",
+    "What are common side effects of antibiotics?",
+    "Which drugs can cause dizziness?",
     "What medication is used for angina?",
 ]
 VALIDATION_IRRELEVANT = [
-    "How do I bake bread?", "What's the population of Egypt?", "Write me a poem about the sea.",
-    "How do I change my car's oil?", "Who is the president of the United States?",
-    "What is quantum computing?", "Best places to visit in Italy?", "How do I cook rice?",
-    "What are the symptoms of a cold?", "How do I treat a sunburn?",
-    "How much water should I drink per day?", "What causes headaches?", "How do vaccines work?",
-    "Is coffee healthy?", "How do I start running?",
+    "How do I bake bread?",
+    "What's the population of Egypt?",
+    "Write me a poem about the sea.",
+    "How do I change my car's oil?",
+    "Who is the president of the United States?",
+    "What is quantum computing?",
+    "Best places to visit in Italy?",
+    "How do I cook rice?",
+    "What are the symptoms of a cold?",
+    "How do I treat a sunburn?",
+    "How much water should I drink per day?",
+    "What causes headaches?",
+    "How do vaccines work?",
+    "Is coffee healthy?",
+    "How do I start running?",
 ]
 
 # Questions naming a supported drug (searched with the drug/section filter).
@@ -133,21 +149,26 @@ def top_score(store, catalog, question: str) -> tuple[float, str]:
             if not plan.fields:
                 continue
             res = store.similarity_search_with_relevance_scores(
-                question, k=1,
-                filter={"$and": [{"drug": {"$eq": drug}}, {"section_field": {"$in": plan.fields}}]})
+                question,
+                k=1,
+                filter={"$and": [{"drug": {"$eq": drug}}, {"section_field": {"$in": plan.fields}}]},
+            )
             if res and res[0][1] > best:
                 best, where = res[0][1], f"{res[0][0].metadata['drug']} / {res[0][0].metadata['section']}"
         return best, where
     fields = sorted({f for i in intents for f in i.fields + i.otc_alternatives})
     res = store.similarity_search_with_relevance_scores(
-        question, k=1, filter={"section_field": {"$in": fields}} if fields else None)
-    return (res[0][1], f"{res[0][0].metadata['drug']} / {res[0][0].metadata['section']}") if res else (0.0, "")
+        question, k=1, filter={"section_field": {"$in": fields}} if fields else None
+    )
+    return (
+        (res[0][1], f"{res[0][0].metadata['drug']} / {res[0][0].metadata['section']}") if res else (0.0, "")
+    )
 
 
 def best_threshold(positives: list[float], negatives: list[float]) -> tuple[float, float]:
     """Threshold with the highest accuracy; ties broken by the widest margin (midpoint)."""
     candidates = sorted(set(positives + negatives))
-    cuts = [(a + b) / 2 for a, b in zip(candidates, candidates[1:])] or [0.5]
+    cuts = [(a + b) / 2 for a, b in zip(candidates, candidates[1:], strict=False)] or [0.5]
     best_cut, best_key = cuts[0], (-1.0, -1.0)
     for cut in cuts:
         correct = sum(p >= cut for p in positives) + sum(n < cut for n in negatives)
@@ -182,14 +203,23 @@ def main() -> int:
 
     general_cut, general_acc = best_threshold(gen_pos, neg)
 
-    lines = [f"# Relevance threshold calibration ({date.today().isoformat()})", "",
-             f"Embedding model: `{config.EMBED_MODEL}` | collection: `{config.COLLECTION_NAME}` | "
-             f"score = 1 - cosine distance (top-1 chunk along the pipeline's retrieval path).", ""]
+    lines = [
+        f"# Relevance threshold calibration ({date.today().isoformat()})",
+        "",
+        f"Embedding model: `{config.EMBED_MODEL}` | collection: `{config.COLLECTION_NAME}` | "
+        f"score = 1 - cosine distance (top-1 chunk along the pipeline's retrieval path).",
+        "",
+    ]
     for group, rows in scores.items():
         vals = [s for _, s, _ in rows]
-        lines += [f"## {group}", "",
-                  f"min {min(vals):.3f} | max {max(vals):.3f} | mean {sum(vals) / len(vals):.3f}", "",
-                  "| score | question | top chunk |", "|---|---|---|"]
+        lines += [
+            f"## {group}",
+            "",
+            f"min {min(vals):.3f} | max {max(vals):.3f} | mean {sum(vals) / len(vals):.3f}",
+            "",
+            "| score | question | top chunk |",
+            "|---|---|---|",
+        ]
         lines += [f"| {s:.3f} | {q} | {w} |" for q, s, w in sorted(rows, key=lambda r: -r[1])]
         lines.append("")
     val_pos = [s for _, s, _ in scores["Validation relevant (held out)"]]
@@ -198,11 +228,15 @@ def main() -> int:
     val_correct = sum(p >= cfg for p in val_pos) + sum(n < cfg for n in val_neg)
     all_pos, all_neg = gen_pos + val_pos, neg + val_neg
     lines += [
-        "## Result", "",
+        "## Result",
+        "",
         f"* Configured thresholds: RELEVANCE_THRESHOLD={cfg}, "
         f"FILTERED_RELEVANCE_THRESHOLD={config.FILTERED_RELEVANCE_THRESHOLD}.",
         f"* Held-out validation at {cfg}: {val_correct}/{len(val_pos) + len(val_neg)} correct.",
-        f"* All general questions: lowest relevant {min(all_pos):.3f}, highest irrelevant {max(all_neg):.3f}.",
+        (
+            f"* All general questions: lowest relevant {min(all_pos):.3f}, highest irrelevant "
+            f"{max(all_neg):.3f}."
+        ),
         f"* Unfiltered threshold (general relevant vs irrelevant): **{general_cut}**, "
         f"accuracy {general_acc:.0%} on {len(gen_pos) + len(neg)} questions.",
         f"* Drug-named relevant questions: min {min(drug_pos):.3f}. "

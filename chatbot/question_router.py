@@ -40,7 +40,9 @@ from patient_database import detect_patient_intents, mentions_third_party
 GENERAL, PATIENT, MIXED, CLARIFY = "general", "patient", "mixed", "clarify"
 INTERACTION, LABEL_INFO, PRESCRIBED_VS_LABEL = "interaction", "label_info", "prescribed_vs_label"
 
-_FIRST_PERSON = re.compile(r"\b(?:i|me|my|mine|myself|i'm|im|i've|i'd)\b|(?:دوائي|أدويتي|ادويتي|جرعتي|علاجي|مواعيدي)")
+_FIRST_PERSON = re.compile(
+    r"\b(?:i|me|my|mine|myself|i'm|im|i've|i'd)\b|(?:دوائي|أدويتي|ادويتي|جرعتي|علاجي|مواعيدي)"
+)
 _ALL_MY_MEDS = [
     r"\bmy\s+(?:current\s+|other\s+|daily\s+|regular\s+|prescribed\s+|usual\s+)?"
     r"(?:medications?|medicines?|meds|drugs|pills|prescriptions?|tablets)\b",
@@ -51,8 +53,13 @@ _ALL_MY_MEDS = [
     r"أدويتي|ادويتي|دوائي|علاجي",
 ]
 _INTERACTION_CUE = [
-    r"\binteract", r"\btogether\b", r"\bcombin", r"\bmix(?:ed|ing)?\b", r"\balong\s*(?:side)?\s+with\b",
-    r"\bwith\s+my\b", r"\b(?:take|use|have)\s+[\w\-]+(?:\s+[\w\-]+)?\s+(?:with|and|plus)\b",
+    r"\binteract",
+    r"\btogether\b",
+    r"\bcombin",
+    r"\bmix(?:ed|ing)?\b",
+    r"\balong\s*(?:side)?\s+with\b",
+    r"\bwith\s+my\b",
+    r"\b(?:take|use|have)\s+[\w\-]+(?:\s+[\w\-]+)?\s+(?:with|and|plus)\b",
 ]
 # "Is ibuprofen safe for me?", "Can I take ibuprofen?" -> check against the patient's medications
 _PERSONAL_SAFETY = [
@@ -63,20 +70,28 @@ _PERSONAL_SAFETY = [
 ]
 # Asking what the patient currently does ("do I take") vs asking for guidance ("should I take").
 _REGIMEN = [
-    r"\b(?:do|did)\s+i\s+(?:take|use|need)\b", r"\bam\s+i\s+(?:taking|on|prescribed|using)\b",
-    r"\bi(?:'m|\s+am)\s+(?:taking|on|prescribed)\b", r"\bi\s+take\b",
+    r"\b(?:do|did)\s+i\s+(?:take|use|need)\b",
+    r"\bam\s+i\s+(?:taking|on|prescribed|using)\b",
+    r"\bi(?:'m|\s+am)\s+(?:taking|on|prescribed)\b",
+    r"\bi\s+take\b",
     r"\bmy\s+(?:\w+\s+){0,2}(?:dose|doses|dosage|schedule|prescription|regimen)\b",
-    r"\bwas\s+i\s+prescribed\b", r"\bprescribed\s+(?:to|for)\s+me\b",
+    r"\bwas\s+i\s+prescribed\b",
+    r"\bprescribed\s+(?:to|for)\s+me\b",
 ]
 _GUIDANCE = [
-    r"\b(?:should|must|can|could|may)\s+i\s+take\b", r"\bdo\s+i\s+need\s+to\s+take\b",
-    r"\bhow\s+(?:much|many|often)\s+[\w\s\-]{0,30}?should\b", r"\bis\s+it\s+ok\s+to\s+take\b",
+    r"\b(?:should|must|can|could|may)\s+i\s+take\b",
+    r"\bdo\s+i\s+need\s+to\s+take\b",
+    r"\bhow\s+(?:much|many|often)\s+[\w\s\-]{0,30}?should\b",
+    r"\bis\s+it\s+ok\s+to\s+take\b",
 ]
 _LABEL_WORDS = re.compile(r"\b(?:label|labels|fda|leaflet|package\s+insert)\b")
 _SYMPTOM_POSSESSIVE = re.compile(
     r"\bmy\s+(?:head|stomach|back|chest|throat|leg|legs|arm|arms|skin|eye|eyes|tooth|teeth|ear|ears|"
-    r"knee|knees|joints?|muscles?|heart|body|symptoms?|pain|cough|fever|rash|headache)\b")
-_VAGUE = re.compile(r"^\s*(?:is\s+(?:it|this|that)|what\s+about|and|so|ok|okay|help|what\s+should\s+i\s+do)\b")
+    r"knee|knees|joints?|muscles?|heart|body|symptoms?|pain|cough|fever|rash|headache)\b"
+)
+_VAGUE = re.compile(
+    r"^\s*(?:is\s+(?:it|this|that)|what\s+about|and|so|ok|okay|help|what\s+should\s+i\s+do)\b"
+)
 # A label topic with nothing else: "What are the warnings?", "What are its side effects?".
 # Answering it would mean picking drugs at random, so the router asks which one is meant.
 _TOPIC_ONLY = re.compile(
@@ -84,9 +99,23 @@ _TOPIC_ONLY = re.compile(
     r"(?:the\s+|any\s+|its\s+|their\s+|some\s+)?(?:possible\s+|common\s+|main\s+|serious\s+|known\s+)?"
     r"(?:side[\s\-]+effects?|warnings?|contraindications?|(?:drug\s+)?interactions?|dosages?|doses?|"
     r"uses?|indications?|adverse\s+(?:reactions?|effects?)|precautions?|risks?)"
-    r"(?:\s+(?:of\s+)?(?:it|this|that|them|this\s+(?:drug|medication|medicine)))?\s*[?.!]*\s*$")
+    r"(?:\s+(?:of\s+)?(?:it|this|that|them|this\s+(?:drug|medication|medicine)))?\s*[?.!]*\s*$"
+)
 _DOSE_OR_SCHEDULE = {"dosage", "schedule"}
-_PREFIX_BLOCKERS = {"can", "could", "should", "may", "might", "would", "will", "to", "when", "if", "do", "does"}
+_PREFIX_BLOCKERS = {
+    "can",
+    "could",
+    "should",
+    "may",
+    "might",
+    "would",
+    "will",
+    "to",
+    "when",
+    "if",
+    "do",
+    "does",
+}
 
 
 def _any(patterns, text: str) -> bool:
@@ -97,13 +126,13 @@ def _any(patterns, text: str) -> bool:
 class RouteDecision:
     route: str
     reason: str
-    mode: str | None = None                                    # for MIXED
-    drugs: list[str] = field(default_factory=list)             # all drugs named (in KB or not)
-    patient_refs: list[str] = field(default_factory=list)      # named AS the patient's ("my metformin")
-    all_patient_meds: bool = False                             # "my medications", "what I take"
-    new_drugs: list[str] = field(default_factory=list)         # named drugs NOT referred to as theirs
-    section_intents: list[str] = field(default_factory=list)   # label sections asked about
-    patient_intents: list[str] = field(default_factory=list)   # list / schedule / dosage / count / profile
+    mode: str | None = None  # for MIXED
+    drugs: list[str] = field(default_factory=list)  # all drugs named (in KB or not)
+    patient_refs: list[str] = field(default_factory=list)  # named AS the patient's ("my metformin")
+    all_patient_meds: bool = False  # "my medications", "what I take"
+    new_drugs: list[str] = field(default_factory=list)  # named drugs NOT referred to as theirs
+    section_intents: list[str] = field(default_factory=list)  # label sections asked about
+    patient_intents: list[str] = field(default_factory=list)  # list / schedule / dosage / count / profile
 
 
 class QuestionRouter:
@@ -141,9 +170,12 @@ class QuestionRouter:
                     refs.append(drug)
                     break
                 # "I take metformin" / "I'm on metformin", but not "can I take metformin"
-                for m in re.finditer(rf"\bi(?:'m|\s+am)?\s+(?:currently\s+|also\s+|already\s+)?"
-                                     rf"(?:take|taking|on|use|using|prescribed)\s+{f}\b", text):
-                    before = text[:m.start()].split()
+                for m in re.finditer(
+                    rf"\bi(?:'m|\s+am)?\s+(?:currently\s+|also\s+|already\s+)?"
+                    rf"(?:take|taking|on|use|using|prescribed)\s+{f}\b",
+                    text,
+                ):
+                    before = text[: m.start()].split()
                     if not before or before[-1] not in _PREFIX_BLOCKERS:
                         refs.append(drug)
                         break
@@ -167,8 +199,9 @@ class QuestionRouter:
         interaction = "interactions" in section_intents or _any(_INTERACTION_CUE, text)
 
         def decide(route, reason, mode=None):
-            return RouteDecision(route, reason, mode, drugs, refs, all_meds, new,
-                                 section_intents, patient_intents)
+            return RouteDecision(
+                route, reason, mode, drugs, refs, all_meds, new, section_intents, patient_intents
+            )
 
         # Another person (other patient, relative): never answer from this profile.
         if mentions_third_party(question):
@@ -187,23 +220,36 @@ class QuestionRouter:
             return decide(PATIENT, "question about the patient's own medications")
 
         # 2. "Is ibuprofen safe for me?" / "Can I take ibuprofen?" (one drug, personal)
-        if first_person and len(drugs) == 1 and _any(_PERSONAL_SAFETY, text) \
-                and not (_DOSE_OR_SCHEDULE & set(patient_intents)):
-            return decide(MIXED, "personal question about a drug: check against the patient's medications",
-                          INTERACTION)
+        if (
+            first_person
+            and len(drugs) == 1
+            and _any(_PERSONAL_SAFETY, text)
+            and not (_DOSE_OR_SCHEDULE & set(patient_intents))
+        ):
+            return decide(
+                MIXED, "personal question about a drug: check against the patient's medications", INTERACTION
+            )
 
         # 3. Dose/schedule of a named drug, in the first person.
         if first_person and drugs and _DOSE_OR_SCHEDULE & set(patient_intents) and not label_topic:
             if _any(_REGIMEN, text) and not _any(_GUIDANCE, text):
                 return decide(PATIENT, "asks what the patient is prescribed")
-            return decide(MIXED, "ambiguous dose/schedule question: show prescription and label separately",
-                          PRESCRIBED_VS_LABEL)
+            return decide(
+                MIXED,
+                "ambiguous dose/schedule question: show prescription and label separately",
+                PRESCRIBED_VS_LABEL,
+            )
 
         # 4. Profile questions with no drug named.
         if patient_intents and not drugs and not label_topic and (first_person or _ARABIC.search(text)):
             return decide(PATIENT, "question about the patient's profile")
-        if first_person and re.search(r"\bmy\s+\w+", text) and not drugs and not label_topic \
-                and not _SYMPTOM_POSSESSIVE.search(text):
+        if (
+            first_person
+            and re.search(r"\bmy\s+\w+", text)
+            and not drugs
+            and not label_topic
+            and not _SYMPTOM_POSSESSIVE.search(text)
+        ):
             return decide(PATIENT, "asks for a personal detail (the patient module says if it is not stored)")
 
         # 5. Drug or label questions.
@@ -239,8 +285,11 @@ def route_label(route: str | None, status: str | None, mode: str | None = None) 
     if route == PATIENT:
         return "patient", "📋 Your patient profile"
     if route == MIXED:
-        detail = {INTERACTION: "interaction check", LABEL_INFO: "your medications",
-                  PRESCRIBED_VS_LABEL: "prescription vs label"}.get(mode, "combined")
+        detail = {
+            INTERACTION: "interaction check",
+            LABEL_INFO: "your medications",
+            PRESCRIBED_VS_LABEL: "prescription vs label",
+        }.get(mode, "combined")
         return "mixed", f"🔀 Profile + FDA labels · {detail}"
     if route == CLARIFY:
         return "info", "❓ Needs more detail"
@@ -250,4 +299,3 @@ def route_label(route: str | None, status: str | None, mode: str | None = None) 
     if route == GENERAL:
         return "general", "📚 FDA drug labels"
     return "info", "ℹ️ MediAssist"
-

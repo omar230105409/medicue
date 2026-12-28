@@ -28,19 +28,19 @@ import re
 import shutil
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
+import config
 import requests
+from errors import IngestionError, MediAssistError, OpenFDAError
+from health import load_manifest
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-
-import config
-from errors import IngestionError, MediAssistError, OpenFDAError
-from health import load_manifest
 from llm_services import (
     check_ollama,
     collection_count,
@@ -62,12 +62,15 @@ RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 class OpenFDAClient:
     """Small OpenFDA drug-label client with retries and clear error reporting."""
 
-    def __init__(self, session: requests.Session | None = None,
-                 api_key: str | None = config.OPENFDA_API_KEY,
-                 timeout: float = config.OPENFDA_TIMEOUT_SECONDS,
-                 max_retries: int = config.OPENFDA_MAX_RETRIES,
-                 backoff_seconds: float = 1.0,
-                 sleep: Callable[[float], None] = time.sleep):
+    def __init__(
+        self,
+        session: requests.Session | None = None,
+        api_key: str | None = config.OPENFDA_API_KEY,
+        timeout: float = config.OPENFDA_TIMEOUT_SECONDS,
+        max_retries: int = config.OPENFDA_MAX_RETRIES,
+        backoff_seconds: float = 1.0,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
         self.session = session or requests.Session()
         self.api_key = api_key
         self.timeout = timeout
@@ -245,32 +248,37 @@ def label_to_documents(label: dict, drug: str) -> list[Document]:
         raw = label.get(fld)
         if not raw:
             continue
-        text = clean_text("\n".join(raw) if isinstance(raw, list) else str(raw),
-                          strip_header=fld not in config.OTC_SECTIONS)
+        text = clean_text(
+            "\n".join(raw) if isinstance(raw, list) else str(raw), strip_header=fld not in config.OTC_SECTIONS
+        )
         if not text:
             continue
-        docs.append(Document(
-            page_content=text,
-            metadata={
-                "drug": drug.lower(),
-                "generic_name": generic.lower(),
-                "brands": ", ".join(openfda.get("brand_name", [])[:5]),
-                "section": title,
-                "section_field": fld,
-                "label_type": label_type,
-                "set_id": label.get("set_id", ""),
-                "effective_time": label.get("effective_time", ""),
-                "source": source_url,
-                "openfda_url": api_url,
-            },
-        ))
+        docs.append(
+            Document(
+                page_content=text,
+                metadata={
+                    "drug": drug.lower(),
+                    "generic_name": generic.lower(),
+                    "brands": ", ".join(openfda.get("brand_name", [])[:5]),
+                    "section": title,
+                    "section_field": fld,
+                    "label_type": label_type,
+                    "set_id": label.get("set_id", ""),
+                    "effective_time": label.get("effective_time", ""),
+                    "source": source_url,
+                    "openfda_url": api_url,
+                },
+            )
+        )
     return docs
 
 
-def chunk_documents(docs: list[Document],
-                    chunk_size: int = config.CHUNK_SIZE,
-                    chunk_overlap: int = config.CHUNK_OVERLAP,
-                    min_chars: int = config.MIN_CHUNK_CHARS) -> list[Document]:
+def chunk_documents(
+    docs: list[Document],
+    chunk_size: int = config.CHUNK_SIZE,
+    chunk_overlap: int = config.CHUNK_OVERLAP,
+    min_chars: int = config.MIN_CHUNK_CHARS,
+) -> list[Document]:
     """Split sections into chunks, each prefixed with its drug and section.
 
     The prefix keeps every chunk self-describing, which helps both the
@@ -303,6 +311,7 @@ def chunk_documents(docs: list[Document],
 @dataclass
 class DrugReport:
     """What happened to one drug during ingestion (stored in the manifest)."""
+
     drug: str
     status: str = "pending"  # ok | not_found | error
     generic_name: str = ""
@@ -315,9 +324,12 @@ class DrugReport:
     error: str = ""
 
 
-def collect_documents(drugs: list[str], client: OpenFDAClient,
-                      log: Callable[[str], None] = print,
-                      delay: float = config.OPENFDA_REQUEST_DELAY) -> tuple[list[Document], list[DrugReport]]:
+def collect_documents(
+    drugs: list[str],
+    client: OpenFDAClient,
+    log: Callable[[str], None] = print,
+    delay: float = config.OPENFDA_REQUEST_DELAY,
+) -> tuple[list[Document], list[DrugReport]]:
     """Fetch and convert labels for all drugs. Per-drug failures are recorded, not fatal."""
     all_docs: list[Document] = []
     reports: list[DrugReport] = []
@@ -348,7 +360,9 @@ def collect_documents(drugs: list[str], client: OpenFDAClient,
             config.RX_SECTIONS[f] for f in config.CORE_SECTION_FIELDS if f not in present
         ]
         all_docs.extend(docs)
-        missing = f", missing: {', '.join(report.core_sections_missing)}" if report.core_sections_missing else ""
+        missing = (
+            f", missing: {', '.join(report.core_sections_missing)}" if report.core_sections_missing else ""
+        )
         log(f"    + {report.label_type} label, {len(docs)} sections{missing}")
         if delay and i < len(drugs) - 1:
             time.sleep(delay)
@@ -401,14 +415,16 @@ def _swap_in_new_db(tmp_dir: Path, db_dir: Path) -> None:
     _remove_dir(backup)
 
 
-def build_knowledge_base(drugs: list[str] | None = None,
-                         db_dir: Path = config.DB_DIR,
-                         client: OpenFDAClient | None = None,
-                         embeddings: Embeddings | None = None,
-                         chunk_size: int = config.CHUNK_SIZE,
-                         chunk_overlap: int = config.CHUNK_OVERLAP,
-                         log: Callable[[str], None] = print,
-                         request_delay: float = config.OPENFDA_REQUEST_DELAY) -> dict:
+def build_knowledge_base(
+    drugs: list[str] | None = None,
+    db_dir: Path = config.DB_DIR,
+    client: OpenFDAClient | None = None,
+    embeddings: Embeddings | None = None,
+    chunk_size: int = config.CHUNK_SIZE,
+    chunk_overlap: int = config.CHUNK_OVERLAP,
+    log: Callable[[str], None] = print,
+    request_delay: float = config.OPENFDA_REQUEST_DELAY,
+) -> dict:
     """Run the full ingestion pipeline and return the manifest."""
     drugs = drugs or config.DRUGS
     db_dir = Path(db_dir)
@@ -427,8 +443,10 @@ def build_knowledge_base(drugs: list[str] | None = None,
     chunks = chunk_documents(docs, chunk_size, chunk_overlap)
     for report in reports:
         report.chunks = sum(1 for c in chunks if c.metadata["drug"] == report.drug)
-    log(f"Collected {len(docs)} sections -> {len(chunks)} chunks "
-        f"(chunk_size={chunk_size}, overlap={chunk_overlap}). Embedding ...")
+    log(
+        f"Collected {len(docs)} sections -> {len(chunks)} chunks "
+        f"(chunk_size={chunk_size}, overlap={chunk_overlap}). Embedding ..."
+    )
 
     tmp_dir = db_dir.with_name(db_dir.name + ".tmp")
     _remove_dir(tmp_dir)
@@ -436,7 +454,7 @@ def build_knowledge_base(drugs: list[str] | None = None,
         store = open_vector_store(tmp_dir, embeddings, create=True)
         batch = config.EMBED_BATCH_SIZE
         for start in range(0, len(chunks), batch):
-            store.add_documents(chunks[start:start + batch])
+            store.add_documents(chunks[start : start + batch])
             log(f"    embedded {min(start + batch, len(chunks))}/{len(chunks)}")
         stored = collection_count(store)
         del store
@@ -451,7 +469,7 @@ def build_knowledge_base(drugs: list[str] | None = None,
         ) from exc
 
     manifest = {
-        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "source": "OpenFDA drug label API (api.fda.gov/drug/label.json)",
         "embed_model": config.EMBED_MODEL,
         "collection": config.COLLECTION_NAME,
@@ -465,8 +483,10 @@ def build_knowledge_base(drugs: list[str] | None = None,
 
     release_vector_stores()
     _swap_in_new_db(tmp_dir, db_dir)
-    log(f"Done. {stored} chunks for {sum(r.status == 'ok' for r in reports)}/{len(reports)} drugs "
-        f"saved to {db_dir}")
+    log(
+        f"Done. {stored} chunks for {sum(r.status == 'ok' for r in reports)}/{len(reports)} drugs "
+        f"saved to {db_dir}"
+    )
     return manifest
 
 
@@ -494,8 +514,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.question:
             test_search(" ".join(args.question))
         else:
-            manifest = build_knowledge_base(args.drugs, chunk_size=args.chunk_size,
-                                            chunk_overlap=args.chunk_overlap)
+            manifest = build_knowledge_base(
+                args.drugs, chunk_size=args.chunk_size, chunk_overlap=args.chunk_overlap
+            )
             problems = {d: r for d, r in manifest["drugs"].items() if r["status"] != "ok"}
             if problems:
                 print("Drugs not ingested: " + ", ".join(f"{d} ({r['status']})" for d, r in problems.items()))

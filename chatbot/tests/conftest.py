@@ -7,7 +7,8 @@ Test categories
 * @pytest.mark.ollama : needs a running Ollama with llama3.2 + nomic-embed-text.
 * @pytest.mark.network: needs internet access to api.fda.gov.
 
-Live tests are opt-in using --live and are skipped if the external service is unavailable. Run only offline tests with:
+Live tests are opt-in using --live and are skipped if the external service is unavailable.
+Run only offline tests with:
     pytest -m "not ollama and not network"
 """
 
@@ -60,8 +61,13 @@ def ollama_skip_reason() -> str | None:
 
 
 def pytest_addoption(parser):
-    parser.addoption("--live", action="store_true", default=False,
-                     help="Allow tests requiring a real Ollama server or OpenFDA")
+    parser.addoption(
+        "--live",
+        action="store_true",
+        default=False,
+        help="Allow tests requiring a real Ollama server or OpenFDA",
+    )
+
 
 def pytest_collection_modifyitems(config, items):
     live = config.getoption("--live")
@@ -72,7 +78,7 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.skip(reason="Live services are opt-in: use --live"))
             continue
         if "ollama" in item.keywords:
-            reason=ollama_skip_reason()
+            reason = ollama_skip_reason()
             if reason:
                 item.add_marker(pytest.mark.skip(reason=reason))
         if "network" in item.keywords and not _openfda_reachable():

@@ -9,29 +9,28 @@ at write time and at query time.
 
 from __future__ import annotations
 
+import contextlib
 import gc
 from pathlib import Path
 
 import chromadb
-from chromadb.api.shared_system_client import SharedSystemClient
-from langchain_chroma import Chroma
-from langchain_core.embeddings import Embeddings
-from langchain_ollama import ChatOllama, OllamaEmbeddings
-
 import config
-from health import list_ollama_models
+from chromadb.api.shared_system_client import SharedSystemClient
 from errors import (
     EmptyKnowledgeBaseError,
     MediAssistError,
     ModelNotFoundError,
     OllamaConnectionError,
 )
+from health import list_ollama_models
+from langchain_chroma import Chroma
+from langchain_core.embeddings import Embeddings
+from langchain_ollama import ChatOllama, OllamaEmbeddings
 
 # --------------------------------------------------------------------------- health checks
 
 
-def check_ollama(required_models: list[str] | None = None,
-                 base_url: str = config.OLLAMA_BASE_URL) -> None:
+def check_ollama(required_models: list[str] | None = None, base_url: str = config.OLLAMA_BASE_URL) -> None:
     """Verify Ollama is running and the required models are pulled."""
     required = required_models or [config.LLM_MODEL, config.EMBED_MODEL]
     available = list_ollama_models(base_url)
@@ -77,9 +76,12 @@ class PrefixedEmbeddings(Embeddings):
     "search_query: " on questions; without them retrieval quality drops.
     """
 
-    def __init__(self, base: Embeddings,
-                 document_prefix: str = config.EMBED_DOCUMENT_PREFIX,
-                 query_prefix: str = config.EMBED_QUERY_PREFIX):
+    def __init__(
+        self,
+        base: Embeddings,
+        document_prefix: str = config.EMBED_DOCUMENT_PREFIX,
+        query_prefix: str = config.EMBED_QUERY_PREFIX,
+    ):
         self.base = base
         self.document_prefix = document_prefix
         self.query_prefix = query_prefix
@@ -93,8 +95,13 @@ class PrefixedEmbeddings(Embeddings):
 
 def get_embeddings() -> Embeddings:
     """The project's embedding model (nomic-embed-text via Ollama, with prefixes)."""
-    return PrefixedEmbeddings(OllamaEmbeddings(model=config.EMBED_MODEL, base_url=config.OLLAMA_BASE_URL,
-                                               keep_alive=config.OLLAMA_KEEP_ALIVE_SECONDS))
+    return PrefixedEmbeddings(
+        OllamaEmbeddings(
+            model=config.EMBED_MODEL,
+            base_url=config.OLLAMA_BASE_URL,
+            keep_alive=config.OLLAMA_KEEP_ALIVE_SECONDS,
+        )
+    )
 
 
 def get_llm(temperature: float = config.LLM_TEMPERATURE) -> ChatOllama:
@@ -116,10 +123,12 @@ def _cosine_relevance(distance: float) -> float:
     return max(0.0, min(1.0, 1.0 - distance))
 
 
-def open_vector_store(db_dir: Path | str = config.DB_DIR,
-                      embeddings: Embeddings | None = None,
-                      collection_name: str = config.COLLECTION_NAME,
-                      create: bool = False) -> Chroma:
+def open_vector_store(
+    db_dir: Path | str = config.DB_DIR,
+    embeddings: Embeddings | None = None,
+    collection_name: str = config.COLLECTION_NAME,
+    create: bool = False,
+) -> Chroma:
     """Open the persistent Chroma collection.
 
     create=False (query time): raise EmptyKnowledgeBaseError if it does not exist.
@@ -160,9 +169,8 @@ def release_vector_stores() -> None:
     clear_system_cache() alone only forgets the clients, so stop them first.
     """
     for system in list(SharedSystemClient._identifier_to_system.values()):
-        try:
+        # A system that is already stopped is fine.
+        with contextlib.suppress(Exception):
             system.stop()
-        except Exception:  # a system that is already stopped is fine
-            pass
     SharedSystemClient.clear_system_cache()
     gc.collect()

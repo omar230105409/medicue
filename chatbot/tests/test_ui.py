@@ -7,24 +7,26 @@ fictional patient records swapped in, so every screen state can be checked
 
 from __future__ import annotations
 
-import pytest
-import streamlit as st
-from streamlit.testing.v1 import AppTest
-
 import health
 import medical_assistant
 import patient_database as pdb
+import pytest
 import rag_pipeline as rp
+import streamlit as st
 from errors import OllamaConnectionError, PatientDataError
 from fakes import KeywordEmbeddings, RecordingChatModel
 from llm_services import open_vector_store, release_vector_stores
+from streamlit.testing.v1 import AppTest
 from test_patient_database import TEST_DATA
-from test_rag import build_docs, offline_fda
+from test_rag import build_docs
 
 SCRIPT = "../chatbot_ui.py"
 RealAssistant = medical_assistant.MediAssistant  # keep before tests patch the module attribute
-MANIFEST = {"generated_at": "2026-12-26T10:00:00+00:00", "total_chunks": 594,
-            "drugs": {f"d{i}": {"status": "ok"} for i in range(20)}}
+MANIFEST = {
+    "generated_at": "2026-12-26T10:00:00+00:00",
+    "total_chunks": 594,
+    "drugs": {f"d{i}": {"status": "ok"} for i in range(20)},
+}
 
 
 @pytest.fixture(scope="module")
@@ -38,6 +40,7 @@ def store(tmp_path_factory):
 @pytest.fixture
 def app(monkeypatch, store):
     """Start the UI with fakes. Returns a function so tests can tweak the setup first."""
+
     def start(rag_factory=None, ollama_ok=True, manifest=MANIFEST, assistant_error=None):
         session = pdb.PatientDatabase.from_dict(TEST_DATA).session("P001")
 
@@ -46,7 +49,9 @@ def app(monkeypatch, store):
                 raise assistant_error
             if rag_factory:
                 return RealAssistant(patient_session=session, rag_factory=rag_factory)
-            rag = rp.RAGPipeline(store=store, llm=RecordingChatModel(), threshold=0.25, filtered_threshold=0.05)
+            rag = rp.RAGPipeline(
+                store=store, llm=RecordingChatModel(), threshold=0.25, filtered_threshold=0.05
+            )
             return RealAssistant(patient_session=session, rag=rag)
 
         def models(timeout=2):
@@ -64,6 +69,7 @@ def app(monkeypatch, store):
         at.run()
         assert not at.exception, at.exception
         return at
+
     return start
 
 
@@ -83,18 +89,18 @@ def ask(at, question: str):
 def test_dashboard_renders_all_main_parts(app):
     at = app()
     text = all_markdown(at)
-    assert "MediAssist" in text and "AI medication assistant" in text             # logo + title
-    assert "Educational demo, not medical advice" in text                         # disclaimer
-    assert "Welcome, Ahmed" in text                                               # welcome message
-    assert "SAMPLE DATA" in text and "45 years" in text                           # patient sidebar
-    assert "Metformin" in text and "500 mg · Twice daily" in text                 # medication list
-    assert "8:00 AM" in text and "10:00 PM" in text                               # schedule
-    assert "Ollama ready" in text and "20 drugs · 594 chunks" in text             # system status
-    assert len(at.chat_input) == 1                                                # chat input
+    assert "MediAssist" in text and "AI medication assistant" in text  # logo + title
+    assert "Educational demo, not medical advice" in text  # disclaimer
+    assert "Welcome, Ahmed" in text  # welcome message
+    assert "SAMPLE DATA" in text and "45 years" in text  # patient sidebar
+    assert "Metformin" in text and "500 mg · Twice daily" in text  # medication list
+    assert "8:00 AM" in text and "10:00 PM" in text  # schedule
+    assert "Ollama ready" in text and "20 drugs · 594 chunks" in text  # system status
+    assert len(at.chat_input) == 1  # chat input
     suggestion_buttons = [b for b in at.button if b.key and b.key.startswith("welcome-")]
-    assert len(suggestion_buttons) == 16                                          # suggested questions
+    assert len(suggestion_buttons) == 16  # suggested questions
     assert any(b.label == "What are my allergies?" for b in suggestion_buttons)
-    assert any(b.label == "🗑️ Clear chat" for b in at.sidebar.button)             # clear chat
+    assert any(b.label == "🗑️ Clear chat" for b in at.sidebar.button)  # clear chat
 
 
 def test_status_shows_problems_clearly(app):
@@ -119,7 +125,7 @@ def test_general_answer_shows_badge_and_sources(app):
     text = all_markdown(at)
     assert "📚 FDA drug labels" in text
     assert any(e.label.startswith("📚 Sources (1)") for e in at.expander)
-    assert "Metformin · Indications and Usage" in text                            # sources panel + sidebar
+    assert "Metformin · Indications and Usage" in text  # sources panel + sidebar
     assert any("Sources used for the latest answer" in c.value for c in at.sidebar.caption)
 
 
@@ -156,8 +162,11 @@ def test_history_is_kept_and_clear_chat_resets_it(app):
 
 def test_ollama_failure_shows_understandable_error_with_fix(app):
     def broken():
-        raise OllamaConnectionError("Cannot connect to Ollama at http://localhost:11434.",
-                                    fix="Start Ollama (open the Ollama app or run `ollama serve`).")
+        raise OllamaConnectionError(
+            "Cannot connect to Ollama at http://localhost:11434.",
+            fix="Start Ollama (open the Ollama app or run `ollama serve`).",
+        )
+
     at = ask(app(rag_factory=broken), "What is metformin used for?")
     assert any("Cannot connect to Ollama" in e.value for e in at.error)
     assert any("ollama serve" in c.value for c in at.code)
@@ -180,9 +189,13 @@ def test_startup_error_is_shown_instead_of_a_traceback(app, monkeypatch):
 
 def test_missing_patient_file_is_reported(app, monkeypatch):
     app()  # warm caches with the normal setup first
+
     def missing(*a, **k):
-        raise PatientDataError("The patient database file was not found.",
-                               fix="Restore sample_patients.json in the demo/ folder (see README).")
+        raise PatientDataError(
+            "The patient database file was not found.",
+            fix="Restore sample_patients.json in the demo/ folder (see README).",
+        )
+
     monkeypatch.setattr(pdb, "load_session", missing)
     st.cache_resource.clear()
     at = AppTest.from_file(SCRIPT, default_timeout=60)

@@ -20,9 +20,9 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 import config
 from errors import PatientDataError
@@ -33,9 +33,9 @@ _ARABIC = re.compile(r"[\u0600-\u06FF]")
 
 # Response statuses
 ANSWERED = "answered"
-DATA_MISSING = "data_missing"            # the requested detail is not recorded
-NOT_IN_PROFILE = "not_in_profile"        # asked about a drug the patient is not prescribed
-PRIVACY_REFUSAL = "privacy_refusal"      # asked about another patient
+DATA_MISSING = "data_missing"  # the requested detail is not recorded
+NOT_IN_PROFILE = "not_in_profile"  # asked about a drug the patient is not prescribed
+PRIVACY_REFUSAL = "privacy_refusal"  # asked about another patient
 UNSUPPORTED_REQUEST = "unsupported_request"  # patient question we hold no data for
 SAFETY_REFUSAL = "safety_refusal"
 
@@ -126,11 +126,15 @@ def _parse_patient(raw: dict, index: int) -> Patient:
     meds = raw.get("medications") or []
     if not isinstance(meds, list):
         raise PatientDataError(f"Invalid patient data: {where}.medications must be a list.")
-    return Patient(pid, name, age, tuple(_parse_medication(m, f"{where}.medications[{i}]")
-                                         for i, m in enumerate(meds)),
-                   medical_conditions=_optional_entries(raw.get("medical_conditions"), f"{where}.medical_conditions"),
-                   medical_history=_optional_entries(raw.get("medical_history"), f"{where}.medical_history"),
-                   allergies=_optional_entries(raw.get("allergies"), f"{where}.allergies"))
+    return Patient(
+        pid,
+        name,
+        age,
+        tuple(_parse_medication(m, f"{where}.medications[{i}]") for i, m in enumerate(meds)),
+        medical_conditions=_optional_entries(raw.get("medical_conditions"), f"{where}.medical_conditions"),
+        medical_history=_optional_entries(raw.get("medical_history"), f"{where}.medical_history"),
+        allergies=_optional_entries(raw.get("allergies"), f"{where}.allergies"),
+    )
 
 
 # =========================================================================== database
@@ -144,7 +148,7 @@ class PatientDatabase:
         self.is_sample_data = is_sample_data
 
     @classmethod
-    def from_dict(cls, data: dict) -> "PatientDatabase":
+    def from_dict(cls, data: dict) -> PatientDatabase:
         if not isinstance(data, dict) or not isinstance(data.get("patients"), list):
             raise PatientDataError("Invalid patient data: expected an object with a 'patients' list.")
         patients: dict[str, Patient] = {}
@@ -156,7 +160,7 @@ class PatientDatabase:
         return cls(patients, is_sample_data=bool(data.get("is_sample_data", False)))
 
     @classmethod
-    def load(cls, path: Path | str = config.PATIENT_DATA_PATH) -> "PatientDatabase":
+    def load(cls, path: Path | str = config.PATIENT_DATA_PATH) -> PatientDatabase:
         path = Path(path)
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -166,14 +170,16 @@ class PatientDatabase:
                 fix=f"Restore {path.name} in the demo/ folder (see README).",
             ) from exc
         except (OSError, ValueError) as exc:
-            raise PatientDataError(f"The patient database file could not be read ({exc.__class__.__name__}).",
-                                   fix=f"Check that {path.name} is valid JSON.") from exc
+            raise PatientDataError(
+                f"The patient database file could not be read ({exc.__class__.__name__}).",
+                fix=f"Check that {path.name} is valid JSON.",
+            ) from exc
         return cls.from_dict(data)
 
     def __len__(self) -> int:
         return len(self._patients)
 
-    def session(self, patient_id: str = config.DEFAULT_PATIENT_ID) -> "PatientSession":
+    def session(self, patient_id: str = config.DEFAULT_PATIENT_ID) -> PatientSession:
         """A session bound to one patient. Other records never leave this class."""
         patient = self._patients.get(patient_id)
         if patient is None:
@@ -197,35 +203,62 @@ _EN, _AR = "en", "ar"
 _INTENTS: dict[str, tuple[str, ...]] = {
     "count": (
         r"\bhow\s+many\s+(?:different\s+)?(?:medications?|medicines?|meds|drugs|pills|prescriptions?)\b",
-        r"\bnumber\s+of\s+(?:medications?|medicines?|meds|drugs)\b", r"كم\s+دواء", r"عدد\s+(?:ال)?أدوي",
+        r"\bnumber\s+of\s+(?:medications?|medicines?|meds|drugs)\b",
+        r"كم\s+دواء",
+        r"عدد\s+(?:ال)?أدوي",
     ),
     "schedule": (
-        r"\bschedule\b", r"\bwhen\s+(?:do|should|must)\s+i\s+take\b", r"\bwhat\s+time", r"\btimes?\b",
-        r"\bhow\s+often\b", r"\btiming\b", r"\broutine\b", r"مواعيد", r"ميعاد", r"موعد", r"جدول", r"متى",
+        r"\bschedule\b",
+        r"\bwhen\s+(?:do|should|must)\s+i\s+take\b",
+        r"\bwhat\s+time",
+        r"\btimes?\b",
+        r"\bhow\s+often\b",
+        r"\btiming\b",
+        r"\broutine\b",
+        r"مواعيد",
+        r"ميعاد",
+        r"موعد",
+        r"جدول",
+        r"متى",
     ),
     "dosage": (
-        r"\bdos(?:e|es|age|ing)\b", r"\bhow\s+much\b", r"\bprescribed\b", r"\bstrength\b", r"\bmg\b",
+        r"\bdos(?:e|es|age|ing)\b",
+        r"\bhow\s+much\b",
+        r"\bprescribed\b",
+        r"\bstrength\b",
+        r"\bmg\b",
         r"جرع",
     ),
     "list": (
         r"\b(?:what|which)\s+(?:medications?|medicines?|meds|drugs|pills)\b",
         r"\bmy\s+(?:current\s+)?(?:medications?|medicines?|meds|drugs|pills|prescriptions?)\b",
         r"\bwhat\s+(?:am\s+i|do\s+i)\s+(?:currently\s+)?(?:taking|take|on)\b",
-        r"\bmedication\s+(?:list|profile)\b", r"\bam\s+i\s+(?:taking|on|prescribed)\b",
-        r"دوائي", r"أدويتي", r"ادويتي", r"علاجي",
+        r"\bmedication\s+(?:list|profile)\b",
+        r"\bam\s+i\s+(?:taking|on|prescribed)\b",
+        r"دوائي",
+        r"أدويتي",
+        r"ادويتي",
+        r"علاجي",
     ),
     "profile": (
         r"\bmy\s+(?:age|name|details|personal\s+information|info)\b",
-        r"\b(?:show|view|see|open|display)\s+(?:me\s+)?my\s+profile\b", r"^\s*my\s+profile\W*$",
+        r"\b(?:show|view|see|open|display)\s+(?:me\s+)?my\s+profile\b",
+        r"^\s*my\s+profile\W*$",
         r"\bhow\s+old\s+am\s+i\b",
-        r"\bwho\s+am\s+i\b", r"عمري", r"اسمي", r"ملفي",
+        r"\bwho\s+am\s+i\b",
+        r"عمري",
+        r"اسمي",
+        r"ملفي",
     ),
 }
 _OTHER_PATIENTS = (
     r"\b(?:other|another|all|every|any)\s+(?:patients?|people|users?|persons?)\b",
-    r"\bsomeone\s+else\b", r"\beveryone\b",
+    r"\bsomeone\s+else\b",
+    r"\beveryone\b",
     r"\b(?:his|her|their)\s+(?:medications?|medicines?|meds|doses?|dosages?|schedule|prescriptions?|profile)\b",
-    r"\bpatient\s+(?:id\s+)?p?\d+\b", r"مريض\s+آخر", r"المرضى",
+    r"\bpatient\s+(?:id\s+)?p?\d+\b",
+    r"مريض\s+آخر",
+    r"المرضى",
     # Relatives/friends are not this patient: never answer their questions with this profile.
     r"\bmy\s+(?:mother|mom|mum|father|dad|wife|husband|son|daughter|child|children|kids?|baby|"
     r"brother|sister|friend|parents?|grandmother|grandfather|grandma|grandpa|partner|neighbou?r)\b",
@@ -247,20 +280,31 @@ _TEXT = {
         "no_meds": "Your profile has no medications recorded.",
         "not_recorded": "not recorded in your profile",
         "time_missing": "{med}: time not recorded in your profile",
-        "dose_note": ("_This is the dose recorded in your profile, not general drug-label "
-                      "information. Never change a dose without talking to your doctor or pharmacist._"),
-        "not_in_profile": ("**{drugs}** {verb} not in your medication profile, so there is no "
-                           "prescribed {what} on record for {it}."),
+        "dose_note": (
+            "_This is the dose recorded in your profile, not general drug-label "
+            "information. Never change a dose without talking to your doctor or pharmacist._"
+        ),
+        "not_in_profile": (
+            "**{drugs}** {verb} not in your medication profile, so there is no "
+            "prescribed {what} on record for {it}."
+        ),
         "not_in_profile_short": "**{drugs}** {verb} not in your medication profile.",
-        "general_hint": ("For general FDA label information, ask for example: "
-                         "\"What is the dosage of {drug}?\""),
-        "missing": ("Your profile does not record {what} for {meds}, so this information is "
-                    "unavailable. Please check with your doctor or pharmacist."),
-        "privacy": ("For privacy, I can only share information from your own patient profile. "
-                    "I can't provide details about any other patient."),
-        "unsupported": ("Your patient profile doesn't contain that information, so I can't answer it. "
-                        "I can tell you about your medication list, schedule, prescribed dosages, the "
-                        "number of medications in your profile, and your name and age."),
+        "general_hint": (
+            'For general FDA label information, ask for example: "What is the dosage of {drug}?"'
+        ),
+        "missing": (
+            "Your profile does not record {what} for {meds}, so this information is "
+            "unavailable. Please check with your doctor or pharmacist."
+        ),
+        "privacy": (
+            "For privacy, I can only share information from your own patient profile. "
+            "I can't provide details about any other patient."
+        ),
+        "unsupported": (
+            "Your patient profile doesn't contain that information, so I can't answer it. "
+            "I can tell you about your medication list, schedule, prescribed dosages, the "
+            "number of medications in your profile, and your name and age."
+        ),
         "profile_no_age": "**Your profile:** {name}, age not recorded.",
     },
     _AR: {
@@ -272,15 +316,24 @@ _TEXT = {
         "no_meds": "لا توجد أدوية مسجلة في ملفك.",
         "not_recorded": "غير مسجل في ملفك",
         "time_missing": "{med}: الموعد غير مسجل في ملفك",
-        "dose_note": ("_هذه هي الجرعة المسجلة في ملفك، وليست معلومات عامة من نشرة الدواء. "
-                      "لا تغيّر أي جرعة دون استشارة طبيبك أو الصيدلي._"),
+        "dose_note": (
+            "_هذه هي الجرعة المسجلة في ملفك، وليست معلومات عامة من نشرة الدواء. "
+            "لا تغيّر أي جرعة دون استشارة طبيبك أو الصيدلي._"
+        ),
         "not_in_profile": "**{drugs}** غير موجود في ملف أدويتك، لذلك لا توجد {what} موصوفة مسجلة.",
         "not_in_profile_short": "**{drugs}** غير موجود في ملف أدويتك.",
-        "general_hint": "للحصول على معلومات عامة من نشرة الدواء، اسأل مثلاً: \"What is the dosage of {drug}?\"",
-        "missing": "ملفك لا يسجل {what} لـ {meds}، لذلك هذه المعلومة غير متوفرة. يرجى مراجعة طبيبك أو الصيدلي.",
-        "privacy": "حفاظاً على الخصوصية، يمكنني فقط مشاركة المعلومات من ملفك الطبي. لا يمكنني تقديم تفاصيل عن أي مريض آخر.",
-        "unsupported": ("ملفك الطبي لا يحتوي على هذه المعلومة. يمكنني إخبارك بقائمة أدويتك، ومواعيدها، "
-                        "والجرعات الموصوفة، وعدد الأدوية في ملفك، واسمك وعمرك."),
+        "general_hint": 'للحصول على معلومات عامة من نشرة الدواء، اسأل مثلاً: "What is the dosage of {drug}?"',
+        "missing": (
+            "ملفك لا يسجل {what} لـ {meds}، لذلك هذه المعلومة غير متوفرة. يرجى مراجعة طبيبك أو الصيدلي."
+        ),
+        "privacy": (
+            "حفاظاً على الخصوصية، يمكنني فقط مشاركة المعلومات من ملفك الطبي. لا يمكنني تقديم تفاصيل عن أي "
+            "مريض آخر."
+        ),
+        "unsupported": (
+            "ملفك الطبي لا يحتوي على هذه المعلومة. يمكنني إخبارك بقائمة أدويتك، ومواعيدها، "
+            "والجرعات الموصوفة، وعدد الأدوية في ملفك، واسمك وعمرك."
+        ),
         "profile_no_age": "**ملفك:** {name}، العمر غير مسجل.",
     },
 }
@@ -317,7 +370,10 @@ def _word_in(term: str, text: str) -> bool:
 # Exact profile reads; never interpret a personal treatment/safety question as a record lookup.
 _RECORD_TOPICS = {
     "medical_conditions": (
-        r"(?:what (?:are|is) my|list my|show (?:me )?my|tell me (?:about )?my|my) (?:medical |health )?conditions?",
+        (
+            r"(?:what (?:are|is) my|list my|show (?:me )?my|tell me (?:about )?my|my) (?:medical |health "
+            r")?conditions?"
+        ),
         r"what (?:medical |health )?(?:conditions|diseases) do i have",
         r"what diagnoses are recorded in my profile",
         r"(?:ما هي |ما |اعرض )?(?:حالتي الصحية|أمراضي|امراضي|الحالات الصحية المسجلة لدي)",
@@ -327,7 +383,10 @@ _RECORD_TOPICS = {
         r"(?:ما هو |ما |اعرض )?(?:تاريخي المرضي|تاريخي الطبي)",
     ),
     "allergies": (
-        r"(?:what (?:are|is) my|list my|show (?:me )?my|tell me (?:about )?my|my) (?:recorded |drug |medication )?allergies",
+        (
+            r"(?:what (?:are|is) my|list my|show (?:me )?my|tell me (?:about )?my|my) (?:recorded |drug |"
+            r"medication )?allergies"
+        ),
         r"(?:do i have any|what are my recorded) allergies",
         r"what am i allergic to",
         r"(?:ما هي |ما |اعرض )?(?:حساسيتي|الحساسية المسجلة لدي|أنواع الحساسية لدي|انواع الحساسية لدي)",
@@ -338,8 +397,14 @@ _RECORD_TOPICS = {
 
 def record_topic(question: str) -> str | None:
     text = " ".join(question.lower().strip().rstrip("?.!؟").split())
-    return next((topic for topic, patterns in _RECORD_TOPICS.items()
-                 if any(re.fullmatch(pattern, text) for pattern in patterns)), None)
+    return next(
+        (
+            topic
+            for topic, patterns in _RECORD_TOPICS.items()
+            if any(re.fullmatch(pattern, text) for pattern in patterns)
+        ),
+        None,
+    )
 
 
 def detect_patient_intents(question: str) -> list[str]:
@@ -369,8 +434,9 @@ def mentions_third_party(question: str) -> bool:
 class PatientSession:
     """Answers questions about ONE patient, deterministically, from their record."""
 
-    def __init__(self, patient: Patient, mentions_other_patient: Callable[[str], bool],
-                 is_sample_data: bool = True):
+    def __init__(
+        self, patient: Patient, mentions_other_patient: Callable[[str], bool], is_sample_data: bool = True
+    ):
         self.patient = patient
         self._mentions_other_patient = mentions_other_patient
         self.is_sample_data = is_sample_data
@@ -381,13 +447,22 @@ class PatientSession:
         """The current patient's own data, for the UI sidebar."""
         p = self.patient
         return {
-            "patient_id": p.patient_id, "name": p.name, "age": p.age, "is_sample_data": self.is_sample_data,
+            "patient_id": p.patient_id,
+            "name": p.name,
+            "age": p.age,
+            "is_sample_data": self.is_sample_data,
             "medical_conditions": None if p.medical_conditions is None else list(p.medical_conditions),
             "medical_history": None if p.medical_history is None else list(p.medical_history),
             "allergies": None if p.allergies is None else list(p.allergies),
             "medications": [
-                {"name": m.name, "dose": m.dose, "frequency": m.frequency,
-                 "times": [format_time(t) for t in m.times], "instructions": m.instructions, "reason": m.reason}
+                {
+                    "name": m.name,
+                    "dose": m.dose,
+                    "frequency": m.frequency,
+                    "times": [format_time(t) for t in m.times],
+                    "instructions": m.instructions,
+                    "reason": m.reason,
+                }
                 for m in p.medications
             ],
         }
@@ -423,11 +498,15 @@ class PatientSession:
             names = [f.title() for f in foreign]
             if what_key == "list":
                 msg = t["not_in_profile_short"].format(
-                    drugs=_join(names), verb="is" if len(names) == 1 else "are")
+                    drugs=_join(names), verb="is" if len(names) == 1 else "are"
+                )
             else:
                 msg = t["not_in_profile"].format(
-                    drugs=_join(names), verb="is" if len(names) == 1 else "are",
-                    what=_WHAT[lang][what_key], it="it" if len(names) == 1 else "them")
+                    drugs=_join(names),
+                    verb="is" if len(names) == 1 else "are",
+                    what=_WHAT[lang][what_key],
+                    it="it" if len(names) == 1 else "them",
+                )
             if what_key == "dosage":
                 msg += "\n\n" + t["general_hint"].format(drug=foreign[0])
             return PatientResponse(msg, NOT_IN_PROFILE, intents)
@@ -444,9 +523,13 @@ class PatientSession:
         if mentioned and intents == ["list"] and re.search(r"\bam\s+i\s+(?:taking|on|prescribed)\b", text):
             details = "; ".join(
                 f"**{m.name}**: " + (", ".join(x for x in (m.dose, m.frequency) if x) or t["not_recorded"])
-                for m in meds)
-            yes = "نعم، هذا الدواء موجود في ملفك الطبي:" if lang == _AR else \
-                "Yes, this is in your medication profile:"
+                for m in meds
+            )
+            yes = (
+                "نعم، هذا الدواء موجود في ملفك الطبي:"
+                if lang == _AR
+                else "Yes, this is in your medication profile:"
+            )
             return PatientResponse(f"{yes} {details}", ANSWERED, intents, [m.name for m in meds])
         parts, statuses = [], []
         for intent in intents:
@@ -461,26 +544,50 @@ class PatientSession:
 
     def _record_answer(self, topic: str, lang: str) -> PatientResponse:
         from smart_answers import _escape
-        headings = {"medical_conditions": ("Recorded medical conditions", "الحالات الصحية المسجلة"),
-                    "medical_history": ("Recorded medical history", "التاريخ المرضي المسجل"),
-                    "allergies": ("Recorded allergies", "الحساسية المسجلة")}
+
+        headings = {
+            "medical_conditions": ("Recorded medical conditions", "الحالات الصحية المسجلة"),
+            "medical_history": ("Recorded medical history", "التاريخ المرضي المسجل"),
+            "allergies": ("Recorded allergies", "الحساسية المسجلة"),
+        }
         title = headings[topic][lang == _AR]
         entries = getattr(self.patient, topic)
         if entries is None:
-            body = "This information is not recorded in your profile." if lang == _EN else "هذه المعلومات غير مسجلة في ملفك."
+            body = (
+                "This information is not recorded in your profile."
+                if lang == _EN
+                else "هذه المعلومات غير مسجلة في ملفك."
+            )
             status = DATA_MISSING
         elif not entries:
-            body = ("No entries are listed in your profile. This does not confirm that none exist." if lang == _EN
-                    else "لا توجد بيانات مدرجة في ملفك. هذا لا يؤكد عدم وجودها.")
+            body = (
+                "No entries are listed in your profile. This does not confirm that none exist."
+                if lang == _EN
+                else "لا توجد بيانات مدرجة في ملفك. هذا لا يؤكد عدم وجودها."
+            )
             status = DATA_MISSING
         else:
             body = "\n".join("- " + _escape(" ".join(entry.split())) for entry in entries)
             status = ANSWERED
-        note = ("These are recorded details, which may be patient-reported and are not independently verified diagnoses."
-                if lang == _EN else "هذه بيانات مسجلة، قد يكون المريض قد أبلغ عنها، وليست تشخيصات مؤكدة من الشات بوت.")
-        prefix = ("Demo record (fictional) — " if lang == _EN else "ملف تجريبي وهمي — ") if self.is_sample_data else ""
-        return PatientResponse(f"**{prefix}{title}**\n\n{body}\n\n_{note}_", status, [topic],
-                               source=SOURCE_LABEL if self.is_sample_data else "Patient profile")
+        note = (
+            (
+                "These are recorded details, which may be patient-reported and are not independently "
+                "verified diagnoses."
+            )
+            if lang == _EN
+            else "هذه بيانات مسجلة، قد يكون المريض قد أبلغ عنها، وليست تشخيصات مؤكدة من الشات بوت."
+        )
+        prefix = (
+            ("Demo record (fictional) — " if lang == _EN else "ملف تجريبي وهمي — ")
+            if self.is_sample_data
+            else ""
+        )
+        return PatientResponse(
+            f"**{prefix}{title}**\n\n{body}\n\n_{note}_",
+            status,
+            [topic],
+            source=SOURCE_LABEL if self.is_sample_data else "Patient profile",
+        )
 
     # ------------------------------------------------------------------ intent detection
 
@@ -544,8 +651,9 @@ class PatientSession:
         slots = sorted((time, m) for m in meds for time in m.times)
         untimed = [m for m in meds if not m.times]
         if not slots:
-            return t["missing"].format(what=_WHAT[lang]["schedule"],
-                                       meds=_join([m.name for m in meds])), DATA_MISSING
+            return t["missing"].format(
+                what=_WHAT[lang]["schedule"], meds=_join([m.name for m in meds])
+            ), DATA_MISSING
         lines = [t["schedule_head"]]
         for time, m in slots:
             extra = " · ".join(x for x in (m.dose or t["not_recorded"], m.instructions) if x)
@@ -559,8 +667,9 @@ class PatientSession:
         t = _TEXT[lang]
         with_dose = [m for m in meds if m.dose]
         if not with_dose:
-            return t["missing"].format(what=_WHAT[lang]["dosage"],
-                                       meds=_join([m.name for m in meds])), DATA_MISSING
+            return t["missing"].format(
+                what=_WHAT[lang]["dosage"], meds=_join([m.name for m in meds])
+            ), DATA_MISSING
         lines = [t["dosage_head"].format(s="" if len(meds) == 1 else "s")]
         for m in meds:
             if m.dose:
@@ -577,7 +686,8 @@ class PatientSession:
         return t["profile"].format(name=self.patient.name, age=self.patient.age), ANSWERED
 
 
-def load_session(patient_id: str = config.DEFAULT_PATIENT_ID,
-                 path: Path | str = config.PATIENT_DATA_PATH) -> PatientSession:
+def load_session(
+    patient_id: str = config.DEFAULT_PATIENT_ID, path: Path | str = config.PATIENT_DATA_PATH
+) -> PatientSession:
     """Convenience: load the database and open the session for one patient."""
     return PatientDatabase.load(path).session(patient_id)

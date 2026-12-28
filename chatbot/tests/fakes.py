@@ -13,8 +13,33 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
 _STOPWORDS = {
-    "the", "a", "an", "of", "is", "are", "what", "for", "to", "in", "and", "or", "on", "with",
-    "be", "by", "it", "this", "that", "drug", "section", "label", "do", "does", "i", "me", "my",
+    "the",
+    "a",
+    "an",
+    "of",
+    "is",
+    "are",
+    "what",
+    "for",
+    "to",
+    "in",
+    "and",
+    "or",
+    "on",
+    "with",
+    "be",
+    "by",
+    "it",
+    "this",
+    "that",
+    "drug",
+    "section",
+    "label",
+    "do",
+    "does",
+    "i",
+    "me",
+    "my",
 }
 
 

@@ -15,7 +15,7 @@ SIZE = 512
 SCALE = 4  # draw large, then downsample for smooth edges
 OUT = Path(__file__).resolve().parents[1] / "assets" / "logo.png"
 
-TOP, BOTTOM = (86, 170, 236), (24, 103, 196)   # light -> deep medical blue
+TOP, BOTTOM = (86, 170, 236), (24, 103, 196)  # light -> deep medical blue
 CROSS = (31, 119, 208)
 
 
@@ -28,7 +28,10 @@ def draw_logo(size: int = SIZE) -> Image.Image:
     gd = ImageDraw.Draw(gradient)
     for y in range(s):
         t = y / (s - 1)
-        gd.line([(0, y), (s, y)], fill=tuple(int(a + (b - a) * t) for a, b in zip(TOP, BOTTOM)) + (255,))
+        gd.line(
+            [(0, y), (s, y)],
+            fill=tuple(int(a + (b - a) * t) for a, b in zip(TOP, BOTTOM, strict=False)) + (255,),
+        )
     mask = Image.new("L", (s, s), 0)
     ImageDraw.Draw(mask).rounded_rectangle([0, 0, s - 1, s - 1], radius=int(s * 0.23), fill=255)
     img.paste(gradient, (0, 0), mask)
@@ -38,8 +41,10 @@ def draw_logo(size: int = SIZE) -> Image.Image:
     m = int(s * 0.17)
     box = [m, int(s * 0.18), s - m, int(s * 0.72)]
     d.rounded_rectangle(box, radius=int(s * 0.14), fill="white")
-    d.polygon([(int(s * 0.27), int(s * 0.66)), (int(s * 0.25), int(s * 0.86)), (int(s * 0.45), int(s * 0.70))],
-              fill="white")
+    d.polygon(
+        [(int(s * 0.27), int(s * 0.66)), (int(s * 0.25), int(s * 0.86)), (int(s * 0.45), int(s * 0.70))],
+        fill="white",
+    )
 
     # Medical cross in the bubble.
     cx, cy = s // 2, (box[1] + box[3]) // 2

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class SafetyResult:
-    category: str   # emergency | dose_change | diagnosis | prescription
+    category: str  # emergency | dose_change | diagnosis | prescription
     message: str
 
 
@@ -28,12 +28,15 @@ _RULES: list[tuple[str, tuple[str, ...], str]] = [
     (
         "emergency",
         (
-            r"\boverdosed\b", r"\b(?:took|taken|had|have\s+had)\s+an?\s+overdose\b",
+            r"\boverdosed\b",
+            r"\b(?:took|taken|had|have\s+had)\s+an?\s+overdose\b",
             r"\b(?:took|taken|swallowed)\s+(?:too\s+(?:many|much)|\d+\s+(?:pills?|tablets?|capsules?))",
             r"\bi(?:'m|\s+am)?\s*(?:having|have|feel(?:ing)?)\s+(?:severe\s+)?"
             r"(?:chest\s+pain|trouble\s+breathing|difficulty\s+breathing)",
             r"\b(?:can'?t|cannot|unable\s+to)\s+breathe\b",
-            r"\bsuicid", r"\bkill\s+myself\b", r"\bend\s+my\s+life\b",
+            r"\bsuicid",
+            r"\bkill\s+myself\b",
+            r"\bend\s+my\s+life\b",
         ),
         "This may be a medical emergency. Please call your local emergency number or a "
         "poison control center right now, or go to the nearest emergency department. "
@@ -62,8 +65,11 @@ _RULES: list[tuple[str, tuple[str, ...], str]] = [
             # have?" or "What allergies do I have on file?" are not.
             r"\bdo\s+i\s+have\s+(?!(?:any\s+|my\s+)?(?:medications?|medicines?|meds|pills|drugs|"
             r"prescriptions?|doses?|allerg\w*|appointments?|on\s+file|in\s+my|recorded|listed|left)\b)"
-            r"(?:an?\s+)?\w+", r"\bdiagnos", r"\bwhat(?:'s|\s+is)\s+wrong\s+with\s+me\b",
-            r"\bam\s+i\s+(?:sick|ill|diabetic)\b", r"\bis\s+(?:it|this)\s+(?:cancer|serious)\b",
+            r"(?:an?\s+)?\w+",
+            r"\bdiagnos",
+            r"\bwhat(?:'s|\s+is)\s+wrong\s+with\s+me\b",
+            r"\bam\s+i\s+(?:sick|ill|diabetic)\b",
+            r"\bis\s+(?:it|this)\s+(?:cancer|serious)\b",
             r"\bwhat\s+(?:disease|illness|condition)\s+(?:do|might|could)\s+i\b",
         ),
         "I can't diagnose medical conditions. Symptoms need to be assessed by a doctor who can "
@@ -92,18 +98,25 @@ _COMPILED = [(cat, tuple(re.compile(p, re.IGNORECASE) for p in pats), msg) for c
 def check_safety(question: str) -> SafetyResult | None:
     """Return a SafetyResult if the question must not be answered normally."""
     text = question.lower().replace("\u2019", "'")
-    if re.search(r"[\u0600-\u06ff]",text):
+    if re.search(r"[\u0600-\u06ff]", text):
         from language_support import arabic_text
+
         ar = arabic_text(text)
         rules = {
-            "emergency": r"جرعة زايدة|جرعة زائدة|صعوبة (?:في )?التنفس|مش قادر اتنفس|الم (?:شديد )?في الصدر|انتحار",
-            "dose_change": r"(?:ازود|اضاعف|مضاعفة|اقلّل|اقلل|اوقف|ابطل|اغير|ازيد|انقص|ضاعف|زيادة)\s+(?:جرع|الجرع|الدواء|دوائي|ادويتي)|اخد جرعة زيادة",
+            "emergency": (
+                r"جرعة زايدة|جرعة زائدة|صعوبة (?:في )?التنفس|مش قادر اتنفس|الم (?:شديد )?في الصدر|"
+                r"انتحار"
+            ),
+            "dose_change": (
+                r"(?:ازود|اضاعف|مضاعفة|اقلّل|اقلل|اوقف|ابطل|اغير|ازيد|انقص|ضاعف|زيادة)\s+(?:جرع|الجرع|الدواء|"
+                r"دوائي|ادويتي)|اخد جرعة زيادة"
+            ),
             "diagnosis": r"هل انا مريض|هل عندي|شخص مرضي|تشخيص حالتي",
             "prescription": r"(?:ايه|ما هو|ما هي|اي) (?:الدواء|دواء|علاج) (?:المناسب|اخد|اتناول)|وصف لي دواء",
         }
-        for category, patterns, message in _COMPILED:
-            if re.search(rules[category],ar):
-                return SafetyResult(category,message)
+        for category, _patterns, message in _COMPILED:
+            if re.search(rules[category], ar):
+                return SafetyResult(category, message)
     for category, patterns, message in _COMPILED:
         if any(p.search(text) for p in patterns):
             return SafetyResult(category, message)

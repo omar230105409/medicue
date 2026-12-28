@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import pytest
-
-from demo import chatbot_demo as cli
 import patient_database as pdb
+import pytest
 import rag_pipeline as rp
+from demo import chatbot_demo as cli
 from errors import OllamaConnectionError, PatientDataError
 from fakes import KeywordEmbeddings, RecordingChatModel
 from llm_services import open_vector_store, release_vector_stores
 from medical_assistant import MediAssistant
 from test_patient_database import TEST_DATA
-from test_rag import build_docs, offline_fda
+from test_rag import build_docs
 
 
 @pytest.fixture(scope="module")
@@ -75,21 +74,33 @@ def test_one_shot_unrecognised_medication_says_no_match(assistant):
 def test_one_shot_error_returns_1_with_fix():
     def broken():
         raise OllamaConnectionError("Cannot connect to Ollama.", fix="ollama serve")
-    a = MediAssistant(patient_session=pdb.PatientDatabase.from_dict(TEST_DATA).session("P001"),
-                      rag_factory=broken)
+
+    a = MediAssistant(
+        patient_session=pdb.PatientDatabase.from_dict(TEST_DATA).session("P001"), rag_factory=broken
+    )
     code, out = run(a, ["What is aspirin used for?"])
     assert code == 1 and "Cannot connect to Ollama." in out and "How to fix it: ollama serve" in out
 
 
 def test_interactive_session_with_commands(assistant):
-    code, out = run(assistant, inputs=[
-        "help", "profile", "", "What is Metformin used for?", "sources", "What is Sara taking?", "exit"])
+    code, out = run(
+        assistant,
+        inputs=[
+            "help",
+            "profile",
+            "",
+            "What is Metformin used for?",
+            "sources",
+            "What is Sara taking?",
+            "exit",
+        ],
+    )
     assert code == 0
-    assert "Ollama: ready | Knowledge base: 594 chunks" in out                    # status at start
-    assert "Patient: Ahmed, 45 years (SAMPLE DATA, not a real patient)" in out    # profile
-    assert "Commands: help" in out                                                # help
-    assert "  - Metformin - Indications and Usage" in out                         # sources command
-    assert "[🔒 Privacy protected]" in out                                        # privacy via CLI
+    assert "Ollama: ready | Knowledge base: 594 chunks" in out  # status at start
+    assert "Patient: Ahmed, 45 years (SAMPLE DATA, not a real patient)" in out  # profile
+    assert "Commands: help" in out  # help
+    assert "  - Metformin - Indications and Usage" in out  # sources command
+    assert "[🔒 Privacy protected]" in out  # privacy via CLI
     assert out.rstrip().endswith("always check with your doctor or pharmacist.")
 
 
@@ -106,6 +117,7 @@ def test_sources_command_without_sources(assistant):
 def test_startup_failure_is_reported(monkeypatch):
     def fail():
         raise PatientDataError("The patient database file was not found.", fix="Restore sample_patients.json")
+
     monkeypatch.setattr(cli, "MediAssistant", fail)
     code, out = run(None, ["hi"])
     assert code == 1 and "could not start" in out and "Restore sample_patients.json" in out
@@ -114,6 +126,7 @@ def test_startup_failure_is_reported(monkeypatch):
 def test_status_when_services_are_missing(monkeypatch):
     def down(timeout=2):
         raise OllamaConnectionError("down")
+
     monkeypatch.setattr(cli, "list_ollama_models", down)
     monkeypatch.setattr(cli, "load_manifest", lambda *a, **k: None)
     status = cli.system_status()

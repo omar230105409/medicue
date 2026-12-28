@@ -17,9 +17,8 @@ import html
 import threading
 from datetime import datetime
 
-import streamlit as st
-
 import config
+import streamlit as st
 from errors import MediAssistError, PatientDataError
 from health import list_ollama_models, load_manifest
 from patient_database import PatientSession, load_session
@@ -99,12 +98,15 @@ st.markdown(
     .ma-hero img { width:58px; height:58px; border-radius:14px; box-shadow:0 4px 14px rgba(31,119,208,.25); }
     .ma-hero h1 { margin:0; font-size:1.75rem; color:var(--ma-deep); letter-spacing:-.01em; }
     .ma-hero p { margin:.15rem 0 0; color:#47617D; font-size:.95rem; }
-    .ma-pill { display:inline-block; margin-left:.4rem; padding:2px 10px; border-radius:999px; font-size:.72rem;
+    .ma-pill { display:inline-block; margin-left:.4rem; padding:2px 10px; border-radius:999px;
+        font-size:.72rem;
                font-weight:600; background:#FFFFFF; color:var(--ma-blue); border:1px solid var(--ma-line);
                vertical-align:middle; }
 
-    .ma-disclaimer { background:#F4F9FE; border:1px solid var(--ma-line); border-left:4px solid var(--ma-blue);
-                     border-radius:10px; padding:.55rem .9rem; font-size:.84rem; color:#36506B; margin-bottom:1rem; }
+    .ma-disclaimer { background:#F4F9FE; border:1px solid var(--ma-line);
+        border-left:4px solid var(--ma-blue);
+                     border-radius:10px; padding:.55rem .9rem; font-size:.84rem; color:#36506B;
+        margin-bottom:1rem; }
 
     .ma-card { background:#FFFFFF; border:1px solid var(--ma-line); border-radius:14px; padding:1rem 1.1rem;
                min-height:150px; box-shadow:0 1px 3px rgba(16,38,63,.04); }
@@ -112,7 +114,8 @@ st.markdown(
     .ma-card p { margin:0; color:#4A6380; font-size:.86rem; line-height:1.45; }
     .ma-welcome { margin:.2rem 0 1rem; color:#36506B; }
 
-    .ma-badge { display:inline-block; padding:3px 11px; border-radius:999px; font-size:.74rem; font-weight:600;
+    .ma-badge { display:inline-block; padding:3px 11px; border-radius:999px; font-size:.74rem;
+        font-weight:600;
                 margin-bottom:.45rem; border:1px solid transparent; }
     .ma-b-general { background:#EAF4FD; color:#0E4E8F; border-color:#CFE3F7; }
     .ma-b-patient { background:#E9F7F1; color:#126B47; border-color:#C9EBDC; }
@@ -125,10 +128,12 @@ st.markdown(
     .ma-side-brand { display:flex; align-items:center; gap:.6rem; margin-bottom:.4rem; }
     .ma-side-brand img { width:36px; height:36px; border-radius:9px; }
     .ma-side-brand b { font-size:1.15rem; color:var(--ma-deep); }
-    .ma-patient { background:#FFFFFF; border:1px solid var(--ma-line); border-radius:14px; padding:.8rem .9rem; }
+    .ma-patient { background:#FFFFFF; border:1px solid var(--ma-line); border-radius:14px;
+        padding:.8rem .9rem; }
     .ma-patient .name { font-weight:700; font-size:1.05rem; color:var(--ma-text); }
     .ma-patient .meta { color:#5B728C; font-size:.82rem; }
-    .ma-sample { display:inline-block; font-size:.66rem; font-weight:700; letter-spacing:.04em; padding:1px 8px;
+    .ma-sample { display:inline-block; font-size:.66rem; font-weight:700; letter-spacing:.04em;
+        padding:1px 8px;
                  border-radius:999px; background:#FFF4E5; color:#8A4B00; border:1px solid #FBDDB4; }
     .ma-med { background:#FFFFFF; border:1px solid var(--ma-line); border-radius:12px; padding:.55rem .75rem;
               margin-top:.45rem; }
@@ -165,7 +170,10 @@ def get_patient_session() -> PatientSession:
     """The sample patient's profile (fast: plain JSON, no AI libraries)."""
     session = load_session()
     if not session.is_sample_data:
-        raise PatientDataError("The public demo only supports fictional sample records. Use the authenticated backend adapter for real patient data.")
+        raise PatientDataError(
+            "The public demo only supports fictional sample records. Use the authenticated backend "
+            "adapter for real patient data."
+        )
     return session
 
 
@@ -173,6 +181,7 @@ def get_patient_session() -> PatientSession:
 def get_assistant():
     """One assistant per app process; models are warmed up in the background."""
     from medical_assistant import MediAssistant  # heavy import, deliberately late
+
     assistant = MediAssistant(patient_session=get_patient_session())
     threading.Thread(target=assistant.warm_up, name="mediassist-warm-up", daemon=True).start()
     return assistant
@@ -220,8 +229,14 @@ def response_to_message(resp) -> dict:
         "mode": resp.mode,
         "fix": resp.fix,
         "sources": [
-            {"title": s.title, "drug": s.drug, "section": s.section, "url": s.url,
-             "label_type": s.label_type, "relevance": s.relevance}
+            {
+                "title": s.title,
+                "drug": s.drug,
+                "section": s.section,
+                "url": s.url,
+                "label_type": s.label_type,
+                "relevance": s.relevance,
+            }
             for s in resp.sources
         ],
     }
@@ -266,15 +281,17 @@ def set_pending(question: str) -> None:
 
 def render_suggestions(key_prefix: str) -> None:
     cols = st.columns(len(SUGGESTIONS))
-    for col, (group, questions) in zip(cols, SUGGESTIONS.items()):
+    for col, (group, questions) in zip(cols, SUGGESTIONS.items(), strict=False):
         with col:
             st.markdown(f"**{group}**")
             for i, q in enumerate(questions):
-                st.button(q, key=f"{key_prefix}-{group}-{i}", on_click=set_pending, args=(q,),
-                          width="stretch")
+                st.button(
+                    q, key=f"{key_prefix}-{group}-{i}", on_click=set_pending, args=(q,), width="stretch"
+                )
 
 
 # --------------------------------------------------------------------------- start-up
+
 
 def show_startup_error(exc: MediAssistError) -> None:
     st.error(f"MediAssist could not start: {exc.message}", icon="⛔")
@@ -293,8 +310,9 @@ if "messages" not in st.session_state:
 # --------------------------------------------------------------------------- sidebar
 
 with st.sidebar:
-    st.markdown(f"<div class='ma-side-brand'><img src='{LOGO}'/><b>{APP_TITLE}</b></div>",
-                unsafe_allow_html=True)
+    st.markdown(
+        f"<div class='ma-side-brand'><img src='{LOGO}'/><b>{APP_TITLE}</b></div>", unsafe_allow_html=True
+    )
     st.caption("AI medication assistant · educational demo")
 
     st.markdown("#### 👤 Patient profile")
@@ -303,7 +321,8 @@ with st.sidebar:
     st.markdown(
         f"<div class='ma-patient'><div class='name'>{html.escape(profile['name'])} {sample}</div>"
         f"<div class='meta'>{age} · ID {html.escape(profile['patient_id'])}</div></div>",
-        unsafe_allow_html=True)
+        unsafe_allow_html=True,
+    )
 
     st.markdown("#### 💊 Current medications")
     if not profile["medications"]:
@@ -312,39 +331,59 @@ with st.sidebar:
         details = " · ".join(x for x in (m["dose"], m["frequency"]) if x) or "details not recorded"
         st.markdown(
             f"<div class='ma-med'><div class='n'>{html.escape(m['name'])}</div>"
-            f"<div class='d'>{html.escape(details)}</div></div>", unsafe_allow_html=True)
+            f"<div class='d'>{html.escape(details)}</div></div>",
+            unsafe_allow_html=True,
+        )
 
-    slots = sorted(((datetime.strptime(t, "%I:%M %p"), t, m["name"], m["dose"] or "")
-                    for m in profile["medications"] for t in m["times"]))
+    slots = sorted(
+        (datetime.strptime(t, "%I:%M %p"), t, m["name"], m["dose"] or "")
+        for m in profile["medications"]
+        for t in m["times"]
+    )
     if slots:
         st.markdown("#### 🕒 Daily schedule")
-        st.markdown("".join(
-            f"<div class='ma-time'><b>{t}</b><span>{html.escape(name)} {html.escape(dose)}</span></div>"
-            for _, t, name, dose in slots), unsafe_allow_html=True)
+        st.markdown(
+            "".join(
+                f"<div class='ma-time'><b>{t}</b><span>{html.escape(name)} {html.escape(dose)}</span></div>"
+                for _, t, name, dose in slots
+            ),
+            unsafe_allow_html=True,
+        )
     if profile["is_sample_data"]:
         st.caption("Fictional sample profile, not a real patient record.")
 
     st.divider()
     st.markdown("#### ⚙️ System status")
     for state, text in (ollama_status(), knowledge_base_status()):
-        st.markdown(f"<div class='ma-status'><span class='ma-dot ma-{state}'></span>{html.escape(text)}</div>",
-                    unsafe_allow_html=True)
+        st.markdown(
+            f"<div class='ma-status'><span class='ma-dot ma-{state}'></span>{html.escape(text)}</div>",
+            unsafe_allow_html=True,
+        )
 
-    last_sources = next((m["sources"] for m in reversed(st.session_state.messages)
-                         if m["role"] == "assistant" and m.get("sources")), [])
+    last_sources = next(
+        (
+            m["sources"]
+            for m in reversed(st.session_state.messages)
+            if m["role"] == "assistant" and m.get("sources")
+        ),
+        [],
+    )
     st.markdown("#### 📚 Medical sources")
     if last_sources:
         st.caption("Sources used for the latest answer:")
-        st.markdown("".join(
-            f"<div class='ma-src'><a href='{html.escape(s['url'])}' target='_blank'>"
-            f"{html.escape(s['drug'].title())} · {html.escape(s['section'])}</a></div>"
-            for s in last_sources), unsafe_allow_html=True)
+        st.markdown(
+            "".join(
+                f"<div class='ma-src'><a href='{html.escape(s['url'])}' target='_blank'>"
+                f"{html.escape(s['drug'].title())} · {html.escape(s['section'])}</a></div>"
+                for s in last_sources
+            ),
+            unsafe_allow_html=True,
+        )
     else:
         st.caption("Sources appear here after a drug-label answer. Labels come from the OpenFDA API.")
 
     st.divider()
-    if st.button("🗑️ Clear chat", width="stretch", type="secondary",
-                 disabled=not st.session_state.messages):
+    if st.button("🗑️ Clear chat", width="stretch", type="secondary", disabled=not st.session_state.messages):
         st.session_state.messages = []
         st.session_state.pop("pending", None)
         st.rerun()
@@ -371,18 +410,32 @@ st.markdown(
 
 if not st.session_state.messages:
     first_name = html.escape(profile["name"])
-    st.markdown(f"<div class='ma-welcome'>👋 <b>Welcome, {first_name}.</b> Ask about any medication in "
-                "the knowledge base, or about your own medications and schedule.</div>",
-                unsafe_allow_html=True)
+    st.markdown(
+        f"<div class='ma-welcome'>👋 <b>Welcome, {first_name}.</b> Ask about any medication in "
+        "the knowledge base, or about your own medications and schedule.</div>",
+        unsafe_allow_html=True,
+    )
     c1, c2, c3 = st.columns(3)
-    for col, (title, body) in zip((c1, c2, c3), (
-        ("📚 Drug information", "Uses, side effects, warnings, contraindications and interactions, "
-                               "grounded in FDA labels with sources."),
-        ("📋 Your medications", "Your medication list, schedule and prescribed doses, straight from "
-                               "your profile. Nothing is invented."),
-        ("🔀 Combined checks", "Checks a drug against the medications actually in your profile, "
-                              "using the FDA labels."),
-    )):
+    for col, (title, body) in zip(
+        (c1, c2, c3),
+        (
+            (
+                "📚 Drug information",
+                "Uses, side effects, warnings, contraindications and interactions, "
+                "grounded in FDA labels with sources.",
+            ),
+            (
+                "📋 Your medications",
+                "Your medication list, schedule and prescribed doses, straight from "
+                "your profile. Nothing is invented.",
+            ),
+            (
+                "🔀 Combined checks",
+                "Checks a drug against the medications actually in your profile, using the FDA labels.",
+            ),
+        ),
+        strict=False,
+    ):
         col.markdown(f"<div class='ma-card'><h4>{title}</h4><p>{body}</p></div>", unsafe_allow_html=True)
     st.write("")
     st.markdown("##### 💡 Try asking")
@@ -413,10 +466,20 @@ if prompt:
         try:
             reply = response_to_message(assistant.ask(prompt))
         except Exception as exc:  # last-resort guard: never show a raw traceback
-            reply = {"role": "assistant", "content": f"Unexpected error: {exc}", "route": route,
-                     "status": "error", "mode": None, "fix": None, "sources": []}
+            reply = {
+                "role": "assistant",
+                "content": f"Unexpected error: {exc}",
+                "route": route,
+                "status": "error",
+                "mode": None,
+                "fix": None,
+                "sources": [],
+            }
     st.session_state.messages.append(reply)
     st.rerun()  # redraw so the sidebar "Medical sources" shows the latest answer
 
-st.markdown("<div class='ma-footer'>MediAssist · educational demonstration · drug data from OpenFDA · "
-            "sample patient data</div>", unsafe_allow_html=True)
+st.markdown(
+    "<div class='ma-footer'>MediAssist · educational demonstration · drug data from OpenFDA · "
+    "sample patient data</div>",
+    unsafe_allow_html=True,
+)

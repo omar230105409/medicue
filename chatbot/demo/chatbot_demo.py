@@ -17,9 +17,10 @@ Commands in the chat: help, profile, sources, exit
 
 from __future__ import annotations
 
+import contextlib
 import re
 import sys
-from typing import Callable
+from collections.abc import Callable
 
 import config
 from errors import MediAssistError
@@ -39,18 +40,16 @@ Commands: help · profile (your sample profile) · sources (of the last answer) 
 def use_utf8_output() -> None:
     """Windows consoles default to cp1252, which cannot print the answers' symbols."""
     for stream in (sys.stdout, sys.stderr):
-        try:
+        with contextlib.suppress(AttributeError, ValueError):
             stream.reconfigure(encoding="utf-8", errors="replace")
-        except (AttributeError, ValueError):
-            pass
 
 
 def to_terminal(markdown: str) -> str:
     """Make the assistant's Markdown readable as plain text."""
     text = re.sub(r"^#{1,6}\s*(.+)$", lambda m: f"── {m.group(1)} ──", markdown, flags=re.MULTILINE)
-    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)                       # bold
-    text = re.sub(r"(?<![\w*])_(.+?)_(?![\w*])", r"\1", text)          # italics
-    text = re.sub(r"^>\s?", "  ", text, flags=re.MULTILINE)             # notes
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)  # bold
+    text = re.sub(r"(?<![\w*])_(.+?)_(?![\w*])", r"\1", text)  # italics
+    text = re.sub(r"^>\s?", "  ", text, flags=re.MULTILINE)  # notes
     text = re.sub(r"`([^`]+)`", r"\1", text)
     return text
 
@@ -87,15 +86,20 @@ def system_status() -> str:
     except MediAssistError:
         ollama = "not running (drug-label answers unavailable; your profile still works)"
     manifest = load_manifest()
-    kb = (f"{manifest['total_chunks']} chunks from OpenFDA" if manifest
-          else "not built (run: python ingest_drugs.py)")
+    kb = (
+        f"{manifest['total_chunks']} chunks from OpenFDA"
+        if manifest
+        else "not built (run: python ingest_drugs.py)"
+    )
     return f"Ollama: {ollama} | Knowledge base: {kb}"
 
 
-def main(argv: list[str] | None = None,
-         input_fn: Callable[[str], str] = input,
-         out: Callable[[str], None] = print,
-         assistant: MediAssistant | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    input_fn: Callable[[str], str] = input,
+    out: Callable[[str], None] = print,
+    assistant: MediAssistant | None = None,
+) -> int:
     use_utf8_output()
     argv = sys.argv[1:] if argv is None else argv
     try:

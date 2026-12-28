@@ -8,13 +8,12 @@ from __future__ import annotations
 
 import json
 
-import pytest
-import requests
-from langchain_core.embeddings import DeterministicFakeEmbedding
-
 import config
 import ingest_drugs as ing
+import pytest
+import requests
 from errors import IngestionError, OpenFDAError
+from langchain_core.embeddings import DeterministicFakeEmbedding
 from llm_services import collection_count, open_vector_store, release_vector_stores
 
 LONG = "This medicine may cause effects that are described in detail here. " * 4
@@ -23,13 +22,17 @@ LONG = "This medicine may cause effects that are described in detail here. " * 4
 # --------------------------------------------------------------------------- helpers
 
 
-def make_label(generic: str, product_type: str = "HUMAN PRESCRIPTION DRUG",
-               set_id: str = "set-1", **sections) -> dict:
+def make_label(
+    generic: str, product_type: str = "HUMAN PRESCRIPTION DRUG", set_id: str = "set-1", **sections
+) -> dict:
     label = {
         "set_id": set_id,
         "effective_time": "20240101",
-        "openfda": {"generic_name": [generic], "brand_name": [generic.title()],
-                    "product_type": [product_type]},
+        "openfda": {
+            "generic_name": [generic],
+            "brand_name": [generic.title()],
+            "product_type": [product_type],
+        },
     }
     label.update({k: [v] for k, v in sections.items()})
     return label
@@ -37,7 +40,8 @@ def make_label(generic: str, product_type: str = "HUMAN PRESCRIPTION DRUG",
 
 def full_rx_label(generic: str, set_id: str = "rx-1") -> dict:
     return make_label(
-        generic, set_id=set_id,
+        generic,
+        set_id=set_id,
         indications_and_usage="1 INDICATIONS AND USAGE " + generic + " is indicated for X. " + LONG,
         dosage_and_administration="2 DOSAGE AND ADMINISTRATION Take as directed. " + LONG,
         warnings_and_cautions="5 WARNINGS AND PRECAUTIONS Lactic acidosis risk. " + LONG,
@@ -155,7 +159,7 @@ def test_fetch_candidates_queries_rx_first_and_deduplicates():
     otc = make_label("ibuprofen", "HUMAN OTC DRUG", set_id="otc")
     client = client_with(FakeResponse(200, {"results": [rx]}), FakeResponse(200, {"results": [otc, rx]}))
     found = client.fetch_candidates("ibuprofen")
-    assert [l["set_id"] for l in found] == ["rx", "otc"]
+    assert [label["set_id"] for label in found] == ["rx", "otc"]
     assert "HUMAN PRESCRIPTION DRUG" in client.session.calls[0]["search"]
 
 
@@ -181,8 +185,9 @@ def test_select_returns_none_when_no_label_names_the_drug():
 
 
 def test_core_sections_present_detects_missing_sections():
-    otc = make_label("aspirin", "HUMAN OTC DRUG", indications_and_usage="Uses: pain",
-                     warnings="Reye's syndrome")
+    otc = make_label(
+        "aspirin", "HUMAN OTC DRUG", indications_and_usage="Uses: pain", warnings="Reye's syndrome"
+    )
     present = ing.core_sections_present(otc)
     assert "adverse_reactions" not in present and "warnings" in present
 
@@ -190,30 +195,41 @@ def test_core_sections_present_detects_missing_sections():
 # --------------------------------------------------------------------------- cleaning / documents / chunking
 
 
-@pytest.mark.parametrize("raw, expected_start", [
-    ("6 ADVERSE REACTIONS The most common reactions are nausea.", "The most common"),
-    ("4 CONTRAINDICATIONS   Severe renal impairment (eGFR < 30).", "Severe renal"),
-    ("Warnings Reye's syndrome: Children and teenagers ...", "Reye's syndrome"),
-    ("Do not use if you are allergic to ibuprofen or any other pain reliever.", "if you are allergic"),
-])
+@pytest.mark.parametrize(
+    "raw, expected_start",
+    [
+        ("6 ADVERSE REACTIONS The most common reactions are nausea.", "The most common"),
+        ("4 CONTRAINDICATIONS   Severe renal impairment (eGFR < 30).", "Severe renal"),
+        ("Warnings Reye's syndrome: Children and teenagers ...", "Reye's syndrome"),
+        ("Do not use if you are allergic to ibuprofen or any other pain reliever.", "if you are allergic"),
+    ],
+)
 def test_clean_text_removes_section_header(raw, expected_start):
     assert ing.clean_text(raw).startswith(expected_start)
 
 
 def test_clean_text_handles_real_otc_label_artifacts():
     """Real aspirin OTC text: repeated opening phrase and square bullets."""
-    raw = ("Ask a doctor or pharmacist before use if you are Ask a doctor or pharmacist before use "
-           "if you are taking a prescription drug for \u25a0 gout \u25a0 diabetes \u25a0 arthritis")
+    raw = (
+        "Ask a doctor or pharmacist before use if you are Ask a doctor or pharmacist before use "
+        "if you are taking a prescription drug for \u25a0 gout \u25a0 diabetes \u25a0 arthritis"
+    )
     assert ing.clean_text(raw, strip_header=False) == (
         "Ask a doctor or pharmacist before use if you are taking a prescription drug for\n"
-        "- gout\n- diabetes\n- arthritis")
-    assert ing.clean_text("Warnings Warnings Reye's syndrome: children should not use this.") \
+        "- gout\n- diabetes\n- arthritis"
+    )
+    assert (
+        ing.clean_text("Warnings Warnings Reye's syndrome: children should not use this.")
         == "Reye's syndrome: children should not use this."
+    )
 
 
 def test_otc_sections_keep_their_opening_sentence():
-    otc = make_label("aspirin", "HUMAN OTC DRUG",
-                     ask_doctor="Ask a doctor before use if \u25a0 you have asthma \u25a0 you have ulcers")
+    otc = make_label(
+        "aspirin",
+        "HUMAN OTC DRUG",
+        ask_doctor="Ask a doctor before use if \u25a0 you have asthma \u25a0 you have ulcers",
+    )
     doc = ing.label_to_documents(otc, "aspirin")[0]
     assert doc.page_content.startswith("Ask a doctor before use if")
 
@@ -224,8 +240,13 @@ def test_clean_text_collapses_whitespace_and_keeps_short_content():
 
 
 def test_label_to_documents_metadata_and_otc_titles():
-    otc = make_label("aspirin", "HUMAN OTC DRUG", set_id="abc",
-                     warnings="Reye's syndrome warning text.", stop_use="Stop use if ringing in the ears.")
+    otc = make_label(
+        "aspirin",
+        "HUMAN OTC DRUG",
+        set_id="abc",
+        warnings="Reye's syndrome warning text.",
+        stop_use="Stop use if ringing in the ears.",
+    )
     docs = ing.label_to_documents(otc, "aspirin")
     by_field = {d.metadata["section_field"]: d for d in docs}
     assert by_field["stop_use"].metadata["section"] == "Stop Use and Ask a Doctor (OTC label)"
@@ -251,15 +272,25 @@ def test_chunk_documents_prefix_size_and_filtering():
 
 
 def test_build_knowledge_base_end_to_end(tmp_path, fake_embeddings):
-    otc_aspirin = make_label("aspirin", "HUMAN OTC DRUG", set_id="asp",
-                             indications_and_usage="Uses temporarily relieves minor aches. " + LONG,
-                             warnings="Reye's syndrome warning. " + LONG)
-    client = FakeClient({"metformin": [full_rx_label("metformin")], "aspirin": [otc_aspirin]},
-                        failing={"warfarin"})
+    otc_aspirin = make_label(
+        "aspirin",
+        "HUMAN OTC DRUG",
+        set_id="asp",
+        indications_and_usage="Uses temporarily relieves minor aches. " + LONG,
+        warnings="Reye's syndrome warning. " + LONG,
+    )
+    client = FakeClient(
+        {"metformin": [full_rx_label("metformin")], "aspirin": [otc_aspirin]}, failing={"warfarin"}
+    )
     db_dir = tmp_path / "kb"
     manifest = ing.build_knowledge_base(
-        ["metformin", "aspirin", "warfarin", "notadrug"], db_dir=db_dir, client=client,
-        embeddings=fake_embeddings, log=lambda m: None, request_delay=0)
+        ["metformin", "aspirin", "warfarin", "notadrug"],
+        db_dir=db_dir,
+        client=client,
+        embeddings=fake_embeddings,
+        log=lambda m: None,
+        request_delay=0,
+    )
 
     drugs = manifest["drugs"]
     assert drugs["metformin"]["status"] == "ok" and drugs["metformin"]["core_sections_missing"] == []
@@ -278,28 +309,43 @@ def test_build_knowledge_base_end_to_end(tmp_path, fake_embeddings):
 
 def test_failed_ingestion_keeps_existing_database(tmp_path, fake_embeddings):
     db_dir = tmp_path / "kb"
-    ing.build_knowledge_base(["metformin"], db_dir=db_dir,
-                             client=FakeClient({"metformin": [full_rx_label("metformin")]}),
-                             embeddings=fake_embeddings, log=lambda m: None, request_delay=0)
+    ing.build_knowledge_base(
+        ["metformin"],
+        db_dir=db_dir,
+        client=FakeClient({"metformin": [full_rx_label("metformin")]}),
+        embeddings=fake_embeddings,
+        log=lambda m: None,
+        request_delay=0,
+    )
     before = collection_count(open_vector_store(db_dir, fake_embeddings))
     release_vector_stores()
 
     with pytest.raises(IngestionError, match="not changed"):
-        ing.build_knowledge_base(["metformin"], db_dir=db_dir,
-                                 client=FakeClient({}, failing={"metformin"}),
-                                 embeddings=fake_embeddings, log=lambda m: None, request_delay=0)
+        ing.build_knowledge_base(
+            ["metformin"],
+            db_dir=db_dir,
+            client=FakeClient({}, failing={"metformin"}),
+            embeddings=fake_embeddings,
+            log=lambda m: None,
+            request_delay=0,
+        )
     assert collection_count(open_vector_store(db_dir, fake_embeddings)) == before
 
 
 def test_rebuild_replaces_existing_database(tmp_path, fake_embeddings):
     db_dir = tmp_path / "kb"
     kwargs = dict(db_dir=db_dir, embeddings=fake_embeddings, log=lambda m: None, request_delay=0)
-    ing.build_knowledge_base(["metformin"], client=FakeClient({"metformin": [full_rx_label("metformin")]}), **kwargs)
+    ing.build_knowledge_base(
+        ["metformin"], client=FakeClient({"metformin": [full_rx_label("metformin")]}), **kwargs
+    )
     release_vector_stores()
     m2 = ing.build_knowledge_base(
         ["metformin", "warfarin"],
-        client=FakeClient({"metformin": [full_rx_label("metformin")], "warfarin": [full_rx_label("warfarin")]}),
-        **kwargs)
+        client=FakeClient(
+            {"metformin": [full_rx_label("metformin")], "warfarin": [full_rx_label("warfarin")]}
+        ),
+        **kwargs,
+    )
     assert collection_count(open_vector_store(db_dir, fake_embeddings)) == m2["total_chunks"]
     assert ing.load_manifest(db_dir)["drugs"]["warfarin"]["status"] == "ok"
 

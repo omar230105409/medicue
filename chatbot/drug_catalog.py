@@ -23,10 +23,11 @@ import config
 @dataclass
 class DrugInfo:
     """One drug in the knowledge base and the label sections actually stored."""
-    name: str                       # canonical name, e.g. "metformin"
-    generic_name: str = ""          # label generic name, e.g. "metformin hydrochloride"
-    label_type: str = ""            # "Rx" or "OTC"
-    source: str = ""                # DailyMed URL of the label
+
+    name: str  # canonical name, e.g. "metformin"
+    generic_name: str = ""  # label generic name, e.g. "metformin hydrochloride"
+    label_type: str = ""  # "Rx" or "OTC"
+    source: str = ""  # DailyMed URL of the label
     sections: dict[str, str] = field(default_factory=dict)  # field -> readable title
     brands: tuple[str, ...] = ()
 
@@ -38,30 +39,33 @@ class DrugCatalog:
         self.drugs = drugs
 
     @classmethod
-    def from_metadatas(cls, metadatas: list[dict]) -> "DrugCatalog":
+    def from_metadatas(cls, metadatas: list[dict]) -> DrugCatalog:
         drugs: dict[str, DrugInfo] = {}
         for meta in metadatas:
             name = meta.get("drug")
             if not name:
                 continue
-            info = drugs.setdefault(name, DrugInfo(
-                name=name,
-                generic_name=meta.get("generic_name", ""),
-                label_type=meta.get("label_type", ""),
-                source=meta.get("source", ""),
-                brands=tuple(b.strip().lower() for b in meta.get("brands", "").split(",") if b.strip()),
-            ))
+            info = drugs.setdefault(
+                name,
+                DrugInfo(
+                    name=name,
+                    generic_name=meta.get("generic_name", ""),
+                    label_type=meta.get("label_type", ""),
+                    source=meta.get("source", ""),
+                    brands=tuple(b.strip().lower() for b in meta.get("brands", "").split(",") if b.strip()),
+                ),
+            )
             info.sections[meta.get("section_field", "")] = meta.get("section", "")
         return cls(drugs)
 
     @classmethod
-    def from_names(cls, names: list[str]) -> "DrugCatalog":
+    def from_names(cls, names: list[str]) -> DrugCatalog:
         """Names only (no section data). Lets the router recognise drug names even
         when the knowledge base cannot be opened (e.g. Ollama is down)."""
         return cls({n: DrugInfo(name=n) for n in names})
 
     @classmethod
-    def from_store(cls, store) -> "DrugCatalog":
+    def from_store(cls, store) -> DrugCatalog:
         """Build from a LangChain Chroma store (reads metadata only)."""
         return cls.from_metadatas(store.get(include=["metadatas"])["metadatas"])
 
@@ -95,23 +99,158 @@ class DrugCatalog:
 
 # Words that can follow "side effects of ..." etc. but are not drug names.
 _NON_DRUG_WORDS = {
-    "it", "its", "this", "that", "these", "those", "them", "they", "my", "your", "our",
-    "the", "a", "an", "any", "all", "some", "each", "both", "other", "another", "more",
-    "medicine", "medicines", "medication", "medications", "drug", "drugs", "pill", "pills",
-    "tablet", "tablets", "capsule", "capsules", "dose", "doses", "treatment", "treatments",
-    "taking", "using", "me", "him", "her", "people", "patients", "children", "kids", "adults",
-    "elderly", "women", "men", "pregnancy", "pregnant", "food", "foods", "alcohol", "grapefruit",
-    "caffeine", "coffee", "smoking", "exercise", "kidney", "kidneys", "liver", "heart",
-    "diabetes", "hypertension", "cholesterol", "pain", "fever", "infection", "infections",
-    "asthma", "allergies", "allergy", "label", "labels", "fda", "prescription", "prescriptions",
-    "long", "term", "high", "low", "too", "much", "overdose", "use", "usage",
-    "side", "effect", "effects", "warning", "warnings", "interaction", "interactions",
-    "reaction", "reactions", "dosage", "dosing", "contraindication", "contraindications",
-    "precaution", "precautions", "risk", "risks", "stomach", "blood", "sugar", "pressure",
-    "weight", "sleep", "skin", "eyes", "what", "which", "how", "when", "why", "who",
-    "about", "say", "says", "does", "do", "is", "are", "was", "were", "be", "and", "or", "with",
-    "for", "of", "on", "in", "to", "from", "regarding", "concerning", "list", "common", "serious",
-    "possible", "known", "main", "major", "important", "general", "usual", "typical",
+    "it",
+    "its",
+    "this",
+    "that",
+    "these",
+    "those",
+    "them",
+    "they",
+    "my",
+    "your",
+    "our",
+    "the",
+    "a",
+    "an",
+    "any",
+    "all",
+    "some",
+    "each",
+    "both",
+    "other",
+    "another",
+    "more",
+    "medicine",
+    "medicines",
+    "medication",
+    "medications",
+    "drug",
+    "drugs",
+    "pill",
+    "pills",
+    "tablet",
+    "tablets",
+    "capsule",
+    "capsules",
+    "dose",
+    "doses",
+    "treatment",
+    "treatments",
+    "taking",
+    "using",
+    "me",
+    "him",
+    "her",
+    "people",
+    "patients",
+    "children",
+    "kids",
+    "adults",
+    "elderly",
+    "women",
+    "men",
+    "pregnancy",
+    "pregnant",
+    "food",
+    "foods",
+    "alcohol",
+    "grapefruit",
+    "caffeine",
+    "coffee",
+    "smoking",
+    "exercise",
+    "kidney",
+    "kidneys",
+    "liver",
+    "heart",
+    "diabetes",
+    "hypertension",
+    "cholesterol",
+    "pain",
+    "fever",
+    "infection",
+    "infections",
+    "asthma",
+    "allergies",
+    "allergy",
+    "label",
+    "labels",
+    "fda",
+    "prescription",
+    "prescriptions",
+    "long",
+    "term",
+    "high",
+    "low",
+    "too",
+    "much",
+    "overdose",
+    "use",
+    "usage",
+    "side",
+    "effect",
+    "effects",
+    "warning",
+    "warnings",
+    "interaction",
+    "interactions",
+    "reaction",
+    "reactions",
+    "dosage",
+    "dosing",
+    "contraindication",
+    "contraindications",
+    "precaution",
+    "precautions",
+    "risk",
+    "risks",
+    "stomach",
+    "blood",
+    "sugar",
+    "pressure",
+    "weight",
+    "sleep",
+    "skin",
+    "eyes",
+    "what",
+    "which",
+    "how",
+    "when",
+    "why",
+    "who",
+    "about",
+    "say",
+    "says",
+    "does",
+    "do",
+    "is",
+    "are",
+    "was",
+    "were",
+    "be",
+    "and",
+    "or",
+    "with",
+    "for",
+    "of",
+    "on",
+    "in",
+    "to",
+    "from",
+    "regarding",
+    "concerning",
+    "list",
+    "common",
+    "serious",
+    "possible",
+    "known",
+    "main",
+    "major",
+    "important",
+    "general",
+    "usual",
+    "typical",
 }
 
 # Phrases that introduce a drug name, e.g. "side effects of <X>", "what is <X> used for".
@@ -131,9 +270,10 @@ _SUFFIX_EXCLUSIONS = {"cholesterol", "testosterone", "progesterone", "hormone", 
 @dataclass
 class DrugMention:
     """What a question says about drugs."""
-    supported: list[str] = field(default_factory=list)    # canonical names in the KB
+
+    supported: list[str] = field(default_factory=list)  # canonical names in the KB
     unsupported: list[str] = field(default_factory=list)  # names we recognise but don't have
-    classes: list[str] = field(default_factory=list)      # e.g. "statins"
+    classes: list[str] = field(default_factory=list)  # e.g. "statins"
     corrections: dict[str, str] = field(default_factory=dict)  # typo -> canonical
 
     @property
@@ -206,8 +346,12 @@ def detect_drugs(question: str, catalog: DrugCatalog) -> DrugMention:
 
     # 5. Unknown words that look like drug names (typical endings).
     for token in re.findall(r"[a-z][a-z\-]+", remaining):
-        if (len(token) >= 7 and token not in _SUFFIX_EXCLUSIONS
-                and token not in _NON_DRUG_WORDS and token.endswith(config.DRUG_NAME_SUFFIXES)):
+        if (
+            len(token) >= 7
+            and token not in _SUFFIX_EXCLUSIONS
+            and token not in _NON_DRUG_WORDS
+            and token.endswith(config.DRUG_NAME_SUFFIXES)
+        ):
             add(mention.unsupported, token)
             remaining = re.sub(rf"(?<![a-z]){re.escape(token)}(?![a-z])", "_", remaining)
 
@@ -215,8 +359,7 @@ def detect_drugs(question: str, catalog: DrugCatalog) -> DrugMention:
     for pattern in _DRUG_SLOT_PATTERNS:
         for m in re.finditer(pattern, remaining):
             word = m.group("x").strip("-")
-            if (len(word) >= 4 and word not in _NON_DRUG_WORDS
-                    and not any(word in c for c in mention.classes)):
+            if len(word) >= 4 and word not in _NON_DRUG_WORDS and not any(word in c for c in mention.classes):
                 add(mention.unsupported, word)
     return mention
 
@@ -227,10 +370,11 @@ def detect_drugs(question: str, catalog: DrugCatalog) -> DrugMention:
 @dataclass(frozen=True)
 class SectionIntent:
     """A kind of information the user can ask for, mapped to label fields."""
+
     key: str
     title: str
-    fields: tuple[str, ...]              # prescription-label fields that answer it
-    otc_alternatives: tuple[str, ...]    # related OTC "Drug Facts" fields, if any
+    fields: tuple[str, ...]  # prescription-label fields that answer it
+    otc_alternatives: tuple[str, ...]  # related OTC "Drug Facts" fields, if any
     patterns: tuple[str, ...]
     # Generic phrasings ("what is X for") that count only if no other section is asked
     # for: "What are the warnings for X?" is a warnings question, not a uses question.
@@ -239,35 +383,65 @@ class SectionIntent:
 
 SECTION_INTENTS = (
     SectionIntent(
-        "indications", "Indications and Usage", ("indications_and_usage",), ("purpose",),
-        (r"\bused?\s+(?:for|to)\b", r"\bindicat", r"\btreats?\b", r"\bpurpose\b",
-         r"\bwhat\s+does\s+[\w\-]+\s+do\b", r"\buses\b"),
+        "indications",
+        "Indications and Usage",
+        ("indications_and_usage",),
+        ("purpose",),
+        (
+            r"\bused?\s+(?:for|to)\b",
+            r"\bindicat",
+            r"\btreats?\b",
+            r"\bpurpose\b",
+            r"\bwhat\s+does\s+[\w\-]+\s+do\b",
+            r"\buses\b",
+        ),
         weak_patterns=(r"\bwhat\s+(?:is|are)\s+[\w\s\-]+?\s+for\b",),
     ),
     SectionIntent(
-        "side_effects", "Adverse Reactions (Side Effects)", ("adverse_reactions",), ("stop_use",),
+        "side_effects",
+        "Adverse Reactions (Side Effects)",
+        ("adverse_reactions",),
+        ("stop_use",),
         (r"side[\s-]?effects?", r"\badverse\b", r"\breactions?\b"),
     ),
     SectionIntent(
-        "warnings", "Warnings and Precautions",
+        "warnings",
+        "Warnings and Precautions",
         ("boxed_warning", "warnings", "warnings_and_cautions", "precautions"),
         ("ask_doctor", "when_using", "stop_use"),
         (r"\bwarn", r"\bprecaution", r"\brisks?\b", r"\bdanger", r"\bboxed\b"),
     ),
     SectionIntent(
-        "contraindications", "Contraindications", ("contraindications",), ("do_not_use",),
-        (r"contraindicat", r"\bwho\s+should\s+not\b", r"\bshould\s+not\s+(?:take|use)\b",
-         r"\bnot\s+be\s+(?:taken|used)\b"),
+        "contraindications",
+        "Contraindications",
+        ("contraindications",),
+        ("do_not_use",),
+        (
+            r"contraindicat",
+            r"\bwho\s+should\s+not\b",
+            r"\bshould\s+not\s+(?:take|use)\b",
+            r"\bnot\s+be\s+(?:taken|used)\b",
+        ),
     ),
     SectionIntent(
-        "interactions", "Drug Interactions", ("drug_interactions",), ("ask_doctor_or_pharmacist",),
-        (r"\binteract", r"\btogether\b", r"\bcombin", r"\bmix(?:ed|ing)?\b",
-         r"\bwith\s+(?:other|another)\b"),
+        "interactions",
+        "Drug Interactions",
+        ("drug_interactions",),
+        ("ask_doctor_or_pharmacist",),
+        (r"\binteract", r"\btogether\b", r"\bcombin", r"\bmix(?:ed|ing)?\b", r"\bwith\s+(?:other|another)\b"),
     ),
     SectionIntent(
-        "dosage", "Dosage and Administration", ("dosage_and_administration",), (),
-        (r"\bdos(?:e|es|age|ing)\b", r"\bhow\s+(?:much|many|often)\b", r"\bhow\s+to\s+take\b",
-         r"\bhow\s+(?:should|do)\s+(?:i|you)\s+take\b", r"\badminist"),
+        "dosage",
+        "Dosage and Administration",
+        ("dosage_and_administration",),
+        (),
+        (
+            r"\bdos(?:e|es|age|ing)\b",
+            r"\bhow\s+(?:much|many|often)\b",
+            r"\bhow\s+to\s+take\b",
+            r"\bhow\s+(?:should|do)\s+(?:i|you)\s+take\b",
+            r"\badminist",
+        ),
     ),
 )
 INTENTS_BY_KEY = {i.key: i for i in SECTION_INTENTS}
@@ -281,13 +455,18 @@ _BROAD_DRUG_QUESTION = re.compile(
     r"(?:give\s+me\s+)?(?:info|information)\s+(?:about|on)|what\s+do\s+you\s+know\s+about|"
     r"describe|explain)\s+"
     r"(?!(?:my|your|our|his|her|their)\b)(?:the\s+)?(?:(?:drug|medication|medicine)\s+)?"
-    r"[a-z0-9\-']+(?:\s+[a-z0-9\-']+)?\s*$")
+    r"[a-z0-9\-']+(?:\s+[a-z0-9\-']+)?\s*$"
+)
 
 
 def is_broad_drug_question(question: str, mention: DrugMention | None) -> bool:
     """True for "What is metformin?" / "Tell me about Glucophage": one drug, nothing else."""
-    return bool(mention and len(mention.supported) == 1 and not mention.unsupported
-                and _BROAD_DRUG_QUESTION.match(_normalise(question)))
+    return bool(
+        mention
+        and len(mention.supported) == 1
+        and not mention.unsupported
+        and _BROAD_DRUG_QUESTION.match(_normalise(question))
+    )
 
 
 def detect_section_intents(question: str, mention: DrugMention | None = None) -> list[SectionIntent]:
@@ -298,8 +477,12 @@ def detect_section_intents(question: str, mention: DrugMention | None = None) ->
         intents = [i for i in SECTION_INTENTS if any(re.search(p, text) for p in i.weak_patterns)]
     # "Can I take ibuprofen with warfarin?" -> an interaction question, but only when
     # nothing else was asked ("side effects of A and B" stays a side-effects question).
-    if not intents and mention and len(mention.supported) + len(mention.unsupported) >= 2 \
-            and re.search(r"\b(?:with|and|plus|together)\b", text):
+    if (
+        not intents
+        and mention
+        and len(mention.supported) + len(mention.unsupported) >= 2
+        and re.search(r"\b(?:with|and|plus|together)\b", text)
+    ):
         intents.append(INTENTS_BY_KEY["interactions"])
     if not intents and is_broad_drug_question(question, mention):
         intents.append(INTENTS_BY_KEY["indications"])
@@ -309,8 +492,9 @@ def detect_section_intents(question: str, mention: DrugMention | None = None) ->
 @dataclass
 class SectionPlan:
     """For one drug: which fields to search and what is missing from its label."""
+
     drug: str
-    fields: list[str] = field(default_factory=list)        # fields to restrict the search to
+    fields: list[str] = field(default_factory=list)  # fields to restrict the search to
     missing: list[SectionIntent] = field(default_factory=list)  # asked for, not on the label
     substitutes: dict[str, list[str]] = field(default_factory=dict)  # intent -> OTC titles used
 
