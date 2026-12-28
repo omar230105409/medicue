@@ -1,0 +1,808 @@
+{
+  "generated_at": "2026-12-27T16:06:51+00:00",
+  "source": "OpenFDA drug label API (api.fda.gov/drug/label.json)",
+  "embed_model": "nomic-embed-text",
+  "collection": "medical_labels",
+  "chunk_size": 1000,
+  "chunk_overlap": 150,
+  "total_sections": 262,
+  "total_chunks": 1254,
+  "drugs": {
+    "acetaminophen": {
+      "drug": "acetaminophen",
+      "status": "ok",
+      "generic_name": "acetaminophen",
+      "label_type": "Rx",
+      "set_id": "1c8fef8f-2ff5-4bea-bccb-90c2c8544c21",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=1c8fef8f-2ff5-4bea-bccb-90c2c8544c21",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Boxed Warning",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 24,
+      "error": ""
+    },
+    "ibuprofen": {
+      "drug": "ibuprofen",
+      "status": "ok",
+      "generic_name": "ibuprofen",
+      "label_type": "Rx",
+      "set_id": "06710aef-2631-4925-8e9e-33bae84b5912",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=06710aef-2631-4925-8e9e-33bae84b5912",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Boxed Warning",
+        "Warnings",
+        "Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 52,
+      "error": ""
+    },
+    "aspirin": {
+      "drug": "aspirin",
+      "status": "ok",
+      "generic_name": "aspirin",
+      "label_type": "OTC",
+      "set_id": "17009501-674d-c839-e063-6294a90a59fa",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=17009501-674d-c839-e063-6294a90a59fa",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings",
+        "Purpose (OTC label)",
+        "Do Not Use (OTC label)",
+        "Ask a Doctor Before Use (OTC label)",
+        "Ask a Doctor or Pharmacist Before Use (OTC label)",
+        "Stop Use and Ask a Doctor (OTC label)",
+        "Pregnancy or Breast-Feeding (OTC label)"
+      ],
+      "core_sections_missing": [
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "chunks": 8,
+      "error": ""
+    },
+    "metformin": {
+      "drug": "metformin",
+      "status": "ok",
+      "generic_name": "metformin hydrochloride",
+      "label_type": "Rx",
+      "set_id": "0f251f2c-97f3-4048-84f2-81fea03685aa",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=0f251f2c-97f3-4048-84f2-81fea03685aa",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Boxed Warning",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 36,
+      "error": ""
+    },
+    "amoxicillin": {
+      "drug": "amoxicillin",
+      "status": "ok",
+      "generic_name": "amoxicillin",
+      "label_type": "Rx",
+      "set_id": "42f935ca-45ba-4b3e-8b40-9b2d4eb56281",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=42f935ca-45ba-4b3e-8b40-9b2d4eb56281",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 23,
+      "error": ""
+    },
+    "omeprazole": {
+      "drug": "omeprazole",
+      "status": "ok",
+      "generic_name": "omeprazole",
+      "label_type": "Rx",
+      "set_id": "0fb314cb-6291-422c-98ff-24d8449992f6",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=0fb314cb-6291-422c-98ff-24d8449992f6",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 48,
+      "error": ""
+    },
+    "atorvastatin": {
+      "drug": "atorvastatin",
+      "status": "ok",
+      "generic_name": "atorvastatin calcium",
+      "label_type": "Rx",
+      "set_id": "4ff0d618-cde4-49ae-8bcb-98dafc3ecdba",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=4ff0d618-cde4-49ae-8bcb-98dafc3ecdba",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 36,
+      "error": ""
+    },
+    "amlodipine": {
+      "drug": "amlodipine",
+      "status": "ok",
+      "generic_name": "amlodipine besylate",
+      "label_type": "Rx",
+      "set_id": "3e0fbf93-cc64-4fa5-b586-c2020614c884",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=3e0fbf93-cc64-4fa5-b586-c2020614c884",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 19,
+      "error": ""
+    },
+    "lisinopril": {
+      "drug": "lisinopril",
+      "status": "ok",
+      "generic_name": "lisinopril",
+      "label_type": "Rx",
+      "set_id": "4aa518e1-d989-1fde-e054-00144ff88e88",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=4aa518e1-d989-1fde-e054-00144ff88e88",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Boxed Warning",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 30,
+      "error": ""
+    },
+    "losartan": {
+      "drug": "losartan",
+      "status": "ok",
+      "generic_name": "losartan potassium",
+      "label_type": "Rx",
+      "set_id": "68ed9727-987e-4bb6-98b4-b98150bb6404",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=68ed9727-987e-4bb6-98b4-b98150bb6404",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Boxed Warning",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 29,
+      "error": ""
+    },
+    "azithromycin": {
+      "drug": "azithromycin",
+      "status": "ok",
+      "generic_name": "azithromycin",
+      "label_type": "Rx",
+      "set_id": "62bd7714-6c7a-76b9-e063-6294a90a9cf5",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=62bd7714-6c7a-76b9-e063-6294a90a9cf5",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 39,
+      "error": ""
+    },
+    "ciprofloxacin": {
+      "drug": "ciprofloxacin",
+      "status": "ok",
+      "generic_name": "ciprofloxacin",
+      "label_type": "Rx",
+      "set_id": "0230000a-7549-4547-bd73-4dd57fae9c6b",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=0230000a-7549-4547-bd73-4dd57fae9c6b",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 12,
+      "error": ""
+    },
+    "cetirizine": {
+      "drug": "cetirizine",
+      "status": "ok",
+      "generic_name": "cetirizine hydrochloride",
+      "label_type": "Rx",
+      "set_id": "573770f6-b76e-f6ba-e063-6294a90aa54d",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=573770f6-b76e-f6ba-e063-6294a90aa54d",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 10,
+      "error": ""
+    },
+    "loratadine": {
+      "drug": "loratadine",
+      "status": "ok",
+      "generic_name": "loratadine",
+      "label_type": "Rx",
+      "set_id": "0d74af21-3ef7-418b-a2ef-78737b0af288",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=0d74af21-3ef7-418b-a2ef-78737b0af288",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings"
+      ],
+      "core_sections_missing": [
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "chunks": 3,
+      "error": ""
+    },
+    "diclofenac": {
+      "drug": "diclofenac",
+      "status": "ok",
+      "generic_name": "diclofenac sodium",
+      "label_type": "Rx",
+      "set_id": "31b56330-6870-48b7-a8c4-0639e0766b25",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=31b56330-6870-48b7-a8c4-0639e0766b25",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Boxed Warning",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 55,
+      "error": ""
+    },
+    "warfarin": {
+      "drug": "warfarin",
+      "status": "ok",
+      "generic_name": "warfarin sodium",
+      "label_type": "Rx",
+      "set_id": "694e258d-86bd-440c-870b-a7d27fb1c467",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=694e258d-86bd-440c-870b-a7d27fb1c467",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Boxed Warning",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 40,
+      "error": ""
+    },
+    "insulin glargine": {
+      "drug": "insulin glargine",
+      "status": "ok",
+      "generic_name": "insulin glargine",
+      "label_type": "Rx",
+      "set_id": "d5e07a0c-7e14-4756-9152-9fea485d654a",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=d5e07a0c-7e14-4756-9152-9fea485d654a",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 28,
+      "error": ""
+    },
+    "levothyroxine": {
+      "drug": "levothyroxine",
+      "status": "ok",
+      "generic_name": "levothyroxine sodium",
+      "label_type": "Rx",
+      "set_id": "412fc3f4-d9e0-49c5-b042-a6010aea7e5e",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=412fc3f4-d9e0-49c5-b042-a6010aea7e5e",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Boxed Warning",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 36,
+      "error": ""
+    },
+    "prednisolone": {
+      "drug": "prednisolone",
+      "status": "ok",
+      "generic_name": "prednisolone sodium phosphate",
+      "label_type": "Rx",
+      "set_id": "7262fc84-3db2-4475-8ae4-6bec4477cb81",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=7262fc84-3db2-4475-8ae4-6bec4477cb81",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings",
+        "Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 42,
+      "error": ""
+    },
+    "albuterol": {
+      "drug": "albuterol",
+      "status": "ok",
+      "generic_name": "albuterol sulfate",
+      "label_type": "Rx",
+      "set_id": "081b7bbb-6692-4512-b135-863b73bf30a5",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=081b7bbb-6692-4512-b135-863b73bf30a5",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 24,
+      "error": ""
+    },
+    "ketoprofen": {
+      "drug": "ketoprofen",
+      "status": "ok",
+      "generic_name": "ketoprofen",
+      "label_type": "Rx",
+      "set_id": "4e7bceb6-dcb5-c5e0-e063-6294a90a101e",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=4e7bceb6-dcb5-c5e0-e063-6294a90a101e",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Boxed Warning",
+        "Warnings",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 62,
+      "error": ""
+    },
+    "naproxen": {
+      "drug": "naproxen",
+      "status": "ok",
+      "generic_name": "naproxen",
+      "label_type": "Rx",
+      "set_id": "727913f6-9542-4a2d-9318-4b7ff521bffd",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=727913f6-9542-4a2d-9318-4b7ff521bffd",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Boxed Warning",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 58,
+      "error": ""
+    },
+    "pantoprazole": {
+      "drug": "pantoprazole",
+      "status": "ok",
+      "generic_name": "pantoprazole sodium",
+      "label_type": "Rx",
+      "set_id": "03dea010-4bae-43ab-893e-9bbddb58062d",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=03dea010-4bae-43ab-893e-9bbddb58062d",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 30,
+      "error": ""
+    },
+    "doxycycline": {
+      "drug": "doxycycline",
+      "status": "ok",
+      "generic_name": "doxycycline hyclate",
+      "label_type": "Rx",
+      "set_id": "10b8bf71-4311-41e8-a891-bab8bc86863f",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=10b8bf71-4311-41e8-a891-bab8bc86863f",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings",
+        "Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 32,
+      "error": ""
+    },
+    "fluconazole": {
+      "drug": "fluconazole",
+      "status": "ok",
+      "generic_name": "fluconazole",
+      "label_type": "Rx",
+      "set_id": "62bd55be-3b18-6c15-e063-6394a90a0cd6",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=62bd55be-3b18-6c15-e063-6394a90a0cd6",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings",
+        "Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 84,
+      "error": ""
+    },
+    "metronidazole": {
+      "drug": "metronidazole",
+      "status": "ok",
+      "generic_name": "metronidazole",
+      "label_type": "Rx",
+      "set_id": "60689b96-cb58-925a-e053-2a91aa0a32a3",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=60689b96-cb58-925a-e053-2a91aa0a32a3",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Boxed Warning",
+        "Warnings",
+        "Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 33,
+      "error": ""
+    },
+    "donepezil": {
+      "drug": "donepezil",
+      "status": "ok",
+      "generic_name": "donepezil hydrochloride",
+      "label_type": "Rx",
+      "set_id": "41c095b6-acd9-4627-a813-bbca7ecafee5",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=41c095b6-acd9-4627-a813-bbca7ecafee5",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 19,
+      "error": ""
+    },
+    "memantine": {
+      "drug": "memantine",
+      "status": "ok",
+      "generic_name": "memantine hydrochloride",
+      "label_type": "Rx",
+      "set_id": "0e6977ef-6a0a-4bd9-b500-6ceb15abbd5e",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=0e6977ef-6a0a-4bd9-b500-6ceb15abbd5e",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 11,
+      "error": ""
+    },
+    "rivastigmine": {
+      "drug": "rivastigmine",
+      "status": "ok",
+      "generic_name": "rivastigmine tartrate",
+      "label_type": "Rx",
+      "set_id": "39aadc39-0f4f-44f7-88de-83a0ea2ac332",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=39aadc39-0f4f-44f7-88de-83a0ea2ac332",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 29,
+      "error": ""
+    },
+    "galantamine": {
+      "drug": "galantamine",
+      "status": "ok",
+      "generic_name": "galantamine",
+      "label_type": "Rx",
+      "set_id": "56f365e5-0a23-4f69-e054-00144ff8d46c",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=56f365e5-0a23-4f69-e054-00144ff8d46c",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 22,
+      "error": ""
+    },
+    "bisoprolol": {
+      "drug": "bisoprolol",
+      "status": "ok",
+      "generic_name": "bisoprolol fumarate",
+      "label_type": "Rx",
+      "set_id": "df37d337-9978-0c31-e053-2a95a90a3258",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=df37d337-9978-0c31-e053-2a95a90a3258",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings",
+        "Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 25,
+      "error": ""
+    },
+    "clopidogrel": {
+      "drug": "clopidogrel",
+      "status": "ok",
+      "generic_name": "clopidogrel bisulfate",
+      "label_type": "Rx",
+      "set_id": "edae8df1-caf9-ff72-1304-5ae8b355f8e7",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=edae8df1-caf9-ff72-1304-5ae8b355f8e7",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Boxed Warning",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 23,
+      "error": ""
+    },
+    "furosemide": {
+      "drug": "furosemide",
+      "status": "ok",
+      "generic_name": "furosemide",
+      "label_type": "Rx",
+      "set_id": "7ecaa5af-d186-4380-b105-e7e528f75cc7",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=7ecaa5af-d186-4380-b105-e7e528f75cc7",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Boxed Warning",
+        "Warnings",
+        "Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 32,
+      "error": ""
+    },
+    "simvastatin": {
+      "drug": "simvastatin",
+      "status": "ok",
+      "generic_name": "simvastatin",
+      "label_type": "Rx",
+      "set_id": "472f9334-6ee9-4dc1-b48d-9d74bad7e712",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=472f9334-6ee9-4dc1-b48d-9d74bad7e712",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 34,
+      "error": ""
+    },
+    "rosuvastatin": {
+      "drug": "rosuvastatin",
+      "status": "ok",
+      "generic_name": "rosuvastatin calcium",
+      "label_type": "Rx",
+      "set_id": "1c97c9da-687b-47c1-9b9e-61f9a37bb9c4",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=1c97c9da-687b-47c1-9b9e-61f9a37bb9c4",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 38,
+      "error": ""
+    },
+    "gabapentin": {
+      "drug": "gabapentin",
+      "status": "ok",
+      "generic_name": "gabapentin",
+      "label_type": "Rx",
+      "set_id": "310ce005-5a24-489a-b23c-d42ab6a3bfed",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=310ce005-5a24-489a-b23c-d42ab6a3bfed",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 38,
+      "error": ""
+    },
+    "pregabalin": {
+      "drug": "pregabalin",
+      "status": "ok",
+      "generic_name": "pregabalin",
+      "label_type": "Rx",
+      "set_id": "25345672-1368-4e3a-95b2-ca45fe120294",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=25345672-1368-4e3a-95b2-ca45fe120294",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings and Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 65,
+      "error": ""
+    },
+    "melatonin": {
+      "drug": "melatonin",
+      "status": "ok",
+      "generic_name": "aldesleukin - everlasting extract - fomitopsis pinicola fruiting body - interferon gamma-1b - melatonin - metenkefalin - reishi - serotonin - soybean - sus scrofa blood - sus scrofa small intestine mucosa lymph follicle - sus scrofa spleen -",
+      "label_type": "OTC",
+      "set_id": "53e741c4-8897-71f3-e063-6394a90a751d",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=53e741c4-8897-71f3-e063-6394a90a751d",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings",
+        "Purpose (OTC label)",
+        "Pregnancy or Breast-Feeding (OTC label)"
+      ],
+      "core_sections_missing": [
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "chunks": 4,
+      "error": ""
+    },
+    "vitamin d": {
+      "drug": "vitamin d",
+      "status": "ok",
+      "generic_name": "vitamin d",
+      "label_type": "Rx",
+      "set_id": "84647b52-3c4c-31bb-e053-2991aa0a8a7e",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=84647b52-3c4c-31bb-e053-2991aa0a8a7e",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings",
+        "Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Contraindications"
+      ],
+      "core_sections_missing": [
+        "Drug Interactions"
+      ],
+      "chunks": 9,
+      "error": ""
+    },
+    "folic acid": {
+      "drug": "folic acid",
+      "status": "ok",
+      "generic_name": "folic acid",
+      "label_type": "Rx",
+      "set_id": "a4fd896d-0a44-4e53-bbb0-d716765e58b1",
+      "source_url": "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=a4fd896d-0a44-4e53-bbb0-d716765e58b1",
+      "sections": [
+        "Indications and Usage",
+        "Dosage and Administration",
+        "Warnings",
+        "Precautions",
+        "Adverse Reactions (Side Effects)",
+        "Drug Interactions",
+        "Contraindications"
+      ],
+      "core_sections_missing": [],
+      "chunks": 12,
+      "error": ""
+    }
+  }
+}

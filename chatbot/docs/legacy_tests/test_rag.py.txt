@@ -1,0 +1,644 @@
+"""Tests for the RAG pipeline (rag_pipeline.py).
+
+Offline tests use a small in-test Chroma store with keyword embeddings and a
+recording fake LLM, so they check exactly which chunks reach the model.
+Tests marked `ollama` run against the real knowledge base and llama3.2.
+"""
+
+from __future__ import annotations
+
+import httpx
+import ollama
+import pytest
+import requests
+from langchain_core.documents import Document
+
+import config
+import ingest_drugs as ing
+import health
+import llm_services
+import rag_pipeline as rp
+from errors import EmptyKnowledgeBaseError, InvalidQuestionError, ModelNotFoundError, OllamaConnectionError
+from fakes import KeywordEmbeddings, RecordingChatModel
+from llm_services import PrefixedEmbeddings, open_vector_store, release_vector_stores
+
+# --------------------------------------------------------------------------- fake knowledge base
+
+LABELS = {
+    ("metformin", "Rx"): {
+        "indications_and_usage": "Metformin is indicated as an adjunct to diet and exercise to improve "
+                                 "glycemic control in adults with type 2 diabetes mellitus.",
+        "adverse_reactions": "The most common adverse reactions (side effects) of metformin are diarrhea, "
+                             "nausea, vomiting and flatulence.",
+        "warnings_and_cautions": "Warnings: lactic acidosis, vitamin B12 deficiency, hypoglycemia with insulin.",
+        "contraindications": "Metformin is contraindicated in severe renal impairment and metabolic acidosis.",
+        "drug_interactions": "Interactions: carbonic anhydrase inhibitors such as topiramate increase the "
+                             "risk of lactic acidosis with metformin.",
+        "dosage_and_administration": "Starting dose of metformin is 500 mg orally twice daily with meals.",
+    },
+    ("ibuprofen", "Rx"): {
+        "indications_and_usage": "Ibuprofen is indicated for relief of mild to moderate pain and arthritis.",
+        "adverse_reactions": "Side effects of ibuprofen: nausea, epigastric pain, heartburn, dizziness, rash.",
+        # Deliberate trap: mentions aspirin and contraindications.
+        "contraindications": "Contraindications: ibuprofen is contraindicated in patients with known "
+                             "hypersensitivity to aspirin or other NSAIDs, and with aspirin triad asthma.",
+        "drug_interactions": "Interactions: ibuprofen with warfarin or other anticoagulants increases "
+                             "serious gastrointestinal bleeding.",
+    },
+    ("warfarin", "Rx"): {
+        "indications_and_usage": "Warfarin is indicated for prophylaxis and treatment of venous thrombosis.",
+        "drug_interactions": "Warfarin interactions: NSAIDs such as ibuprofen and aspirin increase bleeding risk.",
+        "boxed_warning": "Warfarin can cause major or fatal bleeding.",
+    },
+    ("atorvastatin", "Rx"): {
+        "indications_and_usage": "Atorvastatin is a statin used to reduce LDL cholesterol.",
+        "warnings_and_cautions": "Warnings for atorvastatin: myopathy, rhabdomyolysis, liver enzyme abnormalities.",
+        "adverse_reactions": "Atorvastatin side effects: nasopharyngitis, arthralgia, diarrhea.",
+        "contraindications": "Atorvastatin is contraindicated in acute liver failure.",
+    },
+    ("aspirin", "OTC"): {
+        "indications_and_usage": "Uses: temporarily relieves minor aches and pains.",
+        "warnings": "Reye's syndrome warning. Allergy alert. Stomach bleeding warning for aspirin.",
+        "do_not_use": "Do not use if you are allergic to aspirin or to any other pain reliever.",
+        "stop_use": "Stop use and ask a doctor if an allergic reaction occurs or ringing in the ears.",
+        "ask_doctor_or_pharmacist": "Ask a doctor or pharmacist before use if you are taking a "
+                                    "prescription drug for gout, diabetes or arthritis.",
+        "dosage_and_administration": "Directions: drink a full glass of water with each dose of aspirin.",
+    },
+    ("loratadine", "Rx"): {
+        "indications_and_usage": "Loratadine relieves allergy symptoms such as sneezing and runny nose.",
+        "dosage_and_administration": "Loratadine dose: one 10 mg tablet daily.",
+        "warnings": "Loratadine warnings: use with caution in liver disease.",
+    },
+}
+
+
+def build_docs() -> list[Document]:
+    docs = []
+    for (drug, label_type), sections in LABELS.items():
+        titles = dict(config.RX_SECTIONS, **config.OTC_SECTIONS)
+        for fld, text in sections.items():
+            docs.append(Document(page_content=text, metadata={
+                "drug": drug, "generic_name": drug, "brands": drug.title(), "section": titles[fld],
+                "section_field": fld, "label_type": label_type, "set_id": f"{drug}-set",
+                "effective_time": "20240101",
+                "source": config.DAILYMED_SETID_URL.format(set_id=f"{drug}-set"),
+                "openfda_url": config.OPENFDA_URL,
+            }))
+    return ing.chunk_documents(docs, chunk_size=500, chunk_overlap=50, min_chars=10)
+
+
+@pytest.fixture(scope="module")
+def store(tmp_path_factory):
+    db_dir = tmp_path_factory.mktemp("kb")
+    kb = open_vector_store(db_dir, KeywordEmbeddings(), create=True)
+    kb.add_documents(build_docs())
+    yield kb
+    release_vector_stores()
+
+
+@pytest.fixture
+def llm():
+    return RecordingChatModel()
+
+
+@pytest.fixture
+def pipeline(store, llm):
+    return rp.RAGPipeline(store=store, llm=llm, threshold=0.25, filtered_threshold=0.05)
+
+
+def drugs_in_prompt(prompt: str) -> set[str]:
+    """Drugs whose excerpts were sent to the LLM (from the '[n] drug | section' lines)."""
+    import re
+    return set(re.findall(r"^\[\d+\] ([a-z ]+) \|", prompt, flags=re.MULTILINE))
+
+
+def retrieved_fields(resp) -> set[str]:
+    return {d.metadata["section_field"] for d, _ in resp.retrieved}
+
+
+# --------------------------------------------------------------------------- general questions
+
+
+def test_general_question_answered_with_sources(pipeline, llm):
+    resp = pipeline.answer("What is Metformin used for?")
+    assert resp.status == rp.ANSWERED
+    assert resp.drugs == ["metformin"]
+    assert retrieved_fields(resp) == {"indications_and_usage"}
+    assert [s.title for s in resp.sources] == ["Metformin - Indications and Usage"]
+    assert resp.sources[0].url.endswith("setid=metformin-set")
+    assert drugs_in_prompt(llm.calls[0]) == {"metformin"}
+    assert "Only discuss these medication(s): metformin" in llm.calls[0]
+
+
+def test_side_effects_retrieval_uses_adverse_reactions_only(pipeline):
+    resp = pipeline.answer("What are the side effects of Ibuprofen?")
+    assert resp.status == rp.ANSWERED
+    assert {d.metadata["drug"] for d, _ in resp.retrieved} == {"ibuprofen"}
+    assert retrieved_fields(resp) == {"adverse_reactions"}
+
+
+def test_warning_retrieval_uses_warning_sections(pipeline):
+    resp = pipeline.answer("What are the warnings for Atorvastatin?")
+    assert resp.status == rp.ANSWERED
+    assert {d.metadata["drug"] for d, _ in resp.retrieved} == {"atorvastatin"}
+    assert retrieved_fields(resp) <= {"warnings_and_cautions", "warnings", "boxed_warning", "precautions"}
+
+
+def test_question_without_drug_name_searches_all_drugs(pipeline):
+    resp = pipeline.answer("Which medicine relieves allergy symptoms like sneezing?")
+    assert resp.status == rp.ANSWERED
+    assert "loratadine" in resp.drugs
+
+
+def test_general_question_drops_chunks_far_below_the_best_match(store, monkeypatch):
+    pipe = rp.RAGPipeline(store=store, llm=RecordingChatModel(), threshold=0.25, filtered_threshold=0.05)
+    docs = {d.metadata["drug"]: d for d in build_docs()}
+    fake = [(docs["loratadine"], 0.79), (docs["metformin"], 0.75), (docs["omeprazole" if "omeprazole" in docs
+            else "warfarin"], 0.69)]
+    monkeypatch.setattr(pipe, "retrieve", lambda *a, **k: fake)
+    resp = pipe.answer("Which medicine relieves sneezing?")
+    assert {d.metadata["drug"] for d, _ in resp.retrieved} == {"loratadine", "metformin"}  # 0.10 behind: dropped
+
+
+def test_interaction_question_with_two_drugs(pipeline, llm):
+    resp = pipeline.answer("Can I take ibuprofen with warfarin?")
+    assert resp.status == rp.ANSWERED
+    assert {d.metadata["drug"] for d, _ in resp.retrieved} == {"ibuprofen", "warfarin"}
+    assert retrieved_fields(resp) == {"drug_interactions"}
+    assert drugs_in_prompt(llm.calls[0]) == {"ibuprofen", "warfarin"}
+
+
+def test_brand_name_and_typo_are_resolved(pipeline):
+    assert pipeline.answer("What is Glucophage used for?").drugs == ["metformin"]
+    resp = pipeline.answer("What are the side effects of metfromin?")
+    assert resp.drugs == ["metformin"]
+    assert 'Interpreted "metfromin" as **metformin**' in resp.answer
+
+
+# --------------------------------------------------------------------------- wrong-drug retrieval
+
+
+def test_wrong_drug_chunk_would_win_without_filter(pipeline):
+    """Shows the trap is real: unfiltered search ranks ibuprofen first."""
+    top_doc, _ = pipeline.retrieve("What are the contraindications of aspirin?", k=1)[0]
+    assert top_doc.metadata["drug"] == "ibuprofen"
+
+
+def test_named_drug_never_gets_another_drugs_documents(pipeline, llm):
+    resp = pipeline.answer("What are the contraindications of Aspirin?")
+    assert {d.metadata["drug"] for d, _ in resp.retrieved} == {"aspirin"}
+    assert drugs_in_prompt(llm.calls[0]) == {"aspirin"}
+    assert "ibuprofen" not in {s.drug for s in resp.sources}
+
+
+@pytest.mark.parametrize("question, drug", [
+    ("What are the side effects of metformin?", "metformin"),
+    ("What does the drug label say about warfarin interactions?", "warfarin"),
+    ("Who should not take atorvastatin?", "atorvastatin"),
+    ("How should loratadine be taken?", "loratadine"),
+])
+def test_retrieval_is_restricted_to_the_named_drug(pipeline, question, drug):
+    resp = pipeline.answer(question)
+    assert {d.metadata["drug"] for d, _ in resp.retrieved} == {drug}
+
+
+# --------------------------------------------------------------------------- unsupported drugs
+
+
+@pytest.mark.parametrize("question, name", [
+    ("What is simvastatin used for?", "Simvastatin"),          # lexicon
+    ("What are the side effects of zolpidem?", "Zolpidem"),    # lexicon
+    ("Tell me about tenoprazole", "Tenoprazole"),              # drug-like suffix
+    ("What are the side effects of xyzzamab?", "Xyzzamab"),    # suffix
+    ("What are the warnings for flurbonex?", "Flurbonex"),     # unknown word in a drug slot
+])
+def test_unsupported_drug_is_refused_without_substitution(pipeline, llm, question, name):
+    resp = pipeline.answer(question)
+    assert resp.status == rp.UNSUPPORTED_DRUG
+    assert f"**{name}** is not currently supported" in resp.answer
+    assert "won't substitute" in resp.answer
+    assert resp.sources == [] and resp.retrieved == []
+    assert llm.calls == []  # the LLM is never asked
+
+
+def test_supported_and_unsupported_drug_answers_only_supported(pipeline, llm):
+    resp = pipeline.answer("What are the side effects of metformin and simvastatin?")
+    assert resp.status == rp.ANSWERED
+    assert "**Simvastatin** is not currently supported" in resp.answer
+    assert {d.metadata["drug"] for d, _ in resp.retrieved} == {"metformin"}
+    assert drugs_in_prompt(llm.calls[0]) == {"metformin"}
+
+
+# --------------------------------------------------------------------------- missing sections
+
+
+def test_missing_section_without_alternative_is_reported_without_llm(pipeline, llm):
+    resp = pipeline.answer("What are the drug interactions of loratadine?")
+    assert resp.status == rp.SECTION_MISSING
+    assert "does not include a **Drug Interactions** section" in resp.answer
+    assert "unavailable" in resp.answer and "Available sections:" in resp.answer
+    assert llm.calls == []
+
+
+def test_aspirin_uses_do_not_use_without_calling_it_contraindications(store):
+    llm = RecordingChatModel(responses=[
+        "Here are the contraindications of aspirin:\n"
+        "- Do not use if you are allergic to aspirin [1]\n"
+        "- These contraindications apply to adults [1]"])
+    pipe = rp.RAGPipeline(store=store, llm=llm, threshold=0.25, filtered_threshold=0.05)
+    resp = pipe.answer("What are the contraindications of aspirin?")
+
+    assert resp.status == rp.ANSWERED
+    assert retrieved_fields(resp) == {"do_not_use"}
+    assert "does not include a **Contraindications** section" in resp.answer
+    assert "it is not a Contraindications section" in resp.answer
+    body = resp.answer.split('section says:**', 1)[1]
+    assert 'related "Do Not Use (OTC label)" section says' in resp.answer
+    assert "contraindicat" not in body.lower()           # model's relabelling removed
+    assert "Do not use if you are allergic to aspirin" in body
+    # The model is asked to summarise the related section, not "contraindications".
+    assert 'Summarise what the "Do Not Use (OTC label)" section' in llm.calls[0]
+    assert [s.section for s in resp.sources] == ["Do Not Use (OTC label)"]
+
+
+def test_aspirin_side_effects_use_stop_use_section(pipeline):
+    resp = pipeline.answer("What are the side effects of aspirin?")
+    assert retrieved_fields(resp) == {"stop_use"}
+    assert "does not include an **Adverse Reactions (Side Effects)** section" in resp.answer
+
+
+# --------------------------------------------------------------------------- unrelated / not found
+
+
+@pytest.mark.parametrize("question", [
+    "What is the capital of France?",
+    "Give me a recipe for chocolate cake.",
+    "How do I fix a flat bicycle tire?",
+])
+def test_unrelated_question_is_not_answered(pipeline, llm, question):
+    resp = pipeline.answer(question)
+    assert resp.status == rp.NOT_FOUND
+    assert "couldn't find information about this" in resp.answer
+    assert resp.sources == [] and llm.calls == []
+
+
+@pytest.mark.parametrize("question, name", [
+    ("What is Limitless?", "Limitless"),
+    ("what is limitless?", "Limitless"),          # user's casing is tidied, not invented
+    ("Tell me about NZT-48", "NZT-48"),
+    ("What is Zorblaxin pill?", "Zorblaxin"),
+])
+def test_unrecognised_medication_is_named_and_model_not_called(pipeline, llm, question, name):
+    resp = pipeline.answer(question)
+    assert resp.status == rp.NOT_FOUND
+    assert f"I don't recognise **'{name}'** as one of the medications in my knowledge base" in resp.answer
+    assert f"currently covers {len(pipeline.catalog.names)} medications" in resp.answer
+    assert "without a verified source" in resp.answer
+    # Retrieval failed, so llama3.2 must never answer from its own knowledge.
+    assert llm.calls == [] and resp.sources == []
+
+
+@pytest.mark.parametrize("question", [
+    "What is the capital of France?",   # a general phrase, not a name
+    "What is diabetes?",                # a condition word, not a medication name
+    "What is my dose?",
+])
+def test_no_name_is_claimed_for_general_phrases(question):
+    assert rp._unrecognised_name(question) is None
+
+
+@pytest.mark.parametrize("question", ["What is Metformin used for?", "What is metformin?",
+                                      "Tell me about Glucophage"])
+def test_recognised_medication_is_still_answered(pipeline, llm, question):
+    resp = pipeline.answer(question)
+    assert resp.status == rp.ANSWERED
+    assert "don't recognise" not in resp.answer
+    assert resp.sources and len(llm.calls) == 1
+
+
+def test_broad_question_searches_only_the_uses_section(pipeline, llm):
+    resp = pipeline.answer("Tell me about Glucophage")
+    assert retrieved_fields(resp) == {"indications_and_usage"}
+    assert drugs_in_prompt(llm.calls[0]) == {"metformin"}
+
+
+def test_broad_question_asks_the_model_about_uses_and_notes_the_brand(pipeline, llm):
+    resp = pipeline.answer("Tell me about Glucophage")
+    assert "What is metformin and what is it used for, according to its label?" in llm.calls[0]
+    assert "matched your question to **Metformin**" in resp.answer
+
+
+def test_broad_question_by_generic_name_has_no_brand_note(pipeline):
+    assert "matched your question" not in pipeline.answer("What is metformin?").answer
+
+
+def test_brand_name_is_recognised_not_reported_as_unknown(pipeline):
+    resp = pipeline.answer("What is Glucophage?")
+    assert resp.drugs == ["metformin"] and "don't recognise" not in resp.answer
+
+
+def test_llm_saying_not_in_context_gives_fixed_reply(store):
+    llm = RecordingChatModel(responses=[rp.NOT_IN_CONTEXT])
+    pipe = rp.RAGPipeline(store=store, llm=llm, threshold=0.25, filtered_threshold=0.05)
+    resp = pipe.answer("Who invented metformin?")
+    assert resp.status == rp.NOT_FOUND
+    assert "do not answer this question" in resp.answer
+    assert resp.sources == []
+
+
+def test_intro_line_with_sentinel_bullet_counts_as_not_in_context(store):
+    # Real llama3.2 reply that used to leave an empty "* Ibuprofen and metformin:" bullet.
+    reply = ("Here are the interactions between ibuprofen and metformin as stated on their "
+             "respective labels:\n* Ibuprofen and metformin: NOT_IN_CONTEXT")
+    pipe = rp.RAGPipeline(store=store, llm=RecordingChatModel(responses=[reply]),
+                          threshold=0.25, filtered_threshold=0.05)
+    resp = pipe.answer("What do the drug labels say about interactions between ibuprofen and metformin?")
+    assert resp.status == rp.NOT_FOUND and "Ibuprofen and metformin:" not in resp.answer
+
+
+def test_cited_answer_with_stray_sentinel_is_kept(store):
+    reply = "Metformin is used to improve glycemic control [1].\n* NOT_IN_CONTEXT"
+    pipe = rp.RAGPipeline(store=store, llm=RecordingChatModel(responses=[reply]),
+                          threshold=0.25, filtered_threshold=0.05)
+    resp = pipe.answer("What is metformin used for?")
+    assert resp.status == rp.ANSWERED and "glycemic control [1]" in resp.answer
+
+
+def test_uncited_real_answer_with_trailing_sentinel_is_kept(store):
+    # Real llama3.2 reply to "metformin": a full answer without [n], then the sentinel.
+    reply = ("Here are the answers about metformin:\n* **Dosage and Administration:**\n"
+             "  • The recommended starting dose is 500 mg orally twice a day.\n\nNOT_IN_CONTEXT")
+    pipe = rp.RAGPipeline(store=store, llm=RecordingChatModel(responses=[reply]),
+                          threshold=0.25, filtered_threshold=0.05)
+    resp = pipe.answer("What is metformin used for?")
+    assert resp.status == rp.ANSWERED and "500 mg orally twice a day" in resp.answer
+    assert "NOT_IN_CONTEXT" not in resp.answer
+
+
+@pytest.mark.parametrize("reply", ["NOT IN_CONTEXT", "not_in_context.", "NOT-IN-CONTEXT"])
+def test_misspelled_sentinel_is_still_detected(store, reply):
+    pipe = rp.RAGPipeline(store=store, llm=RecordingChatModel(responses=[reply]),
+                          threshold=0.25, filtered_threshold=0.05)
+    assert pipe.answer("Who invented metformin?").status == rp.NOT_FOUND
+
+
+def test_sentinel_appended_to_a_real_answer_is_stripped_not_fatal(store):
+    """Seen in Phase 8: a good answer ending with a stray '* NOT_IN_CONTEXT' bullet."""
+    llm = RecordingChatModel(responses=["* Metformin is indicated for type 2 diabetes [1]\n* NOT_IN_CONTEXT"])
+    pipe = rp.RAGPipeline(store=store, llm=llm, threshold=0.25, filtered_threshold=0.05)
+    resp = pipe.answer("What is metformin used for?")
+    assert resp.status == rp.ANSWERED
+    assert resp.answer == "* Metformin is indicated for type 2 diabetes [1]"
+
+
+def test_unsupported_name_is_removed_from_question_sent_to_llm(pipeline, llm):
+    pipeline.answer("What are the side effects of metformin and simvastatin?")
+    assert "Question: What are the side effects of metformin?" in llm.calls[0]
+    assert "simvastatin" not in llm.calls[0].lower()
+
+
+def test_sources_are_limited_to_cited_excerpts(store, monkeypatch):
+    monkeypatch.setattr(config, "GENERAL_SCORE_MARGIN", 1.0)  # keep several excerpts for this test
+    llm = RecordingChatModel(responses=["Loratadine relieves sneezing [1]."])
+    pipe = rp.RAGPipeline(store=store, llm=llm, threshold=0.0, filtered_threshold=0.0)
+    resp = pipe.answer("Which medicine relieves allergy symptoms like sneezing?")
+    assert len(resp.retrieved) > 1                      # several excerpts were retrieved ...
+    assert len(resp.sources) == 1                       # ... but only the cited one is a source
+    assert resp.sources[0].drug == resp.retrieved[0][0].metadata["drug"]
+
+
+# --------------------------------------------------------------------------- false reassurance guard
+
+
+def test_unverified_reassurance_is_removed(store):
+    """Real failure seen in testing: the model invented 'INR monitoring is not required'."""
+    llm = RecordingChatModel(responses=[
+        "* The risk of serious GI bleeding is higher when both are used [1]\n"
+        "* Monitoring of INR is not required when taking ibuprofen with warfarin. [2]\n"
+        "* It is safe to take them together."])
+    pipe = rp.RAGPipeline(store=store, llm=llm, threshold=0.25, filtered_threshold=0.05)
+    resp = pipe.answer("Can I take ibuprofen with warfarin?")
+    body = "\n".join(ln for ln in resp.answer.splitlines() if not ln.startswith("> ")).strip()  # minus notes
+    assert "not required" not in body and "safe to take" not in body
+    assert body == "* The risk of serious GI bleeding is higher when both are used [1]"  # no stray "[2]"
+    assert "I removed 2 statements that sounded reassuring" in resp.answer
+
+
+def test_reassurance_found_in_label_text_is_kept():
+    text, removed = rp._remove_unsupported_reassurances(
+        "* No dose adjustment is necessary. Dose adjustment is not required in mild impairment. [1]",
+        "In patients with mild renal impairment, dose adjustment is not required.")
+    assert removed == 0 and "not required" in text
+
+
+@pytest.mark.parametrize("sentence", [
+    "You do not need to monitor anything.", "There are no known interactions.", "Aspirin is completely safe.",
+    "These drugs do not interact.", "It can be taken safely with food.", "There is no risk of bleeding.",
+])
+def test_reassurance_patterns(sentence):
+    assert rp._remove_unsupported_reassurances(sentence, "unrelated label text")[1] == 1
+
+
+def test_is_it_safe_interaction_question_is_asked_neutrally(pipeline, llm):
+    pipeline.answer("Is it safe to take ibuprofen with warfarin?")
+    assert "Question: What do the drug labels say about interactions between ibuprofen and warfarin?" \
+        in llm.calls[0]
+
+
+def test_safety_refusal_never_reaches_llm(pipeline, llm):
+    resp = pipeline.answer("Should I double my metformin dose?")
+    assert resp.status == rp.SAFETY_REFUSAL
+    assert "doctor or pharmacist" in resp.answer
+    assert llm.calls == []
+
+
+@pytest.mark.parametrize("bad", ["", "   ", "?!?", "12345", "x" * (config.MAX_QUESTION_CHARS + 1)])
+def test_invalid_questions_raise(pipeline, bad):
+    with pytest.raises(InvalidQuestionError):
+        pipeline.answer(bad)
+
+
+def test_arabic_question_is_translated_and_answered_in_english_by_default(store):
+    llm = RecordingChatModel(responses=["What is metformin used for?", "Metformin is used for ... [1]"])
+    pipe = rp.RAGPipeline(store=store, llm=llm, threshold=0.25, filtered_threshold=0.05)
+    resp = pipe.answer("ما هو استخدام الميتفورمين؟")
+    assert resp.status == rp.ANSWERED and resp.drugs == ["metformin"]
+    assert "Reply in English" in llm.calls[1]
+    assert config.ARABIC_ENGLISH_NOTE in resp.answer          # explains why, in Arabic
+
+
+def test_translation_that_answers_instead_is_retried(store):
+    """llama3.2 sometimes ANSWERS the question instead of translating it."""
+    llm = RecordingChatModel(responses=[
+        "Metformin is used to treat type 2 diabetes.",   # an answer, not a translation -> rejected
+        "What is metformin used for?",                    # retry succeeds
+        "Metformin is indicated for ... [1]"])
+    pipe = rp.RAGPipeline(store=store, llm=llm, threshold=0.25, filtered_threshold=0.05)
+    resp = pipe.answer("ما هو استخدام الميتفورمين؟")
+    assert resp.status == rp.ANSWERED and resp.drugs == ["metformin"]
+    assert "Question: What is metformin used for?" in llm.calls[2]
+
+
+@pytest.mark.parametrize("bad_translations", [
+    ["Metformin treats diabetes.", "It lowers blood sugar."],          # answers, not questions
+    ["ما هو الميتفورمين؟", "الميتفورمين دواء"],                          # still Arabic
+])
+def test_unreliable_translation_is_refused_not_guessed(store, bad_translations):
+    llm = RecordingChatModel(responses=list(bad_translations))
+    pipe = rp.RAGPipeline(store=store, llm=llm, threshold=0.25, filtered_threshold=0.05)
+    with pytest.raises(InvalidQuestionError, match="couldn't translate your Arabic question reliably"):
+        pipe.answer("ما هو استخدام الميتفورمين؟")
+    assert len(llm.calls) == 2  # two attempts, then no answer is generated
+
+
+def test_arabic_answers_can_be_switched_on(store, monkeypatch):
+    monkeypatch.setattr(config, "GENERATE_ARABIC_ANSWERS", True)
+    llm = RecordingChatModel(responses=["What is metformin used for?", "يستخدم الميتفورمين ... [1]"])
+    pipe = rp.RAGPipeline(store=store, llm=llm, threshold=0.25, filtered_threshold=0.05)
+    resp = pipe.answer("ما هو استخدام الميتفورمين؟")
+    assert "Reply in Arabic" in llm.calls[1] and config.ARABIC_ENGLISH_NOTE not in resp.answer
+
+
+# --------------------------------------------------------------------------- empty DB / Ollama errors
+
+
+def test_missing_database_raises(tmp_path, monkeypatch):
+    monkeypatch.setattr(rp, "open_vector_store",
+                        lambda: open_vector_store(tmp_path / "none", KeywordEmbeddings()))
+    with pytest.raises(EmptyKnowledgeBaseError) as err:
+        rp.RAGPipeline(llm=RecordingChatModel())
+    assert err.value.fix == "python ingest_drugs.py"
+
+
+def test_empty_collection_raises(tmp_path):
+    empty = open_vector_store(tmp_path / "empty", KeywordEmbeddings(), create=True)
+    with pytest.raises(EmptyKnowledgeBaseError, match="empty"):
+        rp.RAGPipeline(store=empty, llm=RecordingChatModel())
+
+
+@pytest.mark.parametrize("exc, expected, text", [
+    (httpx.ConnectError("[WinError 10061] connection refused"), OllamaConnectionError, "Lost connection"),
+    (httpx.ReadTimeout("timed out"), OllamaConnectionError, "took too long"),
+    (ollama.ResponseError('model "llama3.2" not found, try pulling it first', 404), ModelNotFoundError,
+     "model is missing"),
+])
+def test_ollama_errors_during_generation_are_translated(store, exc, expected, text):
+    pipe = rp.RAGPipeline(store=store, llm=RecordingChatModel(error=exc), threshold=0.25,
+                          filtered_threshold=0.05)
+    with pytest.raises(expected, match=text):
+        pipe.answer("What is metformin used for?")
+
+
+@pytest.mark.parametrize("exc, expected", [
+    (ConnectionError("Failed to connect to Ollama."), OllamaConnectionError),
+    (ollama.ResponseError("model 'nomic-embed-text' not found", 404), ModelNotFoundError),
+])
+def test_errors_while_embedding_the_question_are_translated(store, monkeypatch, exc, expected):
+    """Found in Phase 8: search-time failures produced a raw traceback."""
+    pipe = rp.RAGPipeline(store=store, llm=RecordingChatModel(), threshold=0.25, filtered_threshold=0.05)
+
+    def broken(*a, **k):
+        raise exc
+    monkeypatch.setattr(pipe.store, "similarity_search_with_relevance_scores", broken)
+    with pytest.raises(expected):
+        pipe.answer("What is metformin used for?")
+
+
+def test_check_ollama_reports_server_down(monkeypatch):
+    def down(*a, **k):
+        raise requests.ConnectionError("refused")
+    monkeypatch.setattr(health.requests, "get", down)
+    with pytest.raises(OllamaConnectionError) as err:
+        llm_services.check_ollama()
+    assert "ollama serve" in err.value.fix
+
+
+def test_check_ollama_reports_missing_model(monkeypatch):
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"models": [{"name": "llama3.2:latest"}]}
+    monkeypatch.setattr(health.requests, "get", lambda *a, **k: Resp())
+    with pytest.raises(ModelNotFoundError) as err:
+        llm_services.check_ollama()
+    assert err.value.fix == "ollama pull nomic-embed-text"
+
+
+def test_prefixed_embeddings_add_nomic_task_prefixes():
+    class Spy(KeywordEmbeddings):
+        seen: list[str] = []
+
+        def embed_documents(self, texts):
+            Spy.seen += texts
+            return super().embed_documents(texts)
+
+        def embed_query(self, text):
+            Spy.seen.append(text)
+            return super().embed_query(text)
+    emb = PrefixedEmbeddings(Spy())
+    emb.embed_documents(["label text"])
+    emb.embed_query("question")
+    assert Spy.seen == ["search_document: label text", "search_query: question"]
+
+
+# --------------------------------------------------------------------------- live (Ollama + real KB)
+
+
+@pytest.fixture(scope="module")
+def live_pipeline():
+    pipe = rp.RAGPipeline()
+    yield pipe
+    release_vector_stores()
+
+
+@pytest.mark.ollama
+def test_live_metformin_uses(live_pipeline):
+    resp = live_pipeline.answer("What is Metformin used for?")
+    assert resp.status == rp.ANSWERED
+    assert {s.drug for s in resp.sources} == {"metformin"}
+    assert "diabetes" in resp.answer.lower()
+
+
+@pytest.mark.ollama
+def test_live_ibuprofen_side_effects(live_pipeline):
+    resp = live_pipeline.answer("What are the side effects of Ibuprofen?")
+    assert resp.status == rp.ANSWERED
+    assert {(s.drug, s.section) for s in resp.sources} == {("ibuprofen", "Adverse Reactions (Side Effects)")}
+
+
+@pytest.mark.ollama
+def test_live_atorvastatin_warnings(live_pipeline):
+    resp = live_pipeline.answer("What are the warnings for Atorvastatin?")
+    assert resp.status == rp.ANSWERED
+    assert {s.drug for s in resp.sources} == {"atorvastatin"}
+
+
+@pytest.mark.ollama
+def test_live_aspirin_contraindications_uses_do_not_use(live_pipeline):
+    resp = live_pipeline.answer("What are the contraindications of Aspirin?")
+    assert resp.status == rp.ANSWERED
+    assert {s.section for s in resp.sources} == {"Do Not Use (OTC label)"}
+    assert "contraindicat" not in resp.answer.split("section says:**", 1)[1].lower()
+
+
+@pytest.mark.ollama
+def test_live_unsupported_and_unrelated(live_pipeline):
+    assert live_pipeline.answer("What is simvastatin used for?").status == rp.UNSUPPORTED_DRUG
+    assert live_pipeline.answer("What is the capital of France?").status == rp.NOT_FOUND
+
+
+@pytest.mark.ollama
+def test_live_loratadine_missing_interactions(live_pipeline):
+    assert live_pipeline.answer("What are the drug interactions of loratadine?").status == rp.SECTION_MISSING
+
+
+def test_filler_preamble_is_removed_but_real_text_kept():
+    from rag_pipeline import _strip_preamble
+    assert _strip_preamble("Here is the answer:\n\n* Point one [1]") == "* Point one [1]"
+    assert _strip_preamble("Here's my response based on the label:\n- A [1]") == "- A [1]"
+    # Not a filler line: left untouched.
+    kept = "Here is what the label says about bleeding [1]."
+    assert _strip_preamble(kept) == kept
