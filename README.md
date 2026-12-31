@@ -24,7 +24,7 @@ doctor or pharmacist.**
 | `frontend/` | The Flutter app, in Arabic and English. A copy of the team's Flutter repository |
 | `chatbot/` | Answers general medicine questions from official US drug labels. Being connected to the app |
 | `alembic/`, `db/` | Database changes and the sample medicine catalog |
-| `scripts/` | Test bottles, a bottle simulator, a load test |
+| `scripts/` | Test bottles, demo data, a bottle simulator, a load test |
 | `tests/` | Tests of the server and the pill counter |
 
 ## What works, and what is not proven yet
@@ -52,6 +52,7 @@ psql -U postgres -c "CREATE DATABASE medicue;"
 psql -U postgres -c "CREATE DATABASE medicue_test;"
 alembic upgrade head             # again after every git pull
 python -m scripts.seed           # medicines and test bottles; prints each secret and pairing code once
+python -m scripts.demo_data --yes   # optional: an invented patient and caregiver with two weeks of doses
 ```
 
 Then use three windows:
