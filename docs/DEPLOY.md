@@ -26,10 +26,10 @@ Words in `<...>` are for you to replace, without the `<` and `>`.
 | Sleeps when nobody uses it | no | yes (section 6) |
 | Choose the region | yes | no |
 
-**When to start: about two weeks before the discussion.** The 30 days begin when you create the account, not when you
-deploy, so don't even log in earlier. Two weeks leave time to fix problems, and the discussion is still inside the 30
-days. If it is less than two weeks away, start today. Railway allows
-[one account for each person](https://docs.railway.com/access/accounts), so a second trial is not a plan B.
+**When to start: two to three weeks before the discussion.** The 30 days begin when you create the account, not when you
+deploy, so be ready to continue on the same day. That leaves time to fix problems, and the discussion is still inside the 30
+days. Railway allows [one account for each person](https://docs.railway.com/access/accounts), so a second trial is not a
+plan B.
 
 **Are $5 enough for a month? By our measurement yes.** Railway takes
 [$10 a month for 1 GB of memory and $20 for one processor](https://docs.railway.com/pricing/plans), by the minute:
@@ -61,7 +61,7 @@ Usage page in the browser. Building is free. Supabase stays on its free plan: $0
 4. **Get a clean copy of the code** in a new folder:
 
    ```powershell
-   git clone -c core.autocrlf=false --branch main https://github.com/omar230105409/medicue_backend.git G:\medicue-railway
+   git clone -c core.autocrlf=false --branch main https://github.com/omar230105409/medicue.git G:\medicue-railway
    cd G:\medicue-railway
    ```
 
