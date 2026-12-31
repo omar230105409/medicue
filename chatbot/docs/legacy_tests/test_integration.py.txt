@@ -1,0 +1,78 @@
+"""End-to-end integration tests: real knowledge base, real llama3.2 + nomic-embed-text,
+real sample patient file, through both front ends. All need Ollama (marked `ollama`)."""
+
+from __future__ import annotations
+
+import pytest
+import streamlit as st
+from streamlit.testing.v1 import AppTest
+
+import chatbot_demo as cli
+import config
+import rag_pipeline as rp
+from llm_services import collection_count, release_vector_stores
+from medical_assistant import MediAssistant
+from question_router import GENERAL, MIXED, PATIENT
+
+pytestmark = pytest.mark.ollama
+
+
+@pytest.fixture(scope="module")
+def assistant():
+    a = MediAssistant()
+    yield a
+    release_vector_stores()
+
+
+def test_all_components_are_connected(assistant):
+    # Patient database: the bundled sample file.
+    assert assistant.patient.profile()["name"] == "Ahmed"
+    # Knowledge base: the real Chroma collection, read through the RAG pipeline.
+    rag = assistant.rag
+    assert collection_count(rag.store) > 500
+    assert set(config.DRUGS) <= set(rag.catalog.names)
+    # The router now recognises drugs from the real knowledge base.
+    assert assistant.router.catalog is rag.catalog
+
+
+@pytest.mark.parametrize("question, route", [
+    ("What are the warnings for Atorvastatin?", GENERAL),
+    ("How many medications are in my profile?", PATIENT),
+    ("Does ibuprofen interact with any of my medications?", MIXED),
+])
+def test_every_route_end_to_end(assistant, question, route):
+    r = assistant.ask(question)
+    assert r.route == route and r.status in (rp.ANSWERED, rp.NOT_FOUND)
+
+
+def test_arabic_general_question_is_translated_and_answered(assistant):
+    r = assistant.ask("ما هي استخدامات الميتفورمين؟")   # "What are the uses of metformin?"
+    assert r.route == GENERAL and r.status == rp.ANSWERED
+    assert {s.drug for s in r.sources} == {"metformin"}
+    assert config.ARABIC_ENGLISH_NOTE in r.answer            # answered in English, with a note
+    assert "diabetes" in r.answer.lower()
+
+
+def test_arabic_patient_question(assistant):
+    r = assistant.ask("ما هي أدويتي؟")                 # "What are my medications?"
+    assert r.route == PATIENT and "Metformin" in r.answer
+
+
+def test_cli_one_shot_with_real_stack(capsys):
+    assert cli.main(["What is omeprazole used for?"]) == 0
+    out = capsys.readouterr().out
+    assert "[📚 FDA drug labels]" in out and "Omeprazole - Indications and Usage" in out
+
+
+def test_web_ui_with_real_stack():
+    st.cache_resource.clear()
+    st.cache_data.clear()
+    at = AppTest.from_file("../chatbot_ui.py", default_timeout=180)
+    at.run()
+    assert not at.exception
+    at.chat_input[0].set_value("Can I take ibuprofen with my metformin?").run()
+    assert not at.exception
+    text = "\n".join(m.value for m in at.markdown)
+    assert "🔀 Profile + FDA labels · interaction check" in text
+    assert "From your patient profile" in text and "From the FDA drug labels" in text
+    st.cache_resource.clear()

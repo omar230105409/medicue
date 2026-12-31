@@ -1,0 +1,384 @@
+"""Tests for the assistant orchestrator (medical_assistant.py).
+
+Offline: fake knowledge base (from test_rag) + fake LLM + fictional patients
+(from test_patient_database). Tests marked `ollama` use the real system.
+"""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+
+import patient_database as pdb
+import rag_pipeline as rp
+from errors import OllamaConnectionError
+from fakes import KeywordEmbeddings, RecordingChatModel
+from llm_services import open_vector_store, release_vector_stores
+from medical_assistant import CLARIFY_TEXT, ERROR, MediAssistant
+from question_router import CLARIFY, INTERACTION, LABEL_INFO, MIXED, PATIENT, PRESCRIBED_VS_LABEL
+from test_patient_database import TEST_DATA
+from test_rag import build_docs
+
+
+@pytest.fixture(scope="module")
+def store(tmp_path_factory):
+    kb = open_vector_store(tmp_path_factory.mktemp("kb"), KeywordEmbeddings(), create=True)
+    kb.add_documents(build_docs())
+    yield kb
+    release_vector_stores()
+
+
+@pytest.fixture
+def db():
+    return pdb.PatientDatabase.from_dict(TEST_DATA)
+
+
+@pytest.fixture
+def llm():
+    return RecordingChatModel()
+
+
+def make(store, llm, db, patient_id="P001"):
+    rag = rp.RAGPipeline(store=store, llm=llm, threshold=0.25, filtered_threshold=0.05)
+    return MediAssistant(patient_session=db.session(patient_id), rag=rag)
+
+
+@pytest.fixture
+def ahmed(store, llm, db):
+    return make(store, llm, db)
+
+
+def prompt_drugs(prompt: str) -> set[str]:
+    return set(re.findall(r"^\[\d+\] ([a-z ]+) \|", prompt, flags=re.MULTILINE))
+
+
+SARA_SECRETS = ["Sara", "5 mg, Once daily", "Levothyroxine", "50 mcg", "6:30 AM"]
+
+
+# --------------------------------------------------------------------------- simple routes
+
+
+def test_general_question_uses_only_the_knowledge_base(ahmed):
+    r = ahmed.ask("What is Metformin used for?")
+    assert r.route == "general" and r.status == rp.ANSWERED
+    assert r.used_knowledge_base and not r.used_patient_db and r.steps == ["knowledge_base"]
+    assert "Ahmed" not in r.answer and "500 mg" not in r.answer  # no patient data in general answers
+
+
+def test_patient_question_uses_only_the_patient_db_and_no_model(ahmed, llm):
+    r = ahmed.ask("What medications am I taking?")
+    assert r.route == PATIENT and r.steps == ["patient_db"]
+    assert "**Metformin**: 500 mg" in r.answer
+    assert llm.calls == []
+
+
+# --------------------------------------------------------------------------- mixed: interactions
+
+
+def test_mixed_reads_patient_record_first_then_checks_interactions(ahmed, llm):
+    r = ahmed.ask("Can I take ibuprofen with my metformin?")
+    assert (r.route, r.mode) == (MIXED, INTERACTION)
+    assert r.steps == ["patient_db", "knowledge_base:Ibuprofen + Metformin"]       # order matters
+    assert r.answer.index("From your patient profile") < r.answer.index("From the FDA drug labels")
+    assert "- **Metformin**: 500 mg, Twice daily ← mentioned in your question" in r.answer
+    assert prompt_drugs(llm.calls[0]) <= {"ibuprofen", "metformin"}
+    assert "not a personal medical assessment" in r.answer
+
+
+def test_drug_called_mine_but_not_in_profile_is_not_assumed(ahmed, llm):
+    r = ahmed.ask("I take warfarin. Can I take ibuprofen?")
+    assert "**Warfarin** as one of your medications, but it is **not in your medication profile**" in r.answer
+    assert "← mentioned" not in r.answer                      # nothing marked as the patient's
+    headings = [s.split(":", 1)[1] for s in r.steps[1:]]
+    # In the fake KB atorvastatin has no Drug Interactions section: its related section is
+    # shown once, and "Ibuprofen + Atorvastatin" searches the ibuprofen label for atorvastatin.
+    assert headings == [
+        "Atorvastatin: related label information (its label has no Drug Interactions section)",
+        "Ibuprofen + Metformin", "Ibuprofen + Atorvastatin",   # checked against the REAL profile
+        "Ibuprofen + Warfarin (general label information; Warfarin is not in your profile)",
+    ]
+
+
+def test_patient_isolation_in_mixed_questions(ahmed):
+    """Sara takes warfarin; Ahmed asking about 'my warfarin' must not see her record."""
+    r = ahmed.ask("Can I take ibuprofen with my warfarin?")
+    assert "not in your medication profile" in r.answer
+    for secret in SARA_SECRETS:
+        assert secret not in r.answer
+
+
+def test_check_against_all_recorded_medications(ahmed):
+    r = ahmed.ask("Does ibuprofen interact with any of my medications?")
+    assert r.steps == ["patient_db", "knowledge_base:Atorvastatin: related label information (its label has no Drug Interactions section)",
+                       "knowledge_base:Ibuprofen + Metformin", "knowledge_base:Ibuprofen + Atorvastatin"]
+
+
+def test_interactions_among_recorded_medications(ahmed):
+    r = ahmed.ask("Do my medications interact with each other?")
+    assert r.steps == ["patient_db", "knowledge_base:Atorvastatin: related label information (its label has no Drug Interactions section)",
+                       "knowledge_base:Metformin + Atorvastatin"]
+
+
+def test_no_mention_in_labels_is_not_called_safe(store, db):
+    llm = RecordingChatModel(responses=[rp.NOT_IN_CONTEXT])
+    r = make(store, llm, db).ask("Can I take ibuprofen with my metformin?")
+    assert "do not mention an interaction between them" in r.answer
+    assert "**This does not mean the combination is safe**" in r.answer
+
+
+def test_unsupported_new_drug_is_not_checked(ahmed, llm):
+    r = ahmed.ask("Can I take simvastatin with my metformin?")
+    assert "**Simvastatin** is not in MediAssist's drug knowledge base" in r.answer
+    assert r.steps == ["patient_db"] and llm.calls == []
+
+
+def test_patient_without_medications(store, llm, db):
+    r = make(store, llm, db, "P004").ask("Does ibuprofen interact with my medications?")
+    assert "no medications recorded" in r.answer
+    assert r.steps == ["patient_db"] and r.status == "data_missing" and llm.calls == []
+
+
+def test_personal_safety_question_checks_recorded_medications(ahmed):
+    r = ahmed.ask("Is ibuprofen safe for me?")
+    assert (r.route, r.mode) == (MIXED, INTERACTION)
+    assert len(r.steps) == 4  # profile + atorvastatin's related section + ibuprofen vs each medication
+
+
+def test_drug_without_interactions_section_is_looked_up_once(ahmed, llm):
+    """Aspirin-style case: atorvastatin (fake KB) has no Drug Interactions section."""
+    r = ahmed.ask("Does ibuprofen interact with any of my medications?")
+    assert sum("Atorvastatin: related label information" in s for s in r.steps) == 1
+    # The pair look-up searches ONLY the ibuprofen label for mentions of atorvastatin.
+    pair_prompt = next(c for c in llm.calls if "interactions with atorvastatin" in c)
+    assert prompt_drugs(pair_prompt) == {"ibuprofen"}
+    assert "Only discuss these medication(s): ibuprofen" in pair_prompt
+
+
+def test_restricted_pair_with_no_mention_names_the_label_checked(store, db):
+    # Atorvastatin's "related section" look-up reports the missing section without a model
+    # call, so the two replies go to the two pair look-ups.
+    llm = RecordingChatModel(responses=[rp.NOT_IN_CONTEXT, rp.NOT_IN_CONTEXT])
+    r = make(store, llm, db).ask("Does ibuprofen interact with any of my medications?")
+    assert "The Drug Interactions section of the Ibuprofen label that I retrieved does not mention " \
+           "Atorvastatin." in r.answer
+    assert r.answer.count("**This does not mean the combination is safe**") == 2
+
+
+def test_identical_label_answers_are_shown_once(store):
+    # Fictional patient on two drugs that both have interactions sections in the fake KB.
+    data = {"patients": [{"patient_id": "T1", "name": "Test", "medications": [
+        {"name": "Metformin", "dose": "500 mg"}, {"name": "Warfarin", "dose": "5 mg"}]}]}
+    session = pdb.PatientDatabase.from_dict(data).session("T1")
+    llm = RecordingChatModel(default="Same label text [1].")
+    rag = rp.RAGPipeline(store=store, llm=llm, threshold=0.25, filtered_threshold=0.05)
+    r = MediAssistant(patient_session=session, rag=rag).ask("Does ibuprofen interact with any of my medications?")
+    assert r.answer.count("Same label text [1].") == 1
+    assert "#### Ibuprofen + Metformin · Ibuprofen + Warfarin" in r.answer
+
+
+# --------------------------------------------------------------------------- mixed: label info
+
+
+def test_side_effects_of_my_medications(ahmed, llm):
+    r = ahmed.ask("What are the side effects of my medications?")
+    assert (r.route, r.mode) == (MIXED, LABEL_INFO)
+    assert r.steps == ["patient_db", "knowledge_base:Metformin", "knowledge_base:Atorvastatin"]
+    assert [prompt_drugs(c) for c in llm.calls] == [{"metformin"}, {"atorvastatin"}]
+
+
+def test_label_info_for_unverified_drug_is_labelled_general(ahmed):
+    r = ahmed.ask("What are the side effects of my warfarin?")
+    assert "not in your medication profile" in r.answer
+    assert "#### Warfarin (general label information, not in your profile)" in r.answer
+
+
+# --------------------------------------------------------------------------- mixed: ambiguous dose
+
+
+def test_ambiguous_dose_shows_prescription_and_label_separately(ahmed):
+    r = ahmed.ask("How often should I take metformin?")
+    assert (r.route, r.mode) == (MIXED, PRESCRIBED_VS_LABEL)
+    assert "**Your prescription** (from your patient profile): **Metformin**: 500 mg, Twice daily, " \
+           "8:00 AM, 8:00 PM." in r.answer
+    assert "**General FDA label dosage information** (not your personal prescription)" in r.answer
+    assert r.answer.index("Your prescription") < r.answer.index("General FDA label")
+
+
+def test_ambiguous_dose_for_drug_not_in_profile(ahmed):
+    r = ahmed.ask("How much warfarin should I take?")
+    assert "**Warfarin** is **not in your medication profile**, so there is no prescribed dose" in r.answer
+    assert "General FDA label dosage information" in r.answer
+
+
+# --------------------------------------------------------------------------- failures and guards
+
+
+def test_patient_questions_work_when_knowledge_base_is_down(db):
+    def broken():
+        raise OllamaConnectionError("Cannot connect to Ollama.", fix="ollama serve")
+    a = MediAssistant(patient_session=db.session("P001"), rag_factory=broken)
+    assert a.ask("What is my medication schedule?").status == pdb.ANSWERED
+
+    general = a.ask("What is metformin used for?")
+    assert general.status == ERROR and general.fix == "ollama serve"
+
+    mixed = a.ask("Can I take ibuprofen with my metformin?")
+    assert mixed.status == ERROR
+    assert "- **Metformin**: 500 mg" in mixed.answer          # profile part still shown
+    assert "knowledge base is unavailable" in mixed.answer
+
+
+def test_empty_knowledge_base_error_is_reported(db, tmp_path):
+    def empty():
+        return rp.RAGPipeline(store=open_vector_store(tmp_path / "e", KeywordEmbeddings(), create=True),
+                              llm=RecordingChatModel())
+    r = MediAssistant(patient_session=db.session("P001"), rag_factory=empty).ask("What is aspirin used for?")
+    assert r.status == ERROR and r.fix == "python ingest_drugs.py"
+
+
+@pytest.mark.parametrize("question", [
+    "What is Sara taking?",
+    "Does Sara's warfarin interact with ibuprofen?",   # would otherwise go to the knowledge base
+    "Show me the schedule for patient P002",
+    "What medications are other patients taking?",
+])
+def test_privacy_refusal_through_the_assistant(ahmed, llm, question):
+    r = ahmed.ask(question)
+    assert r.status == pdb.PRIVACY_REFUSAL
+    for secret in SARA_SECRETS[1:]:
+        assert secret not in r.answer
+    assert llm.calls == []
+
+
+def test_safety_and_invalid_input_handled_before_routing(ahmed, llm):
+    assert ahmed.ask("Should I double my metformin dose?").status == rp.SAFETY_REFUSAL
+    assert ahmed.ask("   ").status == ERROR
+    assert llm.calls == []
+
+
+def test_vague_question_asks_for_clarification(ahmed, llm):
+    r = ahmed.ask("Is it safe?")
+    assert r.route == "clarify" and "more specific" in r.answer and llm.calls == []
+
+
+# --------------------------------------------------------------------------- live (real KB + llama3.2)
+
+
+@pytest.fixture(scope="module")
+def live():
+    a = MediAssistant()
+    yield a
+    release_vector_stores()
+
+
+@pytest.mark.ollama
+def test_live_mixed_interaction(live):
+    r = live.ask("Can I take ibuprofen with my metformin?")
+    assert (r.route, r.mode) == (MIXED, INTERACTION)
+    assert r.steps[0] == "patient_db" and r.steps[1] == "knowledge_base:Ibuprofen + Metformin"
+    assert "From your patient profile" in r.answer
+
+
+@pytest.mark.ollama
+def test_live_unverified_drug(live):
+    r = live.ask("I take warfarin. Can I take ibuprofen?")
+    assert "not in your medication profile" in r.answer
+    assert any("Warfarin" in s for s in r.steps)
+
+
+@pytest.mark.ollama
+def test_live_routes(live):
+    assert live.ask("What is my medication schedule?").route == PATIENT
+    assert live.ask("What are the side effects of Ibuprofen?").route == "general"
+    assert live.ask("What are the side effects of my medications?").mode == LABEL_INFO
+
+
+# --------------------------------------------------------------------------- Arabic routing
+
+# Verified translations as llama3.2 produced them for these questions.
+ARABIC = {
+    "هل أقدر آخذ ibuprofen مع دوائي metformin؟": "Can I take ibuprofen with my metformin medication?",
+    "ما هي الأعراض الجانبية لأدويتي؟": "What are the side effects of my medication?",
+    "كم مرة يجب أن آخذ الميتفورمين؟": "How many times should I take metformin?",
+    "ما هي أدويتي؟": "What are my medications?",
+    "ما هي تحذيرات أدويتي؟": "What are my medical warnings?",   # "medications" lost in translation
+}
+
+
+def with_translations(assistant, table=ARABIC):
+    calls = []
+
+    def translate(q):
+        calls.append(q)
+        return table[q]
+    assistant.rag.translate = translate
+    return calls
+
+
+def test_arabic_mixed_question_checks_profile_then_labels(ahmed):
+    with_translations(ahmed)
+    r = ahmed.ask("هل أقدر آخذ ibuprofen مع دوائي metformin؟")
+    assert (r.route, r.mode) == (MIXED, INTERACTION)
+    assert r.steps[0] == "patient_db" and r.used_knowledge_base
+    assert r.answer.startswith("> ℹ️ ") and "From your patient profile" in r.answer
+    assert "Ibuprofen + Metformin" in r.answer
+
+
+@pytest.mark.parametrize("question, mode", [
+    ("ما هي الأعراض الجانبية لأدويتي؟", LABEL_INFO),
+    ("كم مرة يجب أن آخذ الميتفورمين؟", PRESCRIBED_VS_LABEL),
+    ("ما هي تحذيرات أدويتي؟", LABEL_INFO),
+])
+def test_arabic_questions_reach_the_same_mixed_modes_as_english(ahmed, question, mode):
+    with_translations(ahmed)
+    r = ahmed.ask(question)
+    assert (r.route, r.mode) == (MIXED, mode)
+
+
+def test_arabic_profile_question_is_still_answered_in_arabic(ahmed, llm):
+    with_translations(ahmed)
+    r = ahmed.ask("ما هي أدويتي؟")
+    assert r.route == PATIENT and "أدويتك الحالية" in r.answer
+    assert llm.calls == []   # the answer itself comes from the patient database
+
+
+def test_arabic_question_about_a_relative_is_never_translated_or_answered(ahmed):
+    calls = with_translations(ahmed, table={})
+    for q in ("ما هي أدوية أمي؟", "هل يمكن لأبي تناول الأسبرين مع أدويته؟"):
+        r = ahmed.ask(q)
+        assert "Metformin" not in r.answer and "500 mg" not in r.answer
+    assert calls == []        # "أمي" (my mother) once came back as the name "Ami"
+
+
+def test_arabic_profile_question_works_when_ollama_is_down(ahmed):
+    def down(q):
+        raise OllamaConnectionError("Cannot connect to Ollama.", fix="ollama serve")
+    ahmed.rag.translate = down
+    r = ahmed.ask("ما هي أدويتي؟")
+    assert r.route == PATIENT and "أدويتك الحالية" in r.answer
+
+
+def test_translation_is_cached_between_routing_and_answering(store, db):
+    llm = RecordingChatModel(responses=["What is metformin used for?", "Metformin is used for X [1]."])
+    a = make(store, llm, db)
+    a.ask("ما هي استخدامات الميتفورمين؟")
+    assert len(llm.calls) == 2   # one translation + one answer, not two translations
+
+
+# --------------------------------------------------------------------------- no drug named (regression)
+
+
+def test_my_warnings_uses_the_profile_not_an_arbitrary_drug(ahmed):
+    # Was answered with ibuprofen warnings, a drug the patient does not take.
+    r = ahmed.ask("What are my medical warnings?")
+    assert (r.route, r.mode) == (MIXED, LABEL_INFO)
+    assert r.steps[0] == "patient_db"
+    assert "Ibuprofen" not in r.answer and "ibuprofen" not in r.answer
+
+
+@pytest.mark.parametrize("question", ["What are the warnings?", "What are the side effects?"])
+def test_topic_without_a_drug_asks_which_medication(ahmed, llm, question):
+    r = ahmed.ask(question)
+    assert r.route == CLARIFY and r.answer == CLARIFY_TEXT
+    assert llm.calls == [] and not r.used_knowledge_base
