@@ -26,6 +26,7 @@ from pathlib import Path
 
 import config
 from errors import PatientDataError
+from medicine_names import plain_name
 from safety import check_safety
 
 _TIME = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
@@ -56,7 +57,8 @@ class Medication:
 
     @property
     def key(self) -> str:
-        return self.name.lower()
+        """The name without its strength: "Glucophage 500 mg" is asked about as "Glucophage"."""
+        return plain_name(self.name)
 
 
 @dataclass(frozen=True)
@@ -359,6 +361,10 @@ def format_time(hhmm: str) -> str:
     return f"{hour % 12 or 12}:{minute:02d} {suffix}"
 
 
+def _ingredient(m: Medication) -> str:
+    return config.DRUG_ALIASES.get(m.key, m.key)
+
+
 def _join(items: list[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
@@ -407,6 +413,12 @@ def record_topic(question: str) -> str | None:
     )
 
 
+_PILLS_LEFT = re.compile(
+    r"\bhow\s+many\b.*\b(?:pills?|tablets?|capsules?|doses?)\b.*\b(?:left|remain\w*|in\s+(?:my|the)\s+bottle)\b|"
+    r"(?:كم|كام)\s+(?:حب|قرص|برشام).*(?:باقي|فاضل|متبقي)"
+)
+
+
 def detect_patient_intents(question: str) -> list[str]:
     """Patient-profile intents in a question: list, count, schedule, dosage, profile."""
     text = question.lower().replace("\u2019", "'")
@@ -414,6 +426,10 @@ def detect_patient_intents(question: str) -> list[str]:
     if topic:
         return [topic]
     found = [name for name, pats in _INTENTS.items() if any(re.search(p, text) for p in pats)]
+    # "How many pills are left?" is about stock, which the profile does not hold: never answer it
+    # with the number of medicines.
+    if _PILLS_LEFT.search(text):
+        found = [i for i in found if i not in ("count", "list")]
     # Avoid repeating information: count already names the medications, and the
     # schedule already shows each dose and time.
     if "count" in found:
@@ -517,7 +533,8 @@ class PatientSession:
             else:
                 return PatientResponse(t["unsupported"], UNSUPPORTED_REQUEST)
 
-        meds = [m for m in self.patient.medications if m.key in mentioned] or list(self.patient.medications)
+        meds = [m for m in self.patient.medications if {m.key, _ingredient(m)} & set(mentioned)]
+        meds = meds or list(self.patient.medications)
 
         # "Am I taking metformin?" -> a direct yes, with the recorded details.
         if mentioned and intents == ["list"] and re.search(r"\bam\s+i\s+(?:taking|on|prescribed)\b", text):
@@ -602,11 +619,12 @@ class PatientSession:
     def find_medication(self, name: str) -> Medication | None:
         """The patient's recorded medication matching a drug name (or brand alias)."""
         key = config.DRUG_ALIASES.get(name.lower(), name.lower())
-        return next((m for m in self.patient.medications if m.key == key), None)
+        return next((m for m in self.patient.medications if key in (m.key, _ingredient(m))), None)
 
     def _mentioned_drugs(self, text: str) -> tuple[list[str], list[str]]:
         """(profile medications named in the question, other drugs named in it)."""
         profile = {m.key for m in self.patient.medications}
+        profile |= {_ingredient(m) for m in self.patient.medications}
         aliases = {a: g for a, g in config.DRUG_ALIASES.items()}
         mentioned, foreign = [], []
         known = set(config.DRUGS) | set(config.UNSUPPORTED_DRUG_LEXICON) | profile
@@ -648,7 +666,7 @@ class PatientSession:
         if not meds:
             return self._no_meds(lang)
         t = _TEXT[lang]
-        slots = sorted((time, m) for m in meds for time in m.times)
+        slots = sorted(((time, m) for m in meds for time in m.times), key=lambda slot: slot[0])
         untimed = [m for m in meds if not m.times]
         if not slots:
             return t["missing"].format(
