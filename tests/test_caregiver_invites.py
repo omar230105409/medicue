@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.core.rate_limit import limiter
@@ -186,6 +187,17 @@ def test_guessing_is_rate_limited(client, carer_headers):
     limiter.enabled = True
     codes = [accept(client, carer_headers, "ABCD-EFGH").status_code for _ in range(11)]
     assert codes == [400] * 10 + [429]
+
+
+def test_making_codes_is_limited_per_account_not_per_address(client, auth_headers, carer_headers):
+    """People behind one Wi-Fi share an address: one of them must not use up everybody's codes."""
+    limiter.enabled = True
+    codes = [client.post(f"{CAREGIVERS}/invites", headers=auth_headers).status_code for _ in range(11)]
+    assert codes == [201] * 10 + [429]
+
+    assert client.post(f"{CAREGIVERS}/invites", headers=carer_headers).status_code == 201
+    elsewhere = TestClient(client.app, client=("203.0.113.9", 50000))
+    assert elsewhere.post(f"{CAREGIVERS}/invites", headers=auth_headers).status_code == 429
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,17 @@
-# Local stack: PostgreSQL 18 + the API + the background worker.
+# Local stack: PostgreSQL 18, the API and the background worker. Also the backup plan for the
+# discussion: it needs no internet once the images are built (docs/DEPLOY.md).
 #   docker compose up --build
 # JWT_SECRET must be set (compose also reads it from the .env file next to this file).
+
+x-backend: &backend
+  build: .  # migrate, api and worker use the same image
+
+x-settings: &settings
+  DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/medicue
+  JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+  CAMERA_MODE: ${CAMERA_MODE:-shadow}
+  VISION_COUNTER: ${VISION_COUNTER:-onnx}
+  VISION_MODEL_PATH: ${VISION_MODEL_PATH:-computer_vision/models/model.onnx}
 
 services:
   db:
@@ -18,44 +29,42 @@ services:
       timeout: 5s
       retries: 10
 
-  api:
-    build: .
+  # Updates the schema, then stops. The API and the worker start only after it succeeded.
+  migrate:
+    <<: *backend
+    command: ["python", "-m", "scripts.migrate"]
     depends_on:
       db:
         condition: service_healthy
-    environment:
-      DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/medicue
-      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
-      CAMERA_MODE: ${CAMERA_MODE:-off}
+    environment: *settings
+
+  api:
+    <<: *backend
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment: *settings
     volumes:
       - snapshots:/app/var/snapshots  # bottle photos (STORAGE_BACKEND=local), shared with the worker
     ports:
       - "8000:8000"
-    healthcheck:  # healthy only after `alembic upgrade head` ran and uvicorn answers
+    healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 5s
       timeout: 5s
       retries: 20
       start_period: 10s
+    restart: unless-stopped
 
-  # Background jobs (dose generation, missed-dose detection, reading the bottle's photos). Built with
-  # the computer-vision packages; starts once the api is healthy, i.e. after its migrations.
+  # Background jobs (dose generation, missed-dose detection, reading the bottle's photos).
   # Run exactly one worker.
   worker:
-    build:
-      context: .
-      args:
-        REQUIREMENTS: requirements-vision.txt
+    <<: *backend
     command: ["python", "-m", "app.worker"]
     depends_on:
-      db:
-        condition: service_healthy
-      api:
-        condition: service_healthy
-    environment:
-      DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/medicue
-      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
-      CAMERA_MODE: ${CAMERA_MODE:-off}
+      migrate:
+        condition: service_completed_successfully
+    environment: *settings
     volumes:
       - snapshots:/app/var/snapshots
     restart: unless-stopped
