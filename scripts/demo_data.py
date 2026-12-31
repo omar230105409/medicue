@@ -13,7 +13,8 @@ It is all or nothing, and running it again changes nothing while the demo is the
 it and create it again. --remove deletes the two demo accounts (with whatever was added to them) and the demo
 bottle; medicines added to the shared catalogue stay.
 
-Uses DATABASE_URL.
+Uses DATABASE_URL, and for --remove also the storage settings of the server (STORAGE_BACKEND, ...): without
+them the demo patient's photos couldn't be deleted. It is easiest to run it on the server (docs/DEPLOY.md).
 """
 
 import argparse
@@ -34,7 +35,17 @@ from app.config import settings
 from app.core import timeutil
 from app.core.security import hash_token
 from app.database import engine
-from app.models import Device, DoseLog, Medicine, MedicineCatalog, Notification, Schedule, Slot, User
+from app.models import (
+    Device,
+    DeviceSnapshot,
+    DoseLog,
+    Medicine,
+    MedicineCatalog,
+    Notification,
+    Schedule,
+    Slot,
+    User,
+)
 from app.schemas.auth import RegisterRequest
 from app.schemas.device import DevicePairRequest, SlotAssign
 from app.schemas.medicine import MedicineCreate
@@ -58,6 +69,8 @@ CAREGIVER_EMAIL = "demo.caregiver@example.com"
 SERIAL = "DEMO-0001"
 TIMEZONE = "Africa/Cairo"
 DAYS = 14  # today included
+# Database hosts whose photos can be on this machine's disk; "db" is Docker Compose.
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "db")
 READ_AFTER = timedelta(days=2)  # older alerts were already read
 
 
@@ -121,7 +134,10 @@ def _account(db: Session, email: str, name: str, role: int, password: str) -> Us
 def _bottle(db: Session, patient: User, secret: str, now: datetime) -> Device:
     code = new_pairing_code()
     device = Device(
-        serial_number=SERIAL, device_secret_hash=hash_token(secret), pairing_code_hash=hash_token(code)
+        serial_number=SERIAL,
+        device_secret_hash=hash_token(secret),
+        pairing_code_hash=hash_token(code),
+        hardware_version=settings.default_hardware_version,
     )
     device.slots = [Slot(slot_number=number) for number in range(1, len(MEDICINES) + 1)]
     db.add(device)
@@ -270,6 +286,20 @@ def create_demo(db: Session, patient_password: str, caregiver_password: str) -> 
 # ---------------------------------------------------------------- remove
 
 
+def photos_out_of_reach(db: Session) -> int:
+    """How many demo photos --remove would leave behind for good: the database is a server's, but this
+    machine is set to keep photos on its own disk. Deleting a file that isn't there counts as success, and
+    without the account no row is left that says where the real photo is."""
+    if settings.storage_backend != "local" or make_url(settings.database_url).host in LOCAL_HOSTS:
+        return 0
+    return db.scalar(
+        select(func.count())
+        .select_from(DeviceSnapshot)
+        .join(User, User.id == DeviceSnapshot.user_id)
+        .where(User.email.in_([PATIENT_EMAIL, CAREGIVER_EMAIL]), DeviceSnapshot.status != "deleted")
+    )
+
+
 def remove_demo(db: Session) -> int:
     """Delete the demo accounts and the demo bottle. Returns how many of the three were there.
 
@@ -325,7 +355,17 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.remove:
         with open_session() as db:
-            removed = remove_demo(db)
+            photos = photos_out_of_reach(db)
+            removed = 0 if photos else remove_demo(db)
+        if photos:
+            print(
+                f"Nothing was removed. The demo has {photos} photos on the server, but this computer is set "
+                "to STORAGE_BACKEND=local, so they would stay there for ever. Run this on the server, or set "
+                "STORAGE_BACKEND, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and SNAPSHOT_BUCKET as on the "
+                "server.",
+                file=sys.stderr,
+            )
+            return 1
         print("Demo data removed." if removed else "There was no demo data.")
         return 0
 

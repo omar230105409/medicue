@@ -1,192 +1,200 @@
 # Put the MediCue server online
 
-Two programs run on **Railway**, and the database stays on **Supabase**:
+Two programs run on **Heroku**, and the database stays on **Supabase**:
 
-| Program | What it does | Command |
-|---|---|---|
-| `api` | answers the app and the bottle | the one in the `Dockerfile` |
-| `worker` | plans doses, finds missed doses, sends alerts, reads bottle photos | `python -m app.worker` |
+| Program | What it does |
+|---|---|
+| `web` | answers the app and the bottle |
+| `worker` | plans doses, finds missed doses, sends alerts, reads bottle photos |
 
-Both use the same `Dockerfile`. Run **exactly one** of each.
+Both come from the same `Dockerfile`. `heroku.yml` tells Heroku how to start them.
 
-> **Nobody has deployed this yet.** What was tested is at the end of this page. Do it a few days before the
-> discussion, not on the day. Prices and buttons were read on 31 December 2026 and can change.
+> **Nobody has deployed this yet.** Section 13 says what was tested. Do it a few days before the discussion, not on
+> the day. Prices and pages were read on 31 December 2026 and can change.
 
-## 1. Cost
+Words in `<...>` are for you to replace, without the `<` and `>`.
 
-| Railway plan | Price | Good for us? |
-|---|---|---|
-| Trial | $5 once, lasts up to 30 days, 1 GB memory | yes, to try it and for a discussion inside the 30 days |
-| Free | small monthly credit, 0.5 GB memory, services sleep | no |
-| **Hobby** | **$5 a month, with $5 of use included** | **yes** |
+## 1. What it costs
 
-Hobby charges for use above the $5: memory $10 per GB a month, CPU $20 per vCPU a month, traffic $0.05 per GB.
+| | A month |
+|---|---|
+| 2 Basic dynos (a dyno is one running program), [$7 each](https://devcenter.heroku.com/articles/dyno-sizes) | $14 |
+| Student credit from the GitHub Student Developer Pack | -$13 |
+| **You pay** | **about $1** |
 
-- Without the chat: 2 programs x about 0.25 GB = about $5 for memory, and less than $1 for CPU.
-  **Expect about $6 a month.**
-- With the chat: maybe **$11 a month**. This is a guess (0.5 GB more). Nobody has measured it.
-- Supabase stays on its free plan: $0.
+- The [student offer](https://www.heroku.com/github-students/) gives $13 a month for 24 months. You must be **18 or
+  older** and have a **credit or debit card**. Everything above $13 is charged to that card. Unused credit is lost at the
+  end of each month, and the credit doesn't pay for add-ons of other companies.
+- Heroku also [holds $1 on the card for up to 7 days](https://devcenter.heroku.com/articles/account-verification) to check
+  it. It is not a payment.
+- Dynos are [paid by the second](https://devcenter.heroku.com/articles/usage-and-billing), so two weeks cost about half.
+  They cost money until you turn them off, even if nobody uses them (section 8).
+- The $5 Eco plan is not enough: its dynos sleep, and its 1000 hours are less than two programs need in a month (about 1460).
+- Supabase stays on its free plan: $0. Don't add Heroku's own database.
+- Heroku [gets no big new features any more](https://www.heroku.com/blog/an-update-on-heroku/), but it says that nothing
+  changes for people who pay by card. Fine for this project; think again before real patients use it.
 
-Sources: [plans](https://docs.railway.com/reference/pricing/plans),
-[trial](https://docs.railway.com/reference/pricing/free-trial). Railway's
-[usage limit](https://docs.railway.com/reference/usage-limits) can stop a surprise bill, but when it is reached
-**everything goes offline**. Set an email alert too, and don't set the limit close to the real cost.
-
-**Memory.** Measured on Windows, without the chat: `api` about 100 MB, `worker` about 80 MB, and each about
-240 MB while it reads a photo. So 512 MB for each program is enough without the chat.
+No card, or under 18? See section 12.
 
 ## 2. Before you start
 
-1. **Decide which branch goes online** and check that its tests are green on GitHub. `main` is only an example here.
-2. **Make a copy of the database.** The first deploy updates the tables of the real database, and the free
-   Supabase plan has [no automatic backups](https://supabase.com/docs/guides/platform/backups). With PostgreSQL 18
-   on the laptop, in PowerShell:
+1. **Decide which branch goes online** and check that its tests are green on GitHub.
+2. **Make a copy of the database.** The first deploy updates the tables of the real database, and the free Supabase
+   plan has [no automatic backups](https://supabase.com/docs/guides/platform/backups). With PostgreSQL 18 on the laptop,
+   in PowerShell:
 
    ```powershell
-   pg_dump --schema=public --format=custom --file=medicue-backup.dump "<address>"
+   pg_dump --schema=public --format=custom --file=medicue-backup.dump "<database-address>"
    ```
 
-   `<address>` is in Supabase under **Connect > Session pooler** (port **5432**). It contains the database
-   password and the file contains health data: don't share them, and don't put them in the project folder.
+   `<database-address>` is in Supabase under **Connect > Session pooler** (port **5432**). It contains the database password, and
+   the file contains health data: don't share them, and don't put them in the project folder.
 3. **Make the photo bucket.** Supabase > **Storage** > **New bucket** > name `bottle-snapshots`, leave
    **Public bucket** off > **Create**.
-4. Get the values of section 4 ready. Type them only into Railway. Never put them in a file in the
-   repository, a chat or a screenshot.
+4. On the laptop you need Git, the project, and the
+   [Heroku CLI](https://devcenter.heroku.com/articles/heroku-cli) (Heroku's commands; use the 64-bit installer).
 
-## 3. Create the two services
+**Who needs which rights?** With the steps below, nobody needs special rights on GitHub: your laptop sends the code
+straight to Heroku. Letting Heroku deploy by itself after each push to GitHub needs
+[**admin** rights on the repository](https://devcenter.heroku.com/articles/github-integration). Only the owner
+(`omar230105409`) has them, because GitHub doesn't give them to members of a personal repository. You don't need this.
 
-1. Sign in on [railway.com](https://railway.com) with GitHub and choose the plan.
-2. **New Project** > **Deploy from GitHub repo** > `omar230105409/medicue_backend`. If it isn't in the list, the
-   owner of the repository must allow the Railway GitHub App for it.
-3. The first deploy fails because the settings are missing. That is normal.
-4. Click the service, open **Settings**, and set:
+## 3. Create the app
 
-   | Setting | `api` |
+1. Ask for the student credit on the [offer page](https://www.heroku.com/github-students/): log in with GitHub, create
+   the Heroku account and add the card. **Wait until the credit is visible** under Account Settings > Billing.
+2. In PowerShell, in the project folder, log in and create the app. `<app-name>` is your choice, for example
+   `medicue-demo`:
+
+   ```
+   heroku login
+   heroku create <app-name> --region eu --stack container
+   ```
+
+   `eu` is closest to our database, and [you can't change it later](https://devcenter.heroku.com/articles/regions).
+   `container` means that Heroku uses our `Dockerfile`.
+3. Enter the settings that are **not secret** (one line):
+
+   ```
+   heroku config:set ENVIRONMENT=production CAMERA_MODE=shadow VISION_COUNTER=onnx VISION_MODEL_PATH=computer_vision/models/model.onnx STORAGE_BACKEND=supabase SNAPSHOT_BUCKET=bottle-snapshots PUSH_PROVIDER=fcm
+   ```
+
+   Keep `CAMERA_MODE=shadow`: the camera looks but never changes a dose. Without the Firebase file, use
+   `PUSH_PROVIDER=log`: then no pushes are sent.
+4. Enter the others in the browser: [dashboard.heroku.com](https://dashboard.heroku.com) > your app > **Settings** >
+   **Config Vars**. Never put a secret value in a file of the project, a chat or a screenshot.
+
+   | Name | Where it comes from |
    |---|---|
-   | Name | `api` |
-   | Branch | the branch from section 2 |
-   | Region | EU West (closest to our database) |
-   | Pre-deploy command | `python -m scripts.migrate` |
-   | Healthcheck path | `/health` |
-   | Serverless (sleeping) | **off** |
-   | Replicas | 1 |
-   | Start command | leave empty |
+   | `DATABASE_URL` | Supabase > Connect > **Transaction pooler** (port **6543**). Start it with `postgresql+psycopg://` and end it with `?sslmode=require` |
+   | `JWT_SECRET` | make a new one: `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Changing it later logs everybody out |
+   | `SUPABASE_URL` | Supabase > Project Settings > API |
+   | `SUPABASE_SERVICE_ROLE_KEY` | Supabase > Project Settings > API keys. It opens everything: server only |
+   | `FCM_SERVICE_ACCOUNT_JSON` | everything in the Firebase file (`docs/PUSH.md`) |
+   | `BREVO_API_KEY` | Brevo, for the emails with the password code |
+   | `EMAIL_FROM` | not secret: your checked sender at Brevo |
+   | `GOOGLE_CLIENT_IDS` | not secret: the same ID as in the app |
 
-5. **Create** (or **New**) > **GitHub Repo** > the same repository again. This is the second service:
+Don't set `PORT` (Heroku does), `DEBUG` or `FORWARDED_ALLOW_IPS`.
 
-   | Setting | `worker` |
-   |---|---|
-   | Name | `worker` |
-   | Branch, region | the same |
-   | Start command | `python -m app.worker` |
-   | Pre-deploy command, healthcheck | leave empty |
-   | Serverless (sleeping) | **off** |
-   | Replicas | **1** (two workers do the same work twice) |
-   | Public domain | none |
+## 4. Send the code
 
-6. Add the settings of section 4, then press **Deploy** (Railway waits for this after every change).
-7. In `api`: **Settings > Networking > Public Networking > Generate Domain**. That is the server's address.
+```
+git push heroku <branch>:main
+heroku ps:scale web=1:basic worker=1:basic
+heroku ps
+```
 
-Only `api` updates the tables (the [pre-deploy command](https://docs.railway.com/deployments/pre-deploy-command)),
-before the new version starts. If that fails, the old version keeps running. On the very first deploy, press
-**Restart** on `worker` if it started before `api` was ready.
-
-`.railway/railway.ts` holds the same setup as code, for people who use the Railway command line. You don't need it.
-There is no `railway.json`, because Railway [stops using that file](https://docs.railway.com/reference/config-as-code)
-on 1 January 2027.
-
-## 4. Settings to enter by hand
-
-Put them in **Project Settings > Shared Variables** and share them with both services, or in **Variables** of each
-service. Use **Seal** (three-dot menu) on the secret ones: then nobody can read them again, not even you.
-
-**Secret, in both services** (names only here, never write a value in this file):
-
-| Name | Where it comes from |
-|---|---|
-| `DATABASE_URL` | Supabase > Connect > **Transaction pooler** (port **6543**). Start it with `postgresql+psycopg://` and end it with `?sslmode=require` |
-| `JWT_SECRET` | make a new one: `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Changing it later logs everybody out |
-| `SUPABASE_URL` | Supabase > Project Settings > API |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase > Project Settings > API keys. It opens everything: server only |
-| `FCM_SERVICE_ACCOUNT_JSON` | the whole Firebase file as one value (`docs/PUSH.md`) |
-
-**Secret, only in `api`:** `BREVO_API_KEY` (emails with the password code).
-
-**Not secret, in both services:**
-
-| Name | Value |
-|---|---|
-| `ENVIRONMENT` | `production` |
-| `CAMERA_MODE` | `shadow` (the camera looks but never changes a dose; keep it) |
-| `VISION_COUNTER` | `onnx` |
-| `VISION_MODEL_PATH` | `computer_vision/models/model.onnx` |
-| `STORAGE_BACKEND` | `supabase` (the two programs don't share a disk) |
-| `SNAPSHOT_BUCKET` | `bottle-snapshots` |
-| `PUSH_PROVIDER` | `fcm`, or `log` to send no pushes |
-
-**Not secret, only in `api`:** `APP_MODULE` = `app.behind_proxy:app` (section 6), `EMAIL_FROM` (your checked Brevo
-sender), `GOOGLE_CLIENT_IDS` (the same ID as in the app).
-
-Don't set `PORT` (Railway does), `DEBUG` or `FORWARDED_ALLOW_IPS`.
-
-**The chat** needs `requirements-chat.txt` in the branch; the image then installs it by itself. Without that file, or
-with `CHAT_ENABLED=false`, only the chat answers "not available" and the rest works. There is no Ollama on
-Railway, so ask the chat a few questions after the deploy. If `api` runs out of memory, set `CHAT_ENABLED` to `false`.
+- `<branch>` is the branch from section 2. `:main` stays as it is, also for other branches: that is
+  [the name on Heroku's side](https://devcenter.heroku.com/articles/git).
+- The first push takes some minutes. It builds the image, then updates the tables
+  ([release phase](https://devcenter.heroku.com/articles/release-phase)), then starts the new version. **If the tables
+  can't be updated, the new version doesn't start** and an older one keeps running. `heroku logs` says why.
+- `heroku ps` must show `web.1` and `worker.1` as `up`.
+- For a new version, do only the `git push` again. Every change of a Config Var also restarts both programs.
 
 ## 5. Check that it works
 
-1. `https://<your-domain>/health` in a browser shows `{"status":"ok"}`. This only proves that `api` runs. It does
-   **not** check the database.
-2. Log in with the app (point 5) or on `https://<your-domain>/docs`. This checks the database.
-3. Railway > `worker` > **Logs**: jobs run, and no error comes back again and again.
-4. Do the address check in section 6.
-5. **App:** build it with the new address, and install that file on the phones:
+1. `heroku info` shows the address (**Web URL**), for example `https://medicue-demo-1234.herokuapp.com/`. Below,
+   `<address>` is only the middle part: `medicue-demo-1234.herokuapp.com`. Open `https://<address>/health` in a browser:
+   `{"status":"ok"}`. This only proves that `web` runs, **not** that the database works.
+2. Log in on `https://<address>/docs` or with the app (point 5). This checks the database.
+3. `heroku logs --tail` shows what both programs do. No error should come back again and again. `Ctrl+C` stops it.
+   `R14` or `R15` means too little memory (section 6).
+4. Do the login check in section 7.
+5. **App:** build it with the new address and install that file on the phones:
 
    ```
-   flutter build apk --release --dart-define=API_BASE_URL=https://<your-domain>/api/v1
+   flutter build apk --release --dart-define=API_BASE_URL=https://<address>/api/v1
    ```
 
-6. **Bottle:** change `SERVER` in `settings.h` of **both** boards to `https://<your-domain>` (no `:8000`, no `/` at
-   the end) and upload both again. **The boards have never been tried with `https://`**, and the code doesn't check
-   the server's certificate. Test this early. If it fails, use the laptop (section 9) for the bottle.
-7. Close the drawer once and look for the photo in `worker`'s logs.
+6. **Bottle:** in `settings.h` of **both** boards change only `SERVER` to `https://<address>` (no `:8000`, no `/` at the
+   end), and upload both. The serial and the secret stay the same if the bottle was already in the Supabase database.
+   **Test this early, the boards have never been tried with `https://`.** Look for:
+   - Serial Monitor of the main board: no "Can't reach the server".
+   - The app shows the bottle as online, and a dose taken from the bottle appears.
+   - A test photo (hold BOOT for 3 seconds) arrives on the Camera test page.
+   - Both boards still work after an hour, and the buttons and the buzzer don't get stuck while data is sent.
+7. Ask the chat one question, for example "What are the side effects of Concor?".
 
-**Invented data for the demo:** run this on the laptop with `DATABASE_URL` set to the database you want to fill. It
-shows the database's host first and does nothing without `--yes`:
+**Always write `https://`, never `http://`.** Heroku [doesn't send http visitors to https](https://help.heroku.com/J2R1S4T8/can-heroku-force-an-application-to-use-ssl-tls).
+It answers both, and with `http://` passwords and the bottle's secret travel in the open.
+
+What we know about the bottle and `https://` from reading the code: the ESP32 library accepts an `https://` address, but
+then it **doesn't check who the server is** (our code gives it no certificate). The data is encrypted, but somebody who
+controls the Wi-Fi could pretend to be our server. It also doesn't follow a redirect, so the address must be exactly
+right. Good enough for a demo, not for real patients.
+
+**Invented data for the demo.** Run it on the server, because it has the right settings there:
 
 ```
-python -m scripts.demo_data                  # which database would it use?
-python -m scripts.demo_data --yes            # makes a demo patient, caregiver, bottle and two weeks of doses
-python -m scripts.demo_data --yes --remove   # deletes them again
+heroku run -- python -m scripts.demo_data                  # which database would it use?
+heroku run -- python -m scripts.demo_data --yes            # makes a demo patient, caregiver, bottle, two weeks of doses
+heroku run -- python -m scripts.demo_data --yes --remove   # deletes them again
 ```
 
-It prints the passwords once. Everything in it is invented, also the "checked by the camera" marks: **don't show them
-as proof that the camera works.** On the Reports page choose "Last 30 days", because "This month" is short in early
-January.
+It prints the passwords once. Everything in it is invented, also the "checked by the camera" marks: **don't show them as
+proof that the camera works.** On the Reports page choose "Last 30 days", because "This month" is short in early January.
 
-## 6. Login limit: can a visitor fake their address?
+If you run it on the laptop against the online database, it needs `DATABASE_URL`, `STORAGE_BACKEND`, `SUPABASE_URL`,
+`SUPABASE_SERVICE_ROLE_KEY` and `SNAPSHOT_BUCKET` exactly as on Heroku. With `STORAGE_BACKEND` on `local` it refuses to
+remove a demo that has photos, because the photos would stay online for ever.
 
-The server allows 5 logins a minute for each internet address. On Railway every request comes through Railway's own
-proxy, so the server must read the visitor's address from a header.
+## 6. Heroku's limits, and what they mean for us
 
-**What we found.** The usual way (`FORWARDED_ALLOW_IPS=*`) is not safe. The installed uvicorn (0.38.0) then believes
-the **first** address in `X-Forwarded-For`, and a visitor can send that one. On a running server, 6 wrong logins with
-6 fake addresses were all let through when the proxy adds to the header.
-
-**What we do.** `app/behind_proxy.py` reads only `X-Real-IP`. The same 6 logins now stop at number 6.
-
-| | |
+| Limit | What it means for us |
 |---|---|
-| Tested on the laptop | fake `X-Forwarded-For`; missing, repeated and wrong `X-Real-IP`: the limit always holds |
-| Written in Railway's docs | `X-Real-IP` is [the client's address](https://docs.railway.com/networking/public-networking/specs-and-limits) |
-| Only said by Railway staff in the forum | the proxy [replaces a header that a visitor sends](https://station.railway.com/questions/fastapi-uvicorn-trusted-proxy-configura-9c06fa12). They don't promise it for ever |
-| One user reported a problem | the address of Railway's own network [instead of the visitor's](https://station.railway.com/questions/edge-cdn-layer-leaking-its-own-ip-as-cli-1ce29b05) |
-| **Not checked** | the real Railway server |
+| **512 MB memory** for each Basic dyno. Above it Heroku writes [`R14`](https://devcenter.heroku.com/articles/error-codes) and the program gets slow. At [1 GB](https://devcenter.heroku.com/articles/dyno-memory-behavior) it is killed and started again (`R15`) | Enough. Highest values, **measured on Windows, not on Heroku**: `web` 253 MB (with the camera model, a photo and the chat), `worker` 224 MB (with the model and a photo) |
+| An answer must start [within 30 seconds](https://devcenter.heroku.com/articles/limits) | Our slowest case is about 21 seconds (database can't be reached) |
+| `web` must be ready [within 60 seconds](https://devcenter.heroku.com/articles/limits) | About 5 seconds on a laptop |
+| Every dyno [restarts about once a day](https://devcenter.heroku.com/articles/dyno-restarts), 24 to 28 hours after the last start or change | The app shows an error for some seconds. **Run `heroku restart` on the morning of the discussion**: then the next restart is a day later |
+| After repeated crashes Heroku [waits up to 20 minutes](https://devcenter.heroku.com/articles/dyno-restarts) before it tries again, then longer | Fix the reason, then run `heroku restart` |
+| [Files are lost](https://devcenter.heroku.com/articles/dynos#ephemeral-filesystem) at every restart, and the two dynos don't share a disk | Photos must go to Supabase: `STORAGE_BACKEND=supabase`. Nothing else is written to disk |
+| The image may have [at most 5 GB](https://devcenter.heroku.com/articles/limits) | Ours was about 0.8 GB when it was last built |
+| [Heroku runs the image as a user of its own](https://devcenter.heroku.com/articles/container-registry-and-runtime), not as the one in the `Dockerfile` | Fine: online the server writes no files |
+| [One Basic dyno](https://devcenter.heroku.com/articles/scaling) for each program | We want exactly one. During a restart two workers can overlap for up to 30 seconds; a lock in the database stops double work |
 
-**Check it after the deploy.** In PowerShell, with your domain:
+**If `web` ever gets R14:** set `CHAT_ENABLED` to `false`. That saves about 30 MB. If it isn't enough, the camera model is
+the big part: with `requirements.txt` instead of `requirements-vision.txt` (first `ARG` in the `Dockerfile`) the photos
+are not read, and everything else works.
+
+## 7. Login limit: can a visitor invent an address?
+
+The server allows 5 logins a minute for each internet address. On Heroku every request comes through Heroku's own router,
+so the server must read the visitor's address from a header. A visitor can send such headers too.
+
+- Heroku's router [adds the real address at the **right end**](https://devcenter.heroku.com/articles/http-routing#heroku-headers)
+  of `X-Forwarded-For`. Everything to the left of it can be invented. The page doesn't mention `X-Real-IP`, so a visitor
+  can probably send that as well.
+- `heroku.yml` starts `app.behind_proxy:heroku`, which reads only that last entry. If the header is missing, wrong or there
+  twice, the login counts for one limit that all such logins share. The limit is never skipped.
+- Tested on the laptop: invented entries in front, an invented `X-Real-IP`, the header twice, missing and wrong headers.
+  **Not tested on Heroku.** The page doesn't say what the router does when a visitor sends the header twice.
+
+**Check it after the deploy.** In PowerShell, with your address:
 
 ```powershell
-$api = "https://<your-domain>/api/v1"
+$api = "https://<address>/api/v1"
 foreach ($n in 1..6) {
   $fake = @{ "X-Forwarded-For" = "198.51.100.$n"; "X-Real-IP" = "198.51.100.$n" }
   try { Invoke-RestMethod "$api/auth/login" -Method Post -Headers $fake -ContentType "application/json" -Body '{"email":"nobody@example.com","password":"wrong"}' }
@@ -194,30 +202,43 @@ foreach ($n in 1..6) {
 }
 ```
 
-- `401` five times, then `429`: good. Now try a wrong password **at once** on a phone with mobile data.
-  "Wrong email or password" is good. "Too many attempts" means that all visitors share one limit: safe, but annoying.
-- `401` six times: addresses can be faked. Delete `APP_MODULE` and deploy. Then all visitors share one limit, which
-  is safe. Tell the team.
+- `401` five times, then `429`: good. Now try a wrong password **at once** on a phone with mobile data. "Wrong email or
+  password" is good. "Too many attempts" means that all visitors share one limit: safe, but annoying. Tell the team.
+- `401` six times: addresses can be invented. Tell the team before you show the address to anybody.
 
-People on the same Wi-Fi often share one address, so **5 logins a minute can be all that the whole room gets.** Log in
-on every phone before the discussion.
+People on the same Wi-Fi often share one address, so **5 logins a minute can be all that the whole room gets.** Log in on
+every phone before the discussion.
 
-## 7. Go back to the version before
+## 8. Turn it off after the discussion
 
-1. Railway > the service > **Deployments** > the last good one > three-dot menu > **Rollback**. Do it for `api`
-   **and** `worker`.
-2. This brings back the program and its settings, [not the database](https://docs.railway.com/deployments/deployment-actions).
-   The tables stay as the newer version left them. The older version still starts, but a part that needs an old
-   table can fail, so do the checks of section 5 again.
-3. Only if data was damaged: restore the copy from section 2 with `pg_restore`. Everything that was added since is
-   then lost. Ask someone before you do this.
+- **Pause** (you can turn it on again): `heroku ps:scale web=0 worker=0`. Then no dyno runs and none is paid. To start
+  again: `heroku ps:scale web=1:basic worker=1:basic`.
+- **Delete for ever:** dashboard > your app > **Settings** > **Delete app...** ([help](https://help.heroku.com/LGKL6LTN/how-do-i-delete-destroy-a-heroku-application)).
+  The data stays in Supabase.
+- Maintenance mode is **not** enough: [the dynos still cost money](https://devcenter.heroku.com/articles/maintenance-mode).
+- Look at Account Settings > **Billing** the day after. The number there is always one day old, and the last bill comes in
+  the next month.
+- After 24 months the credit ends, and then the card pays everything that still runs.
 
-## 8. If the internet drops or the server sleeps
+## 9. Go back to the version before
+
+```
+heroku releases            # the list, newest first
+heroku rollback v<number>  # for example v12
+```
+
+- This brings back the program **and its Config Vars**, [not the database](https://devcenter.heroku.com/articles/releases).
+- The tables stay as the newer version left them. The older version still starts, but a part that needs an old table can
+  fail. Do the checks of section 5 again.
+- Only if data was damaged: restore the copy from section 2 with `pg_restore`. Everything that was added since is then
+  lost. Ask someone before you do this.
+
+## 10. If the internet drops or the server sleeps
 
 | What happens | What you see |
 |---|---|
-| **Railway puts a program to sleep** | Doesn't happen with Serverless off. With it on, [the first request is slow or fails](https://docs.railway.com/reference/app-sleeping) |
-| **The server restarts** | About 4 seconds on a laptop (Railway not measured). The app shows an error; tap "Try again" |
+| **Heroku puts a program to sleep** | Doesn't happen: only [Eco dynos](https://devcenter.heroku.com/articles/dyno-sizes) sleep, we use Basic |
+| **The server restarts** | About 5 seconds on a laptop (Heroku not measured). The app shows an error; tap "Try again" |
 | **Supabase paused the database** | Free projects [pause after about 7 quiet days](https://supabase.com/docs/guides/platform/free-project-pausing). A daily GitHub job prevents that, but check on the day before. To wake it: Supabase dashboard > **Resume**, then wait a few minutes |
 | **The server can't reach the database** | `/health` still says ok! A login fails after about 21 seconds (measured), but the app already gives up after 15 and shows its error |
 | **The phone has no internet** | The app waits up to 15 seconds (chat: 60), then shows "Try again". It doesn't try again by itself, and it doesn't save a dose you tap for later. Reminders still ring: they are on the phone for the next 7 days |
@@ -227,48 +248,94 @@ on every phone before the discussion.
 
 **On the day of the discussion**
 
+- In the morning: `heroku restart`, so the daily restart doesn't come during the demo.
 - 30 minutes before: open `/health`, log in on every phone, open every page once.
 - Bring a phone with mobile data as a second internet connection. The bottle only uses 2.4 GHz Wi-Fi.
-- Have the laptop of section 9 running already, and keep a video or screenshots of the demo.
+- Have the laptop of section 11 running already, and keep a video or screenshots of the demo.
 
-## 9. Backup: run it on the laptop
+## 11. Backup: run it on the laptop
 
-This needs no internet, only a Wi-Fi that the laptop, phone and bottle share (your own router or a phone hotspot;
-university Wi-Fi often blocks this). **Try it at home first.** The laptop has its own empty database, not the one on
-Supabase.
+This needs no internet, only a Wi-Fi that the laptop, phone and bottle share. University Wi-Fi often blocks this, so use
+the laptop's own **Mobile hotspot** (Windows settings, 2.4 GHz). **Try it at home first.** The laptop has its own database. It knows nobody
+from the online one: no accounts, and **not your bottle either**.
 
-**With Docker** (build it at home; that needs internet). Put `JWT_SECRET` in `.env`, then:
+1. **Start the server.** With Docker (build it at home; that needs internet), put `JWT_SECRET` in `.env`, then:
 
-```
-docker compose up --build
-docker compose run --rm api python -m scripts.demo_data --yes
-```
+   ```
+   docker compose up --build
+   docker compose run --rm api python -m scripts.demo_data --yes
+   ```
 
-**Without Docker**, with PostgreSQL on the laptop and its address as `DATABASE_URL`:
+   Without Docker, with PostgreSQL on the laptop and its address as `DATABASE_URL`:
 
-```
-python -m scripts.migrate
-uvicorn app.main:app --host 0.0.0.0 --port 8000     # window 1
-python -m app.worker                                # window 2
-python -m scripts.demo_data --yes                   # once
-```
+   ```
+   python -m scripts.migrate
+   uvicorn app.main:app --host 0.0.0.0 --port 8000     # window 1
+   python -m app.worker                                # window 2
+   python -m scripts.demo_data --yes                   # once
+   ```
 
-Then:
+2. **Copy what `demo_data` prints:** two logins, and the secret of the bottle `DEMO-0001`. It is shown only once. Lost it?
+   `python -m scripts.seed --devices 0 --reset-secret DEMO-0001` makes a new one (with Docker, put
+   `docker compose run --rm api` in front).
+3. Find the laptop's address with `ipconfig` (IPv4). With the Windows hotspot it is normally `192.168.137.1` every time.
+   Let port 8000 through the Windows firewall on private networks only. On the phone's browser
+   `http://<laptop-address>:8000/health` must work.
+4. **App:** the normal app only accepts `https://`. Build the laptop version at home and install it on a second phone
+   (`frontend/docs/LAPTOP_SERVER.md` explains it), then log in as the demo patient:
 
-1. Find the laptop's address with `ipconfig` (IPv4, for example `192.168.1.20`). Let port 8000 through the Windows
-   firewall on private networks.
-2. On the phone's browser open `http://<laptop-address>:8000/health`.
-3. The normal app only accepts `https://`. Install a **debug** build on one phone beforehand:
-   `flutter build apk --debug --dart-define=API_BASE_URL=http://<laptop-address>:8000/api/v1`
-4. For the bottle, set `SERVER` to `http://<laptop-address>:8000` and upload both boards again.
+   ```
+   flutter build apk --profile --target-platform android-arm64 --dart-define=API_BASE_URL=http://<laptop-address>:8000/api/v1
+   ```
 
-If the laptop's address changes, points 3 and 4 must be done again, so give it a fixed address in the router.
-Without internet there are no pushes, no emails and no Google login. Log in with email and password.
+5. **Bottle:** first keep a copy of both `settings.h` files, you need them to go back online. Then change these lines in
+   `settings.h` of **both** boards, and upload both:
 
-## 10. What was tested
+   | Line | Value |
+   |---|---|
+   | `WIFI_NAME`, `WIFI_PASSWORD` | the Wi-Fi from above |
+   | `SERVER` | `http://<laptop-address>:8000` |
+   | `BOTTLE_SERIAL` | `DEMO-0001` |
+   | `BOTTLE_SECRET` | the secret from point 2 |
 
-- **Tested on a laptop:** updating the tables twice at the same time; both programs with only the files that go into the
-  image; login limits (section 6); starting on a database that a newer version updated; the demo data on a local
-  test database; `docker-compose.yml` is valid.
-- **Not tested:** building the Docker image (Docker wasn't running), Railway itself, the bottle with `https://`, the
-  memory the chat needs, restoring a database copy, and the demo data on Supabase.
+   This bottle already belongs to the demo patient, so you don't pair it. If you only change `SERVER`, the laptop answers
+   "The server refused the bottle", because it doesn't know the old serial and secret.
+6. **Camera:** the laptop doesn't know where the slots are. Take a test photo (hold BOOT for 3 seconds) and set the slot
+   positions once on the Camera test page.
+
+Want your own account instead of the demo? Run `python -m scripts.seed`, use the serial `MC-0001` and its secret from the
+table it prints, and pair the bottle in the app with the printed code (`firmware/START_HERE.md`).
+
+If the laptop's address changes, do points 4 and 5 again. Without internet there
+are no pushes, no emails and no Google login. Log in with email and password.
+
+## 12. Second choice: Railway
+
+Use it if Heroku doesn't take your card or you are under 18. The
+[trial](https://docs.railway.com/reference/pricing/free-trial) needs **no card**: $5 once, for up to 30 days. After that
+the Hobby plan costs [$5 a month plus use above $5](https://docs.railway.com/reference/pricing/plans), about $6 for us (an
+estimate).
+
+Create a project with **two services** from the GitHub repository. The owner of the repository must allow Railway's GitHub
+App. Give both the settings of section 3 and set:
+
+| Setting | `web` | `worker` |
+|---|---|---|
+| Start command | `sh -c "exec uvicorn app.behind_proxy:railway --host 0.0.0.0 --port $PORT"` | `python -m app.worker` |
+| Pre-deploy command | `python -m scripts.migrate` | empty |
+| Healthcheck path | `/health` | empty |
+| Serverless (sleeping) | off | off |
+| Replicas | 1 | 1 |
+| Public domain | Settings > Networking > Generate Domain | none |
+
+`app.behind_proxy:railway` is important: Railway writes the visitor's address in
+[another header](https://docs.railway.com/networking/public-networking/specs-and-limits) than Heroku. Never use one host's
+name on the other. Then do the checks of sections 5 and 7. To stop paying, delete the project.
+
+## 13. What was tested
+
+- **Tested on a laptop:** `web` and `worker` with only the folders that go into the image, on a local test database: login,
+  pages, photo upload, reading a drawn photo, chat, login limit (section 7), and which files are written; memory (Windows);
+  updating the tables twice at the same time; starting on a database that a newer version updated; the demo data.
+- **Not tested:** building the Docker image (Docker wasn't running), Heroku and Railway themselves, the bottle with
+  `https://`, real photos of the printed drawer, restoring a database copy, and the demo data on Supabase.
