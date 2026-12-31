@@ -63,7 +63,13 @@ class OnnxCounter:
                 raise FileNotFoundError(f"ONNX model not found: {model_path}")
             import onnxruntime  # only the worker with a trained model needs it
 
-            session = onnxruntime.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+            # The arena keeps the memory of the largest run for the next one. Photos are rare and a small host
+            # bills memory by the minute, so give it back: a photo takes a few tenths of a second longer.
+            options = onnxruntime.SessionOptions()
+            options.enable_cpu_mem_arena = False
+            session = onnxruntime.InferenceSession(
+                str(model_path), options, providers=["CPUExecutionProvider"]
+            )
         self.session = session
         self.conf_threshold = conf_threshold
         self.iou_threshold = iou_threshold
