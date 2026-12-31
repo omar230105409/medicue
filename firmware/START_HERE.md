@@ -96,10 +96,19 @@ If the laptop's address changes later, change it here and upload both codes agai
 
 Test photos never change your doses.
 
-**"Found 0 of the 4 corner markers"** is normal until you print them. The slot squares are then just 4 equal parts of
-the photo. To print the markers (100% size, not "fit to page"):
+### Set the slot positions (once)
 
-    .venv\Scripts\python -m computer_vision.tools.make_markers --out markers.png
+The printed drawer has no corner markers, so tell the app where the slots are:
+
+1. Line the four slots with matte black card or foam, about 18 to 20 mm high. Do this before the photo.
+2. Fix the camera so it can't move. All four slots must be in the photo and sharp. If the sides are cut off, the lens is
+   too narrow: use a wide-angle one (about 120 degrees).
+3. Take a test photo, then open **Set slot positions** on the Camera test page. Put the lines on the top edge of each slot.
+4. Did the camera move? Do it again.
+
+If the page says the bottle uses the old drawer, run this once on the laptop:
+
+    .venv\Scripts\python -m scripts.seed --devices 0 --printed-drawer MC-0001
 
 ## Step 8: a real dose
 
@@ -107,8 +116,8 @@ the photo. To print the markers (100% size, not "fit to page"):
 2. The main ESP32 downloads it within 1 minute. At that time, the slot's LED and the buzzer turn on.
 3. Take the pill, then press **CONFIRM** once (a short press on BOOT does the same).
    Not ready yet? Press **SNOOZE** while it beeps: it goes quiet and beeps again after the snooze minutes.
-4. The app shows the dose as taken. Without the printed markers this takes about 10-20 seconds and means "the drawer was
-   opened". With the markers, the pill count decides.
+4. The app shows the dose as taken after about 10-20 seconds. This comes from pressing CONFIRM. The bottle has no sensor on
+   the drawer. The camera only watches for now (`CAMERA_MODE=shadow`).
 
 ## No Wi-Fi or no power
 

@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--work", type=Path, default=DEFAULT_WORK)
     parser.add_argument("--copies", type=int, default=2, help="drawer-scale copies per photo")
     parser.add_argument("--back-copies", type=int, default=6, help="copies per photo with foil-side pockets")
-    parser.add_argument("--hardware-version", default="drawer-v1")
+    parser.add_argument("--hardware-version", default="drawer-v2")
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args(argv)
 

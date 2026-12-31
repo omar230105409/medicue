@@ -98,7 +98,7 @@ def _dashed_rect(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Write a printable A4 sheet of the drawer's ArUco markers.")
     parser.add_argument("--out", type=Path, default=Path("markers.png"))
-    parser.add_argument("--hardware-version", default="drawer-v1")
+    parser.add_argument("--hardware-version", default="drawer-v2")
     parser.add_argument("--dpi", type=int, default=300)
     args = parser.parse_args(argv)
 
