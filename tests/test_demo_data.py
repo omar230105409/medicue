@@ -15,7 +15,7 @@ from app.models import Caregiver, Device, DoseLog, Medicine, MedicineCatalog, No
 from scripts import demo_data
 from scripts.demo_data import CAREGIVER_EMAIL, PATIENT_EMAIL, SERIAL, create_demo, demo_exists, remove_demo
 from tests.conftest import PASSWORD, make_user
-from tests.factories import make_device, make_medicine
+from tests.factories import make_device, make_medicine, make_snapshot, use_temp_storage
 
 API = "/api/v1"
 
@@ -111,6 +111,11 @@ def test_it_works_at_any_time_of_day(db, hour):
         assert not db.scalar(select(func.count()).where(DoseLog.taken_at > datetime.now(UTC)))
 
 
+def test_the_bottle_has_the_printed_drawer(demo, db):
+    device = db.scalar(select(Device).where(Device.serial_number == SERIAL))
+    assert device.hardware_version == settings.default_hardware_version == "drawer-v2"
+
+
 # ---------------------------------------------------------------- removing
 
 
@@ -192,6 +197,39 @@ def test_create_twice_then_remove(clean_database, capsys):
     assert saved() == empty
     assert demo_data.main(["--yes", "--remove"]) == 0
     assert "no demo data" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("backend", "host", "status", "code"),
+    [
+        ("local", "db.example.org", "done", 1),  # the server's photos can't be reached from here
+        ("local", "db.example.org", "deleted", 0),  # no photo left
+        ("local", "localhost", "done", 0),  # the photos are on this machine
+        ("supabase", "db.example.org", "done", 0),
+    ],
+)
+def test_remove_never_leaves_photos_behind(
+    clean_database, capsys, monkeypatch, tmp_path, backend, host, status, code
+):
+    assert demo_data.main(["--yes"]) == 0
+    storage = use_temp_storage(monkeypatch, tmp_path)
+    with SessionLocal() as db:
+        device = db.scalar(select(Device).where(Device.serial_number == SERIAL))
+        make_snapshot(db, device, datetime.now(UTC), "capture-0001", storage, status=status)
+        db.commit()
+    before = saved()
+    # Only the setting changes; the connection stays the test database.
+    monkeypatch.setattr(settings, "database_url", f"postgresql+psycopg://u:p@{host}:5432/x")
+    monkeypatch.setattr(settings, "storage_backend", backend)
+
+    assert demo_data.main(["--yes", "--remove"]) == code
+    captured = capsys.readouterr()
+    if code:
+        assert saved() == before
+        assert "Nothing was removed" in captured.err and "removed." not in captured.out
+        monkeypatch.setattr(settings, "storage_backend", "supabase")  # so the clean-up may delete it
+    else:
+        assert "removed." in captured.out and saved()["users"] == before["users"] - 2
 
 
 def test_a_failure_halfway_leaves_nothing(clean_database, monkeypatch):
