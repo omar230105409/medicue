@@ -44,10 +44,10 @@ No card, or under 18? See section 12.
    in PowerShell:
 
    ```powershell
-   pg_dump --schema=public --format=custom --file=medicue-backup.dump "<address>"
+   pg_dump --schema=public --format=custom --file=medicue-backup.dump "<database-address>"
    ```
 
-   `<address>` is in Supabase under **Connect > Session pooler** (port **5432**). It contains the database password, and
+   `<database-address>` is in Supabase under **Connect > Session pooler** (port **5432**). It contains the database password, and
    the file contains health data: don't share them, and don't put them in the project folder.
 3. **Make the photo bucket.** Supabase > **Storage** > **New bucket** > name `bottle-snapshots`, leave
    **Public bucket** off > **Create**.
@@ -115,9 +115,10 @@ heroku ps
 
 ## 5. Check that it works
 
-1. `heroku info` shows the address (**Web URL**), for example `https://<app-name>-1234.herokuapp.com`. Open
-   `<address>/health` in a browser: `{"status":"ok"}`. This only proves that `web` runs, **not** that the database works.
-2. Log in on `<address>/docs` or with the app (point 5). This checks the database.
+1. `heroku info` shows the address (**Web URL**), for example `https://medicue-demo-1234.herokuapp.com/`. Below,
+   `<address>` is only the middle part: `medicue-demo-1234.herokuapp.com`. Open `https://<address>/health` in a browser:
+   `{"status":"ok"}`. This only proves that `web` runs, **not** that the database works.
+2. Log in on `https://<address>/docs` or with the app (point 5). This checks the database.
 3. `heroku logs --tail` shows what both programs do. No error should come back again and again. `Ctrl+C` stops it.
    `R14` or `R15` means too little memory (section 6).
 4. Do the login check in section 7.
