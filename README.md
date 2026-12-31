@@ -93,8 +93,7 @@ passed 1,313 tests with 99 % coverage. The chatbot has its own tests: see [chatb
 | [docs/DEPLOY.md](docs/DEPLOY.md) | How to put the server online, and the laptop as a backup |
 | [docs/DEMO.md](docs/DEMO.md) | A demo with the simulator |
 
-## Licence
+## Credits
 
-GNU Affero General Public License v3.0: see [LICENSE](LICENSE). The pill counter was trained with Ultralytics
-YOLO11, which uses the same licence. Datasets, models, libraries and the font are credited in
-[CREDITS.md](CREDITS.md).
+The pill counter was trained with Ultralytics YOLO11. Datasets, models, libraries and the font are credited in
+[CREDITS.md](CREDITS.md). The project's own code has no licence yet.

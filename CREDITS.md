@@ -4,8 +4,8 @@ MediCue is built with the work of other people. This page names the datasets, mo
 that need credit, with the licence each one states. Licences were checked on 31 December 2026 at the place
 named in "Checked at". "Not confirmed" means we could not read the licence at its source on that day.
 
-The project's own code is published under the GNU Affero General Public License v3.0 ([LICENSE](LICENSE)).
-Why, and what it means, is in [docs/CREDITS_AND_LICENCES.md](docs/CREDITS_AND_LICENCES.md).
+The project's own code has no licence yet; the team decides later. What to know before that is in
+[docs/CREDITS_AND_LICENCES.md](docs/CREDITS_AND_LICENCES.md).
 
 ## Datasets the pill counter was trained on
 
