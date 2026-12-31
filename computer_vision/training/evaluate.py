@@ -9,6 +9,9 @@ truth.csv has one row per photo and slot (the photo's file name, its slot, the p
     drawer_001.jpg,1,8
     drawer_001.jpg,2,0
 
+The printed drawer (drawer-v2) has no markers, so give the slot positions marked in the app as well:
+--slot-positions positions.json, the answer of GET /devices/{id}/camera/slot-positions.
+
 Without --truth it reads the photo_NNN.json files written next to synthetic photos
 (python -m computer_vision.tools.synthetic --out samples/). A slot counts as "readable" when the server
 would trust it: pills_left is not None and confidence >= --min-confidence (camera_confidence_min).
@@ -21,7 +24,9 @@ from pathlib import Path
 
 import pandas as pd
 
+from computer_vision.runtime.layouts import load_layout
 from computer_vision.runtime.pipeline import get_counter, read_photo
+from computer_vision.runtime.types import SlotPositions
 
 
 def load_truth(photos: Path, truth: Path | None) -> pd.DataFrame:
@@ -40,13 +45,39 @@ def load_truth(photos: Path, truth: Path | None) -> pd.DataFrame:
     return pd.DataFrame(rows)[["photo", "slot_number", "pills_left"]]
 
 
+def synthetic_positions(photo: Path) -> SlotPositions | None:
+    """The slot positions stored next to a synthetic photo, if any."""
+    side_file = photo.with_suffix(".json")
+    if not side_file.is_file():
+        return None
+    return SlotPositions.from_json(json.loads(side_file.read_text(encoding="utf-8")).get("slot_positions"))
+
+
+def load_positions(path: Path | None) -> SlotPositions | None:
+    if path is None:
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not data.get("edges"):
+        raise SystemExit(f"{path} has no slot positions: set them in the app first (Camera test)")
+    return SlotPositions.from_json({"edges": data["edges"]})
+
+
 def evaluate(
-    photos: Path, truth: pd.DataFrame, counter_name: str, model: Path | None, hardware: str, min_conf: float
+    photos: Path,
+    truth: pd.DataFrame,
+    counter_name: str,
+    model: Path | None,
+    hardware: str,
+    min_conf: float,
+    positions: SlotPositions | None = None,
 ) -> pd.DataFrame:
     counter = get_counter(counter_name, model)
     rows = []
     for photo_name, expected in truth.groupby("photo"):
-        reading = read_photo((photos / photo_name).read_bytes(), hardware, counter)
+        marked = positions
+        if marked is None and not load_layout(hardware).markers:
+            marked = synthetic_positions(photos / photo_name)
+        reading = read_photo((photos / photo_name).read_bytes(), hardware, counter, marked)
         by_slot = {s.slot_number: s for s in reading.slots}
         for _, row in expected.iterrows():
             slot = by_slot.get(int(row["slot_number"]))
@@ -93,14 +124,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--counter", choices=["opencv", "onnx"], default="onnx")
     parser.add_argument("--model", type=Path, help="model.onnx (for --counter onnx)")
-    parser.add_argument("--hardware-version", default="drawer-v1")
+    parser.add_argument("--hardware-version", default="drawer-v2")
+    parser.add_argument("--slot-positions", type=Path, help="JSON with the marked slot positions (drawer-v2)")
     parser.add_argument("--min-confidence", type=float, default=0.80)
     parser.add_argument("--out", type=Path, default=Path("evaluation.csv"))
     args = parser.parse_args(argv)
 
     truth = load_truth(args.photos, args.truth)
     results = evaluate(
-        args.photos, truth, args.counter, args.model, args.hardware_version, args.min_confidence
+        args.photos,
+        truth,
+        args.counter,
+        args.model,
+        args.hardware_version,
+        args.min_confidence,
+        load_positions(args.slot_positions),
     )
     results.to_csv(args.out, index=False)
     for key, value in summary(results).items():

@@ -7,7 +7,7 @@ from app.core.deps import get_current_user
 from app.core.rate_limit import CAMERA_TEST_LIMIT, PAIR_LIMIT, limiter, user_key
 from app.database import get_db
 from app.models import User
-from app.schemas.camera import CameraTestOut
+from app.schemas.camera import CameraTestOut, SlotPositionsIn, SlotPositionsOut
 from app.schemas.device import DeviceOut, DevicePairRequest, DeviceUpdate, SlotAssign, SlotOut, SlotRefill
 from app.services import camera_test_service, device_service
 
@@ -78,6 +78,45 @@ def camera_test(
     """The bottle's newest photo with an outline around each slot and each pill found in it. For trying
     out the camera: it never changes a dose."""
     return camera_test_service.camera_test(db, user, device_id, base_url=str(request.base_url))
+
+
+@router.get("/{device_id}/camera/slot-positions", response_model=SlotPositionsOut)
+def get_slot_positions(
+    device_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    """Where the slots are in this bottle's photos, as marked by its owner."""
+    return camera_test_service.get_slot_positions(db, user, device_id)
+
+
+@router.put(
+    "/{device_id}/camera/slot-positions",
+    response_model=SlotPositionsOut,
+    responses={
+        400: {"description": "SLOT_POSITIONS_INVALID: crossed, mirrored or too small, or not 1 per wall."},
+        404: {"description": "DEVICE_NOT_FOUND or PHOTO_NOT_FOUND."},
+        429: {"description": "Too many tries."},
+        503: {"description": "VISION_NOT_READY or STORAGE_UNAVAILABLE."},
+    },
+)
+@limiter.limit(CAMERA_TEST_LIMIT, key_func=user_key)
+def set_slot_positions(
+    device_id: uuid.UUID,
+    data: SlotPositionsIn,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Say where the slots are in the bottle's photos, marked on one of its test photos. Needed once per
+    bottle when the drawer has no corner markers, and again if the camera moves."""
+    return camera_test_service.set_slot_positions(db, user, device_id, data)
+
+
+@router.delete("/{device_id}/camera/slot-positions", status_code=status.HTTP_204_NO_CONTENT)
+def clear_slot_positions(
+    device_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    """Forget the slot positions."""
+    camera_test_service.clear_slot_positions(db, user, device_id)
 
 
 @router.get("/{device_id}/slots", response_model=list[SlotOut])

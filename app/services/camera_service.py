@@ -64,12 +64,19 @@ FALLBACK_LOOKBACK = event_service.MAX_AGE  # openings synced late from an offlin
 # ---------------------------------------------------------------- computer vision (worker only)
 
 
-def read_photo(jpeg: bytes, hardware_version: str, counter: object):
+def slot_positions(device: Device) -> object | None:
+    """The slot positions the owner marked for this bottle (computer_vision SlotPositions), or None."""
+    from computer_vision.runtime.types import SlotPositions
+
+    return SlotPositions.from_json(device.slot_positions)
+
+
+def read_photo(jpeg: bytes, hardware_version: str, counter: object, positions: object | None = None):
     """computer_vision.runtime.read_photo, imported on first use: it needs numpy/OpenCV, which only the
     worker installs (requirements-vision.txt)."""
     from computer_vision import runtime
 
-    return runtime.read_photo(jpeg, hardware_version, counter)
+    return runtime.read_photo(jpeg, hardware_version, counter, positions)
 
 
 def get_counter(name: str, model_path: Path | None) -> object:
@@ -206,7 +213,7 @@ def process_snapshot(db: Session, snapshot: DeviceSnapshot) -> None:
         _finish(snapshot, "failed")
         camera_error(db, snapshot, "photo missing from storage")
         return
-    photo = read_photo(jpeg, device.hardware_version, _counter())
+    photo = read_photo(jpeg, device.hardware_version, _counter(), slot_positions(device))
     if not photo.aligned:
         _finish(snapshot)
         camera_error(db, snapshot, photo.error or "photo not aligned")

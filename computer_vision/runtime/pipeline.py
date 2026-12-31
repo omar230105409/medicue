@@ -1,9 +1,10 @@
 """read_photo and get_counter: the two functions the backend worker calls.
 
-read_photo(jpeg, hardware_version, counter):
+read_photo(jpeg, hardware_version, counter, positions):
 1. load the drawer layout for the bottle's hardware version (unknown version -> LayoutError);
 2. decode the JPEG (bad bytes -> aligned=False, "not a JPEG" / "decode failed");
-3. find the ArUco markers and warp the photo to the canonical layout (too few markers -> aligned=False);
+3. find the slots and warp the photo to the canonical layout (align.py): with the slot positions the owner
+   marked, or else the ArUco markers (nothing marked, or too few markers -> aligned=False);
 4. run the counter on each slot's crop separately and keep the pockets whose box centre lies in that slot.
    Per slot, not once on the whole drawer: a model enlarges its input to 640 px, so a slot crop shows pills
    about 3x bigger than the whole drawer would, which is close to the size it was trained on (counting
@@ -24,9 +25,16 @@ from typing import Literal
 import cv2
 import numpy as np
 
-from computer_vision.runtime.align import align_drawer
+from computer_vision.runtime.align import locate_drawer
 from computer_vision.runtime.layouts import DrawerLayout, SlotRect, load_layout
-from computer_vision.runtime.types import PhotoReading, Pocket, PocketCounter, SlotReading, StripSide
+from computer_vision.runtime.types import (
+    PhotoReading,
+    Pocket,
+    PocketCounter,
+    SlotPositions,
+    SlotReading,
+    StripSide,
+)
 
 SIDE_MAJORITY = 0.8  # share of pockets that must agree for strip_side "front" / "back"
 LOW_SCORE = 0.5  # pockets below this score make the slot less certain
@@ -86,7 +94,9 @@ def get_counter(name: Literal["opencv", "onnx"], model_path: Path | None = None)
         return _counters[key]
 
 
-def read_photo(jpeg: bytes, hardware_version: str, counter: PocketCounter) -> PhotoReading:
+def read_photo(
+    jpeg: bytes, hardware_version: str, counter: PocketCounter, positions: SlotPositions | None = None
+) -> PhotoReading:
     """Count the pills in every slot of one drawer photo. Never raises for a bad photo."""
     layout = load_layout(hardware_version)
     version = counter.version
@@ -94,7 +104,7 @@ def read_photo(jpeg: bytes, hardware_version: str, counter: PocketCounter) -> Ph
     if image is None:
         return PhotoReading(model_version=version, aligned=False, error=error)
 
-    alignment = align_drawer(image, layout)
+    alignment = locate_drawer(image, layout, positions)
     if alignment.image is None:
         return PhotoReading(model_version=version, aligned=False, error=alignment.error)
 
