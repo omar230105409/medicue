@@ -8,8 +8,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # Both the worker and the API read bottle photos: the worker for every one that arrives, the API
-# for the camera test screen. So the default includes numpy, OpenCV and ONNX Runtime. Build with
-# REQUIREMENTS=requirements.txt for a smaller image without the camera test.
+# for the camera test screen. So the default includes numpy, OpenCV and ONNX Runtime, which cost
+# about 470 MB (800 MB built, against 334 MB without). Build with REQUIREMENTS=requirements.txt
+# for the smaller image: the app still starts and every other endpoint works, and the camera test
+# answers 503.
 ARG REQUIREMENTS=requirements-vision.txt
 COPY requirements.txt requirements-vision.txt ./
 RUN pip install -r ${REQUIREMENTS}
