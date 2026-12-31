@@ -62,6 +62,7 @@ class DrawerLayout:
     markers: tuple[Marker, ...]
     slots: tuple[SlotRect, ...]
     floor_max_gray: int
+    model_scale: float = 1.0  # size at which a trained model is shown a slot (pipeline.find_slot_pockets)
     guard_markers: tuple[int, ...] = ()  # ids of the markers on the body that show whether the camera moved
 
     def aruco_dictionary_id(self) -> int:
@@ -123,6 +124,7 @@ def load_layout(hardware_version: str) -> DrawerLayout:
                 for s in data["slots"]
             ),
             floor_max_gray=int(data["floor_max_gray"]),
+            model_scale=float(data.get("model_scale", 1.0)),
             guard_markers=tuple(int(i) for i in data.get("guard_markers", [])),
         )
     except (KeyError, TypeError, ValueError) as exc:
@@ -141,6 +143,8 @@ def _check(layout: DrawerLayout, name: str) -> None:
     ids = [*(m.id for m in layout.markers), *layout.guard_markers]
     if len(set(ids)) != len(ids):
         problems.append("duplicate marker ids")
+    if not 0.1 <= layout.model_scale <= 1:
+        problems.append("model_scale must be between 0.1 and 1")
     if layout.markers and not 3 <= layout.min_markers <= len(layout.markers):
         problems.append("min_markers must be at least 3 and at most the number of markers")
     if not layout.markers and layout.min_markers != 0:

@@ -67,7 +67,11 @@ def inspect_photo(
     boxes = []
     for slot in slots:
         to_photo = alignment.to_photo(slot.slot_number) if guess is None else guess
-        pockets = [p for p in find_slot_pockets(view, slot, counter) if slot.contains(*_centre(p.box))]
+        pockets = [
+            p
+            for p in find_slot_pockets(view, slot, counter, layout.model_scale)
+            if slot.contains(*_centre(p.box))
+        ]
         boxes.append(
             SlotBox(
                 reading=read_slot(view, slot, pockets, layout),

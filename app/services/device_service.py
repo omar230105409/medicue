@@ -74,6 +74,9 @@ def pair_device(db: Session, user: User, data: DevicePairRequest) -> Device:
     device.owner_id = user.id
     device.pairing_code_hash = None
     device.pairing_failed_attempts = 0
+    # Set by a previous owner: wrong ones would miscount this patient's pills. Also cleared on unpairing, but
+    # a deleted account releases its bottles without that.
+    device.slot_positions = None
     if data.name:
         device.name = data.name
     db.commit()
@@ -113,6 +116,7 @@ def unpair_device(db: Session, user: User, device_id: uuid.UUID) -> None:
         slot.medicine_id = None
         slot.pills_remaining = 0
     device.owner_id = None
+    device.slot_positions = None
     db.commit()
 
 

@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.config import settings
+from app.core.security import hash_token
 from app.core.timeutil import utcnow
 from app.models import CameraReading, ScheduleEvent
 from app.services import camera_service, camera_test_service
@@ -189,3 +190,20 @@ def test_marking_on_a_photo_that_is_not_a_picture(client, db, auth_headers, devi
     body = {"snapshot_id": str(broken.id), "edges": EDGES}
     response = client.put(positions_url(device), headers=auth_headers, json=body)
     assert (response.status_code, response.json()["code"]) == (400, "SLOT_POSITIONS_INVALID")
+
+
+def test_the_next_owner_starts_without_slot_positions(client, db, user, auth_headers, device):
+    marked = {"edges": EDGES, "guards": {}}
+    device.slot_positions = marked
+    db.commit()
+    assert client.delete(f"/api/v1/devices/{device.id}", headers=auth_headers).status_code == 204
+    db.refresh(device)
+    assert device.slot_positions is None
+
+    device.slot_positions = marked  # released another way: the owner's account was deleted
+    device.pairing_code_hash = hash_token("123456")
+    db.commit()
+    body = {"serial_number": device.serial_number, "pairing_code": "123456"}
+    assert client.post("/api/v1/devices/pair", headers=auth_headers, json=body).status_code == 200
+    db.refresh(device)
+    assert device.slot_positions is None

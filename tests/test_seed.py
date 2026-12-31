@@ -294,3 +294,16 @@ def test_main_rejects_bad_arguments(run, argv):
     with pytest.raises(SystemExit) as exc_info:
         run(*argv)
     assert exc_info.value.code == 2
+
+
+def test_main_gives_a_bottle_the_printed_drawer(db, run):
+    run("--devices", "1")
+    device = db.scalar(select(Device).where(Device.serial_number == "MC-0001"))
+    assert device.hardware_version == "drawer-v2"  # new bottles have it already
+    device.hardware_version, device.slot_positions = "drawer-v1", {"edges": []}
+    db.commit()
+
+    code, out, err = run("--catalog-only", "--printed-drawer", "MC-0001", "--printed-drawer", "MC-9999")
+    assert code == 1 and "MC-0001: drawer layout drawer-v2." in out and "MC-9999" in err
+    db.refresh(device)
+    assert (device.hardware_version, device.slot_positions) == ("drawer-v2", None)

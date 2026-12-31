@@ -43,7 +43,8 @@ class Settings(BaseSettings):
     camera_confidence_min: float = 0.80
     # No camera result this long after the drawer opened: the drawer rule decides instead.
     camera_result_timeout_minutes: int = 2
-    default_hardware_version: str = "drawer-v1"  # picks the drawer layout in computer_vision/runtime/layouts
+    # The drawer layout (computer_vision/runtime/layouts) that scripts.seed gives new bottles.
+    default_hardware_version: str = "drawer-v2"
     snapshot_max_bytes: int = 250_000
     max_request_bytes: int = 1_000_000  # any request body; must stay above snapshot_max_bytes
     snapshot_retention_days: int = 7
@@ -73,6 +74,9 @@ class Settings(BaseSettings):
     push_max_age_minutes: int = 60
     push_batch_size: int = 100
     push_run_seconds: int = 20  # one push run stops after this; the rest waits for the next run
+
+    # The app's chat (POST /chat, chatbot/). Needs requirements-chat.txt; without it the chat answers 503.
+    chat_enabled: bool = True
 
     # Sign in with Google (POST /auth/google). The OAuth client IDs whose ID tokens we accept, comma
     # separated: the "Web application" client the app passes as serverClientId. Empty turns it off.

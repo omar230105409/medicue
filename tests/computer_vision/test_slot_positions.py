@@ -11,7 +11,8 @@ from computer_vision.runtime import inspect_photo, read_photo
 from computer_vision.runtime.align import align_by_positions, camera_moved, find_guards, locate_drawer
 from computer_vision.runtime.counters.opencv_counter import OpenCvCounter
 from computer_vision.runtime.layouts import load_layout
-from computer_vision.runtime.types import SlotPositions
+from computer_vision.runtime.pipeline import find_slot_pockets
+from computer_vision.runtime.types import Pocket, SlotPositions
 from computer_vision.tools.synthetic import EMPTY_SLOT, SlotSpec, make_drawer_photo
 
 LAYOUT = load_layout("drawer-v2")
@@ -218,3 +219,42 @@ def test_marker_sheet_for_the_shelf() -> None:
     assert sorted(ids.flatten().tolist()) == [10, 11]
     side = np.linalg.norm(corners[0][0][0] - corners[0][0][1])
     assert side == pytest.approx(7.5 / 25.4 * 300, abs=2)
+
+
+# ---------------------------------------------------------------- the size a trained model sees
+
+
+class Recorder:
+    """A counter that keeps the crop it was given and reports one pocket in the middle of it."""
+
+    version = "recorder"
+
+    def __init__(self, trained: bool) -> None:
+        self.is_trained_model = trained
+        self.crops: list[np.ndarray] = []
+
+    def find_pockets(self, crop: np.ndarray) -> list[Pocket]:
+        self.crops.append(crop)
+        height, width = crop.shape[:2]
+        middle = (width / 2 - 10, height / 2 - 10, width / 2 + 10, height / 2 + 10)
+        return [Pocket("full_front", 0.9, middle), Pocket("full_front", 0.9, (-50, 0, width + 50, height))]
+
+
+def test_a_trained_model_sees_the_slot_at_half_size() -> None:
+    image = np.full((LAYOUT.height, LAYOUT.width, 3), 200, dtype=np.uint8)
+    slot = LAYOUT.slots[1]
+    model, baseline = Recorder(trained=True), Recorder(trained=False)
+    middle, wide = find_slot_pockets(image, slot, model, LAYOUT.model_scale)
+    crop = model.crops[0]
+    assert crop.shape == (slot.h, slot.w, 3)
+    assert tuple(crop[0, 0]) == (114, 114, 114) and tuple(crop[slot.h // 2, slot.w // 2]) == (200, 200, 200)
+    assert np.mean(crop == 200) == pytest.approx(0.25, abs=0.01)
+    # 20 px in the small picture are 40 px in the drawer, still around the middle of the slot
+    x1, y1, x2, y2 = middle.box
+    assert (x2 - x1, y2 - y1) == (40, 40)
+    assert (x1 + x2) / 2 == pytest.approx(slot.x + slot.w / 2, abs=1)
+    assert wide.box == (slot.x, slot.y, slot.x + slot.w, slot.y + slot.h)  # kept inside the slot
+
+    find_slot_pockets(image, slot, baseline, LAYOUT.model_scale)
+    assert np.all(baseline.crops[0] == 200)  # the OpenCV baseline measures pixels: never resized
+    assert load_layout("drawer-v1").model_scale == 1

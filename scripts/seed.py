@@ -5,6 +5,7 @@
     python -m scripts.seed --catalog-only       # same as --devices 0
     python -m scripts.seed --reset-pairing MC-0002   # new pairing code for an unpaired bottle
     python -m scripts.seed --reset-secret MC-0001    # new device secret (reflash the firmware)
+    python -m scripts.seed --devices 0 --printed-drawer MC-0001   # this bottle has the printed drawer
 
 Uses DATABASE_URL. Bottle secrets and pairing codes are stored only as hashes, so the plain
 values are printed once, when they are created: the secret goes into the bottle firmware and
@@ -21,6 +22,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.core.security import hash_token
 from app.database import SessionLocal
 from app.exceptions import AppError, Conflict, NotFound
@@ -84,7 +86,10 @@ def seed_devices(db: Session, count: int, slots: int) -> list[tuple[str, str, st
             continue
         secret, code = new_device_secret(), new_pairing_code()
         device = Device(
-            serial_number=serial, device_secret_hash=hash_token(secret), pairing_code_hash=hash_token(code)
+            serial_number=serial,
+            device_secret_hash=hash_token(secret),
+            pairing_code_hash=hash_token(code),
+            hardware_version=settings.default_hardware_version,
         )
         device.slots = [Slot(slot_number=n) for n in range(1, slots + 1)]
         db.add(device)
@@ -118,6 +123,14 @@ def reset_secret(db: Session, serial: str) -> str:
     device.device_secret_hash = hash_token(secret)
     db.commit()
     return secret
+
+
+def set_printed_drawer(db: Session, serial: str) -> None:
+    """Switch a bottle to the printed drawer's layout. Its owner then marks the slots in the app."""
+    device = _get_device(db, serial)
+    device.hardware_version = settings.default_hardware_version
+    device.slot_positions = None
+    db.commit()
 
 
 def _print_table(title: str, rows: list[tuple[str, str, str]]) -> None:
@@ -155,6 +168,13 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         metavar="SERIAL",
         help="new device secret for a bottle (repeatable)",
     )
+    parser.add_argument(
+        "--printed-drawer",
+        action="append",
+        default=[],
+        metavar="SERIAL",
+        help="the bottle has the 3D-printed drawer; mark its slots in the app afterwards (repeatable)",
+    )
     args = parser.parse_args(argv)
     if args.devices < 0:
         parser.error("--devices must be 0 or more")
@@ -191,6 +211,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         for serial in args.reset_secret:
             try:
                 resets.append((serial, "(unchanged)", reset_secret(db, serial)))
+            except AppError as exc:
+                print(f"Error: {exc.detail}", file=sys.stderr)
+                failed = True
+        for serial in args.printed_drawer:
+            try:
+                set_printed_drawer(db, serial)
+                print(f"{serial}: drawer layout {settings.default_hardware_version}.")
             except AppError as exc:
                 print(f"Error: {exc.detail}", file=sys.stderr)
                 failed = True

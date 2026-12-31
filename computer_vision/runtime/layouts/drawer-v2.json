@@ -8,8 +8,11 @@
     "(Camera test > Set slot positions).",
     "guard_markers: optional 7.5 mm markers glued on the body's flat shelf beside the drawer (12 mm wide, level",
     "with the drawer's rim). They only show whether the camera has moved since the slots were marked.",
+    "model_scale: a slot holds a short cut strip, so its pills look much bigger than in the photos the model",
+    "learned from. Shown at half size it counts better (computer_vision/README.md, 'Printed drawer').",
+    "The printed plastic is white: line every slot with something matte black, or this floor value is useless.",
     "floor_max_gray: brightest gray value (0-255) of an empty slot; brighter pixels mean something lies there.",
-    "Not measured on the printed plastic yet. A light drawer only makes empty slots read as not sure."
+    "Not measured on a real lined drawer yet."
   ],
   "hardware_version": "drawer-v2",
   "width": 992,
@@ -25,5 +28,6 @@
     {"slot_number": 3, "x": 509, "y": 20, "w": 219, "h": 535},
     {"slot_number": 4, "x": 753, "y": 20, "w": 219, "h": 535}
   ],
-  "floor_max_gray": 110
+  "floor_max_gray": 110,
+  "model_scale": 0.5
 }

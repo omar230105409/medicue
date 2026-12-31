@@ -56,6 +56,7 @@ CLUTTER_SHARE = 0.08  # share of bright pixels above which a slot without pocket
 FLOOR_DEVIATION = 25
 DEVIATION_SHARE = 0.05
 SLOT_INNER_MARGIN = 6  # px left out at the slot edge for that check (a divider may show after alignment)
+FRAME_GRAY = 114  # around a crop shown smaller: the gray the model's training images were padded with
 UNREADABLE_SHARE = 0.3  # share of black (outside the photo, covered lens) or blown-out pixels
 JPEG_MAGIC = b"\xff\xd8\xff"
 
@@ -109,17 +110,43 @@ def read_photo(
         return PhotoReading(model_version=version, aligned=False, error=alignment.error)
 
     slots = [
-        read_slot(alignment.image, slot, find_slot_pockets(alignment.image, slot, counter), layout)
+        read_slot(
+            alignment.image,
+            slot,
+            find_slot_pockets(alignment.image, slot, counter, layout.model_scale),
+            layout,
+        )
         for slot in layout.slots
     ]
     return PhotoReading(model_version=version, aligned=True, slots=slots)
 
 
-def find_slot_pockets(aligned: np.ndarray, slot: SlotRect, counter: PocketCounter) -> list[Pocket]:
-    """Pockets found in one slot's crop, with their boxes moved back to whole-drawer coordinates."""
+def find_slot_pockets(
+    aligned: np.ndarray, slot: SlotRect, counter: PocketCounter, model_scale: float = 1.0
+) -> list[Pocket]:
+    """Pockets found in one slot's crop, with their boxes moved back to whole-drawer coordinates.
+
+    model_scale < 1: a trained model gets the crop smaller, in the middle of a gray frame of the same size, so
+    its pills are as big as in the photos it learned from. The OpenCV baseline measures pixels and always gets
+    the crop as it is.
+    """
     crop = aligned[slot.y : slot.y + slot.h, slot.x : slot.x + slot.w]
+    scale = model_scale if getattr(counter, "is_trained_model", False) else 1.0
+    left = top = 0
+    if scale < 1:
+        small = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        left, top = (slot.w - small.shape[1]) // 2, (slot.h - small.shape[0]) // 2
+        crop = np.full_like(crop, FRAME_GRAY)
+        crop[top : top + small.shape[0], left : left + small.shape[1]] = small
+
+    def back(x: float, y: float) -> tuple[float, float]:
+        return (
+            slot.x + min(max((x - left) / scale, 0.0), float(slot.w)),
+            slot.y + min(max((y - top) / scale, 0.0), float(slot.h)),
+        )
+
     return [
-        Pocket(p.cls, p.score, (p.box[0] + slot.x, p.box[1] + slot.y, p.box[2] + slot.x, p.box[3] + slot.y))
+        Pocket(p.cls, p.score, (*back(p.box[0], p.box[1]), *back(p.box[2], p.box[3])))
         for p in counter.find_pockets(crop)
     ]
 
