@@ -182,6 +182,11 @@ def ingredient(name: str) -> str:
     return known_names().get(plain, plain)
 
 
+def name_forms() -> set[str]:
+    """Every spelling we recognise, English and Arabic, as fold() writes it."""
+    return set(known_names()) | set(_arabic_forms())
+
+
 @dataclass(frozen=True)
 class Medicine:
     asked: str  # how to call it in the answer: "Glucophage"
