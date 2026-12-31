@@ -90,6 +90,7 @@ passed 1,169 tests with 99.7 % coverage. The chatbot has its own tests: see [cha
 | [frontend/INTEGRATION.md](frontend/INTEGRATION.md), [docs/OFFLINE_SYNC.md](docs/OFFLINE_SYNC.md), [docs/PUSH.md](docs/PUSH.md) | How the app talks to the server, works offline and gets alerts |
 | [docs/CAREGIVER_CONSENT.md](docs/CAREGIVER_CONSENT.md) | How a caregiver is invited and accepts |
 | [docs/LOAD_TEST.md](docs/LOAD_TEST.md) | 50 bottles and 200 users on a PC: 95 % of answers within 65 ms, no errors |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | How to put the server online, and the laptop as a backup |
 | [docs/DEMO.md](docs/DEMO.md) | A demo with the simulator |
 
 ## Licence

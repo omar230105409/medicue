@@ -217,7 +217,8 @@ CI runs `ruff check .` and `ruff format --check .`, so run both before pushing.
 
 ## Docker Compose
 
-`docker-compose.yml` defines `db` (postgres:18), `api` and `worker`. With a filled-in `.env`:
+`docker-compose.yml` defines `db` (postgres:18), `migrate` (updates the tables once, then stops), `api` and
+`worker`. The last two start only after `migrate` succeeded. With a filled-in `.env`:
 
 ```bash
 docker compose up --build        # start the stack
