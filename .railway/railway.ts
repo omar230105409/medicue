@@ -38,9 +38,9 @@ export default defineRailway(() => {
     deploy: { restartPolicyType: "ALWAYS", sleepApplication: false, drainingSeconds: 10 },
     env: {
       ...settings,
-      // Railway's proxy is the only way in, so its "real visitor address" header can be believed.
-      // Without this every visitor looks like one address and they share the login limit.
-      FORWARDED_ALLOW_IPS: "*",
+      // Login limits per visitor, from the X-Real-IP header that Railway sets (app/behind_proxy.py).
+      // Don't use FORWARDED_ALLOW_IPS=* for this: a visitor could then fake a new address each time.
+      APP_MODULE: "app.behind_proxy:app",
       GOOGLE_CLIENT_IDS: preserve(),
       BREVO_API_KEY: preserve(),
       EMAIL_FROM: preserve(),

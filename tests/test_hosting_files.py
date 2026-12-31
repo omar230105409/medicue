@@ -8,8 +8,8 @@ from app.config import Settings
 ROOT = Path(__file__).resolve().parent.parent
 DOCKERFILE = (ROOT / "Dockerfile").read_text(encoding="utf-8")
 RAILWAY = (ROOT / ".railway" / "railway.ts").read_text(encoding="utf-8")
-# Read by uvicorn, not by app/config.py.
-SERVER_SETTINGS = {"FORWARDED_ALLOW_IPS"}
+# Read by the Dockerfile's start command, not by app/config.py.
+SERVER_SETTINGS = {"APP_MODULE"}
 
 
 def test_every_folder_the_image_copies_exists():
@@ -34,6 +34,8 @@ def test_only_the_api_updates_the_schema():
 def test_railway_settings_exist_in_the_app_and_hold_no_secret():
     values = dict(re.findall(r"^\s+([A-Z][A-Z_]+): (.+?),(?: //.*)?$", RAILWAY, flags=re.MULTILINE))
     assert {name.lower() for name in values.keys() - SERVER_SETTINGS} <= set(Settings.model_fields)
+    assert values["APP_MODULE"] == '"app.behind_proxy:app"'
+    assert "${APP_MODULE:-app.main:app}" in DOCKERFILE
     assert values["CAMERA_MODE"] == '"shadow"'
     assert values["STORAGE_BACKEND"] == '"supabase"'
     secret = re.compile("SECRET|KEY|URL|JSON|IDS|EMAIL")

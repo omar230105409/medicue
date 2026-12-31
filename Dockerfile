@@ -42,6 +42,7 @@ EXPOSE 8000
 # Only serves. The image never changes the database by itself: `python -m scripts.migrate` does that,
 # once per release, before the new version starts (Railway: pre-deploy command of the API service;
 # Docker Compose: the `migrate` service). The worker runs this image with `python -m app.worker`.
-# Hosts such as Railway choose the port with PORT. Settings (DATABASE_URL, JWT_SECRET, ...) come from
-# the environment.
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# Hosts such as Railway choose the port with PORT. Behind a proxy that sets X-Real-IP (Railway), also set
+# APP_MODULE=app.behind_proxy:app, so login limits count per visitor.
+# Settings (DATABASE_URL, JWT_SECRET, ...) come from the environment.
+CMD ["sh", "-c", "exec uvicorn ${APP_MODULE:-app.main:app} --host 0.0.0.0 --port ${PORT:-8000}"]
