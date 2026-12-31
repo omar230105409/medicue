@@ -11,6 +11,24 @@ def arabic_text(q):
     return " ".join(q.lower().translate(str.maketrans("أإآىـ", "اااي ")).strip(" ؟?!.").split())
 
 
+_ARABIC = re.compile(r"[\u0600-\u06ff]")
+_FOLD = str.maketrans("أإآٱىةؤئگچڤپ٠١٢٣٤٥٦٧٨٩", "اااايهويججفب0123456789", "ـء")
+
+
+def is_arabic(q):
+    """Should this question be answered in Arabic?"""
+    return _ARABIC.search(q) is not None
+
+
+def fold(q):
+    """One spelling for matching: lower case, no diacritics, one form of alef, yaa and taa marbuta,
+    western digits, no punctuation except apostrophes, no letter written three times or more."""
+    q = "".join(c for c in unicodedata.normalize("NFKC", q) if not unicodedata.combining(c))
+    q = q.lower().replace("\u2019", "'").replace("\u2018", "'").replace("`", "'").translate(_FOLD)
+    q = re.sub(r"(\D)\1{2,}", r"\1\1", q)
+    return " ".join(re.sub(r"[^\w\s'.,?!;:%/+-]|_", " ", q.translate({0x061F: "?", 0x060C: ","})).split())
+
+
 ARABIC_NAMES = {
     "ميتفورمين": "metformin",
     "الميتفورمين": "metformin",
