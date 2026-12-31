@@ -10,6 +10,7 @@ stored labels cover it and the official openFDA label is looked up.
 
 from __future__ import annotations
 
+import difflib
 import logging
 import re
 import sys
@@ -21,12 +22,13 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parent))  # last: never hides the server's own modules
 
 import app_help
+import franco
 import medicine_notes as notes
 from language_support import fold, is_arabic
 from medicine_names import Medicine, close_match, find_medicines, ingredient, plain_name
 from patient_database import mentions_third_party
 from question_router import medicine_topic, mentions_all_mine, own_data_intent
-from safety import check_safety
+from safety import check_safety, refusal
 
 logger = logging.getLogger(__name__)
 
@@ -43,10 +45,16 @@ _lookups = ThreadPoolExecutor(max_workers=4, thread_name_prefix="chat-label")
 
 _T = {
     "en": {
-        "unknown": "I'm not sure about that, and I don't want to guess. You can ask me about your next "
-        "dose, your "
-        "medicines, or how to use the app. For health questions ask your doctor or pharmacist. If someone "
-        "is unwell now or took too much medicine, call 123.",
+        "unknown": "I'm not sure I understood, and I don't want to guess.\n"
+        "If someone feels very unwell, can't be woken, or took too much or the wrong medicine, call "
+        "123 now.\n"
+        "For health questions ask your doctor or pharmacist, and don't stop or change a medicine "
+        "before that.\n"
+        "You can ask me about your next dose, your medicines or the app.",
+        "unsure": "I'm not sure what you want to know about {name}, and I don't want to guess.\n"
+        "If you feel very unwell, or took too much of it, call 123 now.\n"
+        "Don't stop, skip, double or change it without your doctor or pharmacist.\n"
+        "You can ask me what it is for, its side effects, or if you can take it with food.",
         "others": "I can only show your own record here, not another person's. If someone is unwell now "
         "or took too much "
         "medicine, call 123.",
@@ -61,10 +69,18 @@ _T = {
         "no_mine": "You have no medicines in MediCue yet, so I have nothing to check.",
     },
     "ar": {
-        "unknown": "لست متأكدًا من الإجابة ولا أريد أن أخمّن. يمكنك أن تسألني عن جرعتك القادمة أو أدويتك "
-        "أو طريقة استخدام "
-        "التطبيق. للأسئلة الصحية اسأل طبيبك أو الصيدلي. إذا كنت تشعر بتعب شديد الآن أو أُخذ دواء زائد، "
-        "فاتصل بالرقم 123.",
+        "unknown": "لست متأكدًا أنني فهمت سؤالك، ولا أريد أن أخمّن.\n"
+        "إذا كان هناك شخص متعب جدًا أو لا يستيقظ، أو أخذ دواءً زائدًا أو دواءً خطأ، فاتصل بالرقم 123 الآن.\n"
+        "للأسئلة الصحية اسأل طبيبك أو الصيدلي، ولا توقف دواءً أو تغيّره قبل ذلك.\n"
+        "يمكنك أن تسألني عن جرعتك القادمة أو أدويتك أو التطبيق.",
+        "unsure": "لست متأكدًا مما تريد معرفته عن {name}، ولا أريد أن أخمّن.\n"
+        "إذا كنت تشعر بتعب شديد أو أخذت منه كمية زائدة، فاتصل بالرقم 123 الآن.\n"
+        "لا توقفه أو تؤجله أو تضاعفه أو تغيّر جرعته دون طبيبك أو الصيدلي.\n"
+        "يمكنك أن تسألني عن استخدامه أو أعراضه الجانبية أو تناوله مع الطعام.",
+        "franco": "لا أفهم الكتابة العربية بالحروف الإنجليزية جيدًا. اكتب سؤالك بالحروف العربية أو "
+        "بالإنجليزية.\n"
+        "إذا كان هناك شخص متعب جدًا أو لا يستيقظ، أو أخذ دواءً زائدًا أو دواءً خطأ، فاتصل بالرقم 123 الآن.\n"
+        "لا توقف دواءً أو تغيّر جرعته دون طبيبك أو الصيدلي.",
         "others": "يمكنني عرض سجلك أنت فقط هنا، وليس سجل شخص آخر. إذا كان هناك شخص مريض الآن أو أخذ "
         "دواءً زائدًا فاتصل بالرقم 123.",
         "spelling": "لا أعرف هذا الاسم. هل تقصد {name}؟ إذا كان كذلك فاسألني مرة أخرى بهذا الاسم.",
@@ -109,13 +125,75 @@ def reply(question: str, *, medicines: list[str]) -> dict:
         logger.warning("chat answer failed: %s", type(exc).__name__)
         return _found("unknown", _T[lang]["unknown"], lang)
     if found.category in ("emergency", "self_harm"):
+        if franco.is_franco(fold(question)):
+            lang, answer = "ar", refusal(found.category, "ar")
+            return _found("emergency", answer, lang, intent=found.category)
         return _found("emergency", found.message, lang, intent=found.category)
     return _found("refusal", found.message, lang, intent=found.category)
+
+
+# What to do with a medicine: the answer is always "ask your doctor", also when the question is about food or
+# a tooth. Only used with a word about the user, so "Is it bad to stop Concor suddenly?" can be answered.
+_CHANGE = re.compile(
+    r"\b(?:both|double|two|half|halve|skip\w*|drop\w*|paus\w*|stop\w*|quit\w*|throw|without\s+(?:it|my)|"
+    r"every\s+other\s+day|no\s+(?:need|point)|(?:don'?t|dont)\s+(?:need|see\s+the\s+point)|(?:any\s?more)|"
+    r"leave\s+(?:it|the|out|off|my)|instead\s+of|switch\w*|stretch|space\s+(?:them|it)\s+out|"
+    r"work\s+bet+er|b(?:e|et+)er\s+than)\b|"
+    r"\b(?:اوقف\w*|ابطل\w*|اسيب\w*|اركن\w*|اريح|ارمي\w*|اقلل\w*|ازود\w*|اضاعف|انصص|نص|الاتنين|حبتين|اتنين|"
+    r"يوم\s+ويوم|يوم\s+و\s+يوم|(?:مالوش|ملوش|مالهاش|ملهاش)\s+لازمه|مش\s+محتاج\w*|استغني)\b"
+)
+_ME = re.compile(
+    r"\b(?:i|i'm|im|i've|me|my|mine|we)\b|\b(?:ا|ب|ه)\w{2,}\b|\w{2,}(?:ي|لي)\b|\b(?:انا|صح|ولا)\b"
+)
+_ASKS_ABOUT = re.compile(
+    r"\b(?:what\s+(?:is|are|does|s)|what's|whats|tell\s+me|info\w*|explain|describe|about|know|given|prevent\w*|same|"
+    r"differen\w*)\b|"
+    r"\b(?:ايه\s+(?:هو|هي)|(?:هو|هي)\s+ايه|ما\s+(?:هو|هي)|ماهو|ماهي|يعني\s+ايه|معلومات\w*|كلمني|عرفني|اعرف|احكيلي|"
+    r"ايه|عن)\b"
+)
+_ILLNESS = re.compile(
+    r"\b(?:diabet\w*|an[ae]+mi\w*|low\s+blood\s+pressure|high\s+blood\s+pressure|infection|thirsty|numb\w*|"
+    r"tingl\w*|dizz\w*|انيميا|ضغط\s+(?:واطي|عالي)|بدوخ|دوخه|بتنمل|تنميل|عطشان\w*|التهاب)\b"
+)
+_GENERAL = re.compile(  # about a medicine, the app or school, not about how the user feels
+    r"\b(?:signs?|symptoms?)\s+of\b|\b(?:medic\w+|drug|app|school|(?:ال)?(?:دوا\w*|تطبيق|ابلكيشن)|اسجل\w*)\b"
+)
+_MEDICINE_WORD = re.compile(
+    r"\b(?:medic\w+|meds|pills?|tablets?|drugs?|capsules?|syrup|(?:ال|ل|لل)?(?:دوا\w*|ادوي\w*|علاج\w*|حبوب\w*|"
+    r"حباي\w*|حبه|برشام\w*|اقراص))\b"
+)
+
+
+def _in_franco(text: str, named: list[Medicine]) -> dict:
+    if franco.is_urgent(text):
+        return _found("emergency", refusal("emergency", "ar"), "ar", intent="emergency")
+    own = franco.own_data(text)
+    if own:
+        return _found("own_data", None, "ar", intent=own, medicine=_recorded_name(named))
+    if franco.wants_dose_change(text):
+        return _found("refusal", refusal("dose_change", "ar"), "ar", intent="dose_change")
+    talk = app_help.small_talk(text)
+    if talk:
+        return _found("help", app_help.answer(talk, "ar"), "ar", intent=talk)
+    return _found("unknown", _T["ar"]["franco"], "ar", medicine=named[0].asked if named else None)
+
+
+def _misspelt(text: str, recorded: list[str]) -> list[Medicine]:
+    """One of the user's own medicines with a typo: "when is the glucophge due"."""
+    names = {plain_name(name).split()[0]: name for name in recorded if plain_name(name)}
+    for word in re.findall(r"[a-z]{5,}", text):
+        close = difflib.get_close_matches(word, names, n=1, cutoff=0.84)
+        if close:
+            return find_medicines(names[close[0]], recorded)
+    return []
 
 
 def _reply(question: str, recorded: list[str], lang: str) -> dict:
     text = fold(question)
     named = find_medicines(question, recorded)
+    if lang == "en" and franco.is_franco(text):
+        return _in_franco(text, named)
+    named = named or _misspelt(text, recorded)
     symptoms = notes.symptoms_in(question)
     topic = medicine_topic(text, bool(symptoms))
     mine = mentions_all_mine(text)
@@ -125,6 +203,8 @@ def _reply(question: str, recorded: list[str], lang: str) -> dict:
         return _found("help", app_help.answer(how_to, lang), lang, intent=how_to)
 
     own = own_data_intent(text)
+    if own is None and named and re.search(r"\bmy\s+next\b", text):  # "When is my next Glucophage?"
+        own = "next_dose"
     if own and mentions_third_party(question):
         return _found("unknown", _T[lang]["others"], lang)
     # "My metformin dose" and "do I take it with food?" both say "I": a named topic decides, except the dose,
@@ -132,6 +212,8 @@ def _reply(question: str, recorded: list[str], lang: str) -> dict:
     if own and (topic in (None, "dosage") or (own != "my_medicines" and topic in ("warnings", "may_i"))):
         return _found("own_data", None, lang, intent=own, medicine=_recorded_name(named))
 
+    if (named or mine or _MEDICINE_WORD.search(text)) and _CHANGE.search(text) and _ME.search(text):
+        return _found("refusal", refusal("dose_change", lang), lang, intent="dose_change")
     if len(named) >= 2 and topic in (None, "interact", "may_i", "warnings"):
         return _pairs(named, lang)
     if topic == "compare" and len(named) >= 2:
@@ -147,6 +229,10 @@ def _reply(question: str, recorded: list[str], lang: str) -> dict:
             return _pairs([named[0]], lang, others) if others else _about(named, "may_i", [], lang)
         if mine and len(own_medicines) >= 2:
             return _pairs(own_medicines[:MAX_MEDICINES], lang)
+    if named and topic is None and not _ASKS_ABOUT.search(text) and len(text.split()) > 3:
+        # Not understood. A calm description of the medicine could hide an emergency or a risky plan.
+        name = named[0].asked
+        return _found("unknown", _T[lang]["unsure"].format(name=name), lang, medicine=name)
     if named:
         return _about(named[:MAX_MEDICINES], topic or "uses", symptoms, lang, recorded)
     if topic and mine:
@@ -157,6 +243,8 @@ def _reply(question: str, recorded: list[str], lang: str) -> dict:
     talk = app_help.small_talk(question)
     if talk:
         return _found("help", app_help.answer(talk, lang), lang, intent=talk)
+    if (symptoms or _ILLNESS.search(text)) and _ME.search(text) and not _GENERAL.search(text):
+        return _found("refusal", refusal("diagnosis", lang), lang, intent="diagnosis")
     return _other_name(question, topic, symptoms, lang)
 
 
@@ -340,7 +428,9 @@ def _other_name(question: str, topic: str | None, symptoms: list[str], lang: str
         if name and _NOT_NAMES & set(name.split()):
             name = None
     if not name:
-        return _found("unknown", _T[lang]["which" if topic and topic != "warnings" else "unknown"], lang)
+        return _found(
+            "unknown", _T[lang]["which" if topic and _MEDICINE_WORD.search(text) else "unknown"], lang
+        )
     guess = close_match(name)
     if guess:
         return _found("unknown", _T[lang]["spelling"].format(name=guess), lang)

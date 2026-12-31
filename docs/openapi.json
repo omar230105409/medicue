@@ -6384,7 +6384,7 @@
             "type": "string",
             "pattern": "^[0-9]{6}$",
             "title": "Pairing Code",
-            "description": "The new code shown on the bottle's screen."
+            "description": "The new code that belongs to the bottle."
           }
         },
         "type": "object",

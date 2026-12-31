@@ -14,7 +14,7 @@
   "vomiting": {
    "en": "vomiting",
    "ar": "قيء",
-   "asked": "vomit|throw\\w* up|ترجيع|قي(?:ء)?\\b|استفراغ"
+   "asked": "vomit|throw\\w* up|ترجيع|\\bقي\\b|استفراغ"
   },
   "gas": {
    "en": "gas",
@@ -74,7 +74,7 @@
   "slow_heart": {
    "en": "slow heartbeat",
    "ar": "بطء ضربات القلب",
-   "asked": "slow (?:heart|pulse)|بطء|بطي"
+   "asked": "slow\\w* (?:heart|pulse)|(?:heart|pulse) \\w* ?slow|بطء|بطي|(?:نبض|قلب)\\w* .{0,12}ابطا"
   },
   "swelling": {
    "en": "ankle or leg swelling",
@@ -199,7 +199,7 @@
   "weight_loss": {
    "en": "weight loss",
    "ar": "نقص الوزن",
-   "asked": "los\\w+ weight|weight loss|يخسس|نقص (?:ال)?وزن"
+   "asked": "los\\w+ weight|weight loss|يخسس|بيخسس|نقص (?:ال)?وزن"
   },
   "hair_loss": {
    "en": "hair loss",

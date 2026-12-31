@@ -17,6 +17,36 @@ _AR_MEDICINE = r"(?:ال|لل)?(?:دوا\w*|ادوي\w*|علاج\w*|برشام\w
 
 _TOPICS = (
     (
+        "wifi",
+        r"\b(?:wi\s?-?\s?fi|internet|offline|network|واي\s?فاي|الواي\s?فاي|انترنت)\b",
+    ),
+    (
+        "no_reminder",
+        rf"\b(?:didn'?t|didnt|doesn'?t|doesnt|not|never|no|won'?t|wont|isn'?t)\b.{{0,20}}\b(?:ring\w*|remind\w*|"
+        rf"beep\w*|sound|{_ALARM})\b|\b{_ALARM}\b.{{0,25}}\b(?:not|didn'?t|doesn'?t|doesnt|stopped)\b|"
+        rf"\b(?:مش|ما|لا)\s*(?:\w+\s+)?(?:بيرن\w*|رن\w*|بيفكرني\w*|بينبه\w*)|\bم(?:ا)?(?:رنش|بيرنش|فكرنيش|بيفكرنيش)\b",
+    ),
+    (
+        "sound",
+        r"\b(?:turn\s+off|mute|silence|stop|disable|lower)\b.{0,25}\b(?:sound|noise|beep\w*|buzzer|ringing)\b|"
+        r"\b(?:اقفل|اكتم|اوقف|اسكت|اوطي)\b.{0,20}\b(?:ال)?(?:صوت|صفار\w*|زن\w*)\b",
+    ),
+    (
+        "light",
+        rf"\b(?:lights?|leds?|blink\w*|flash\w*)\b.*\b(?:{_BOTTLE}|mean\w*|blink\w*|why|what)\b|"
+        rf"\b(?:ال)?(?:نور|لمبه|لمبات|ضوء)\b.*\b(?:بينور|بيرعش|بتنور|{_BOTTLE}|يعني)",
+    ),
+    (
+        "language",
+        r"\b(?:change|switch|use|make|set|in)\b.*\b(?:language|arabic|english)\b|"
+        r"\b(?:اللغه|لغه)\b|\b(?:تطبيق|ابلكيشن|البرنامج|الابلكيشن|التطبيق)\b.*\b(?:عربي|انجليزي|بالعربي)\b",
+    ),
+    (
+        "login",
+        r"\b(?:log\s?in|sign\s?in|password|locked\s+out)\b|"
+        r"\b(?:باسورد|الباسورد|كلمه\s+(?:ال)?(?:سر|مرور))\b|\b(?:ادخل|افتح|دخول)\b.*\b(?:حسابي|الحساب|حساب)\b",
+    ),
+    (
         "pair_bottle",
         rf"\b(?:connect|pair|link|set\s*up|setup|add|register|activate)\w*\b.*\b{_BOTTLE}\b|"
         rf"\b{_BOTTLE}\b.*\b(?:connect|pair|link)\w*\b|"
@@ -27,6 +57,8 @@ _TOPICS = (
     ),
     (
         "caregiver",
+        r"\b(?:son|daughter|mother|mom|father|dad|wife|husband|brother|sister|doctor|family)\b.{0,15}\b(?:see|"
+        r"follow|check|watch)\b.{0,30}\b(?:this|it|app|phone|medic\w+|doses?)\b|"
         r"\bcare\s?(?:giver|taker)s?\b|\b(?:add|invite|share|let|allow)\b.*\b(?:family|son|daughter|"
         r"mother|mom|father|dad|wife|husband|"
         r"brother|sister|doctor|someone|relative)\b|\bمرافق\w*|\b(?:اضيف|اضافه|ادعو|اعزم|اشارك|يتابع\w*|"
@@ -73,15 +105,64 @@ _THANKS = re.compile(
 )
 _BYE = re.compile(r"\b(?:bye|goodbye|good\s?night|see\s+you|مع\s+السلامه|باي|تصبح\w*\s+علي\s+خير)\b")
 _HELLO = re.compile(
-    r"\b(?:hello|hi|hey|hiya|good\s+(?:morning|evening|afternoon)|how\s+are\s+you|salam|السلام\s+عليكم|"
+    r"^(?:morning|evening)\b|\b(?:hello|hi|hey|hiya|good\s+(?:morning|evening|afternoon)|how\s+are\s+you|salam|السلام\s+عليكم|"
     r"سلام|اهلا|مرحبا|هاي|هلو|"
     r"صباح\s+(?:ال)?(?:خير|نور|فل)|مسا\s+(?:ال)?(?:خير|نور|فل)|ازيك|عامل\w*\s+ايه|كيف\s+حالك|الو)\b"
 )
 
 _ANSWERS = {
+    "wifi": (
+        "The bottle works with 2.4 GHz Wi-Fi only. Check that the Wi-Fi is on and close to the "
+        "bottle. If the Wi-Fi "
+        "name or password changed, it must be set again in the bottle, so ask the person who set it "
+        "up. Without "
+        "Wi-Fi the bottle still reminds you, and it sends your doses later.",
+        "الزجاجة تعمل مع شبكة واي فاي 2.4 جيجاهرتز فقط. تأكد أن الشبكة تعمل وقريبة من الزجاجة. إذا "
+        "تغيّر اسم الشبكة "
+        "أو كلمة السر فيجب ضبطهما في الزجاجة من جديد، فاسأل من قام بإعدادها. بدون واي فاي تظل "
+        "الزجاجة تذكّرك، وترسل "
+        "جرعاتك لاحقًا.",
+    ),
+    "no_reminder": (
+        'Check three things: the medicine\'s times in Medicines, "Quiet hours" and "Buzzer" in Settings, and '
+        "that your phone allows notifications from MediCue. Home shows which doses are still open. "
+        "If a dose was "
+        "missed, ask your doctor or pharmacist what to do, and don't take a double dose.",
+        "تأكد من ثلاثة أشياء: مواعيد الدواء في «الأدوية»، و«ساعات الهدوء» و«الصفارة» في «الإعدادات»، "
+        "وأن الهاتف يسمح "
+        "بإشعارات MediCue. تظهر الجرعات التي لم تؤخذ في الصفحة الرئيسية. إذا فاتتك جرعة فاسأل طبيبك "
+        "أو الصيدلي، ولا "
+        "تأخذ جرعة مضاعفة.",
+    ),
+    "sound": (
+        'To make the bottle quiet, open Settings and turn off "Buzzer", or set "Quiet hours". '
+        "The light still shows "
+        "that a dose is due.",
+        "لإسكات الزجاجة افتح «الإعدادات» وأوقف «الصفارة»، أو حدد «ساعات الهدوء». يظل الضوء يخبرك "
+        "بموعد الجرعة.",
+    ),
+    "light": (
+        "A light at a slot means that a dose from that slot is due. Take it, close the drawer and "
+        "press CONFIRM on "
+        "the bottle.",
+        "الضوء عند خانة يعني أن موعد جرعة من هذه الخانة قد حان. خذ الجرعة وأغلق الدرج ثم اضغط زر "
+        "CONFIRM على الزجاجة.",
+    ),
+    "language": (
+        'Open Settings. Under "Language" choose English or Arabic.',
+        "افتح «الإعدادات»، ومن «اللغة» اختر العربية أو الإنجليزية.",
+    ),
+    "login": (
+        "Log in with the same email as before; your medicines are saved in your account. If you "
+        "forgot the password, "
+        'tap "Forgot password?" on the login page.',
+        "سجّل الدخول بنفس البريد الإلكتروني، فأدويتك محفوظة في حسابك. إذا نسيت كلمة المرور فاضغط "
+        "«نسيت كلمة المرور؟» "
+        "في صفحة الدخول.",
+    ),
     "pair_bottle": (
         'On the Home page open "My Bottle", then tap "Pair bottle". Enter the serial number and the '
-        "6-digit code shown on the bottle's screen.",
+        "6-digit code you got with the bottle.",
         "من الصفحة الرئيسية افتح «زجاجتي»، ثم اضغط «ربط الزجاجة». اكتب الرقم التسلسلي والكود المكون من 6 "
         "أرقام الظاهر على "
         "شاشة الزجاجة.",

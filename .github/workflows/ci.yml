@@ -61,6 +61,13 @@ jobs:
         # --cov without a value uses [tool.coverage.run] source (app + scripts); fails below 95 %.
         run: pytest --cov --cov-report=term-missing --cov-report=xml
 
+      - name: Chatbot tests (the part the server uses)
+        # The older Streamlit demo and its big packages are tested by hand: see chatbot/README.md.
+        working-directory: chatbot
+        run: >-
+          pytest -q tests/test_medicue_entry.py tests/test_safety_phrases.py tests/test_medicine_names.py
+          tests/test_fail_safe.py
+
       - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@v4

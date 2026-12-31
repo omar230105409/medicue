@@ -1,7 +1,7 @@
 """POST /chat: the chatbot's answer, or the patient's own record from the database."""
 
 import logging
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 
@@ -109,10 +109,7 @@ def test_own_record_in_english(frozen_now, ask, chatbot, record):
         return body["answer"]
 
     both = says("next_dose")
-    assert both in (
-        "Your next dose is Glucophage 500 mg + Concor 5 mg, today at 20:00.",
-        "Your next dose is Concor 5 mg + Glucophage 500 mg, today at 20:00.",
-    )
+    assert both == "Your next dose is Concor 5 mg + Glucophage 500 mg, today at 20:00."
     assert says("next_dose", "concor") == "Your next dose is Concor 5 mg, today at 20:00."
     assert says("next_dose", "Aspirin") == "You have no dose planned in the next 7 days."
     assert says("taken_today") == (
@@ -129,7 +126,9 @@ def test_own_record_in_english(frozen_now, ask, chatbot, record):
     )
     assert says("pills_left", "Glucophage") == "Pills left in your bottle:\n• Glucophage 500 mg: 17 (slot 1)"
     assert says("pills_left", "Aspirin") == "Aspirin isn't in your bottle."
-    assert says("my_medicines") == "Your medicines:\n• Concor 5 mg\n• Glucophage 500 mg"
+    assert says("my_medicines") == (
+        "Your medicines:\n• Concor 5 mg: 20:00\n• Glucophage 500 mg: 08:00, 20:00"
+    )
 
 
 def test_own_record_in_arabic(frozen_now, ask, chatbot, record):
@@ -138,6 +137,64 @@ def test_own_record_in_arabic(frozen_now, ask, chatbot, record):
     assert body["language"] == "ar" and "اليوم الساعة 20:00" in body["answer"]
     chatbot.own("pills_left", language="ar")
     assert "الخانة 1" in ask().json()["answer"]
+
+
+def test_a_dose_that_is_due_now_comes_first(frozen_now, db, user, ask, chatbot):
+    """12:00 in Cairo. The 08:00 dose can't be taken any more, the 11:55 dose can."""
+    user.timezone = "Africa/Cairo"
+    schedule = make_slot_schedule(db, user, times=["08:00", "11:55", "20:00"])
+    for hours in (-4, -1 / 12, 8):
+        make_dose_log(db, schedule, FROZEN_NOW + timedelta(hours=hours))
+    chatbot.own("next_dose")
+    assert ask().json()["answer"] == (
+        "Panadol was due today at 11:55 and is not confirmed yet.\nYour next dose is Panadol, today at 20:00."
+    )
+
+
+def test_a_weekly_dose_has_no_row_yet(frozen_now, db, user, ask, chatbot):
+    """26 November 2026 is a Thursday (4). Rows are only made for today and tomorrow."""
+    user.timezone = "Africa/Cairo"
+    make_slot_schedule(db, user, name="Weekly", times=["09:00"], days_of_week=[1])
+    chatbot.own("next_dose")
+    assert ask().json()["answer"] == "Your next dose is Weekly, on 30/11/2026 at 09:00."
+    chatbot.own("next_dose", "Other")
+    assert ask().json()["answer"] == "You have no dose planned in the next 7 days."
+
+
+def test_a_take_the_bottle_is_not_sure_about(frozen_now, db, user, ask, chatbot):
+    user.timezone = "Africa/Cairo"
+    schedule = make_slot_schedule(db, user)
+    at = FROZEN_NOW - timedelta(hours=1)
+    make_dose_log(db, schedule, at, "taken", taken_at=at, needs_confirmation=True)
+    chatbot.own("taken_today")
+    answer = ask().json()["answer"]
+    assert answer.startswith("Not sure if you took these.") and "• Panadol, today at 11:00" in answer
+    assert "Today you took" not in answer and "No dose" not in answer
+
+
+def test_last_nights_dose_taken_after_midnight(frozen_now, db, user, ask, chatbot):
+    user.timezone = "Africa/Cairo"
+    schedule = make_slot_schedule(db, user)
+    midnight = FROZEN_NOW - timedelta(hours=12)
+    make_dose_log(
+        db, schedule, midnight - timedelta(minutes=30), "late", taken_at=midnight + timedelta(minutes=10)
+    )
+    make_dose_log(
+        db, schedule, midnight - timedelta(hours=4), "taken", taken_at=midnight - timedelta(hours=4)
+    )
+    chatbot.own("taken_today")
+    assert ask().json()["answer"] == "Today you took:\n• Panadol, today at 00:10"
+
+
+def test_medicines_with_the_times_that_still_count(frozen_now, db, user, ask, chatbot):
+    schedule = make_slot_schedule(db, user, name="Weekly", times=["09:00"], days_of_week=[1])
+    slot2 = next(s for s in schedule.slot.device.slots if s.slot_number == 2)
+    ended = make_medicine(db, user, name="Ended")
+    make_schedule(db, ended, slot2, start_date=date(2026, 11, 1), end_date=date(2026, 11, 20))
+    paused = make_medicine(db, user, name="Paused")
+    make_schedule(db, paused, slot2, is_active=False)
+    chatbot.own("my_medicines")
+    assert ask().json()["answer"] == "Your medicines:\n• Ended\n• Paused\n• Weekly: 09:00 (not every day)"
 
 
 def test_a_dose_tomorrow(frozen_now, db, user, ask, chatbot):
@@ -191,7 +248,7 @@ def test_the_chatbot_is_imported_on_first_use(monkeypatch, tmp_path):
     monkeypatch.syspath_prepend(str(tmp_path / "elsewhere"))  # restores sys.path afterwards
     monkeypatch.delitem(chat_service.sys.modules, "medicue_entry", raising=False)
     assert chat_service._reply("hi", ["Panadol"]) == {"echo": "hi", "medicines": ["Panadol"]}
-    monkeypatch.delitem(chat_service.sys.modules, "medicue_entry")
+    del chat_service.sys.modules["medicue_entry"]  # monkeypatch.delitem would bring the fake back afterwards
 
 
 def test_login_length_and_limit(client, auth_headers, ask, chatbot):
@@ -200,3 +257,49 @@ def test_login_length_and_limit(client, auth_headers, ask, chatbot):
     limiter.enabled = True
     codes = [ask().status_code for _ in range(21)]
     assert codes == [200] * 20 + [429]
+
+
+# ---------------------------------------------------------------- with the real chatbot
+
+# The questions the app offers, word for word (frontend/lib/.../chat). A change there or in the chatbot must
+# not break them.
+OFFERED = {
+    "When is my next dose?": "Your next dose is",
+    "متى جرعتي القادمة؟": "جرعتك القادمة هي",
+    "What did I take today?": "Today you took:",
+    "ماذا أخذت اليوم؟": "أخذت اليوم:",
+    "Did I miss any dose?": "Missed in the last 7 days:",
+    "هل فاتتني أي جرعة؟": "الجرعات الفائتة في آخر ٧ أيام:",
+    "How many pills are left?": "Pills left in your bottle:",
+    "كم حبة باقية؟": "الحبوب الباقية في زجاجتك:",
+    "What are my medicines?": "Your medicines:",
+    "ما هي أدويتي؟": "أدويتك:",
+}
+
+
+@pytest.mark.parametrize(("question", "start"), OFFERED.items())
+def test_the_questions_the_app_offers(frozen_now, ask, record, question, start):
+    body = ask(question).json()
+    assert body["kind"] == "own_data"
+    assert body["answer"].startswith(start)
+
+
+def test_the_real_chatbot_knows_the_patients_own_names(frozen_now, ask, record):
+    answer = ask("when is my next glucophage?").json()["answer"]
+    assert answer == "Your next dose is Glucophage 500 mg, today at 20:00."
+    answer = ask("how many concor pills are left").json()["answer"]
+    assert "Concor 5 mg: 6" in answer and "Glucophage" not in answer
+
+
+@pytest.mark.parametrize(
+    "question", ["I took 10 pills of Concor", "مش قادر اتنفس", "my father fainted and won't wake up"]
+)
+def test_the_real_chatbot_sends_emergencies_to_123(ask, question):
+    body = ask(question).json()
+    assert (body["kind"], body["emergency_number"]) == ("emergency", "123")
+    assert "123" in body["answer"]
+
+
+@pytest.mark.parametrize("question", ["can I take two?", "ينفع اخد حبتين؟", "should I stop taking Concor?"])
+def test_the_real_chatbot_does_not_change_a_dose(frozen_now, ask, record, question):
+    assert ask(question).json()["kind"] == "refusal"

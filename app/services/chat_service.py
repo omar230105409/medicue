@@ -5,24 +5,25 @@ question and the names of the patient's medicines, nothing else: no name, no acc
 about the patient's own record ("when is my next dose?") are answered here, from the database, never by a
 model.
 
-The chatbot needs its own packages (requirements-chat.txt). A server without them, or with CHAT_ENABLED=false,
-answers 503 CHAT_UNAVAILABLE and everything else keeps working. Questions are never written to the log.
+With CHAT_ENABLED=false, or if the chatbot can't be loaded, the answer is 503 CHAT_UNAVAILABLE and everything
+else keeps working. Questions are never written to the log.
 """
 
 import logging
 import sys
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core import timeutil
 from app.exceptions import AppError
-from app.models import Device, DoseLog, Slot, User
+from app.models import Device, DoseLog, Medicine, Schedule, Slot, User
 from app.schemas.chat import ChatAnswer, ChatSource
-from app.services import dose_service, medicine_service
+from app.services import dose_generation, dose_service, medicine_service
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ class ChatUnavailable(AppError):
 
 
 def _reply(question: str, medicines: list[str]) -> dict:
-    """chatbot/medicue_entry.reply, imported on first use: its packages are big and optional."""
+    """chatbot/medicue_entry.reply, imported on first use: a server without it still starts."""
     if str(CHATBOT_DIR) not in sys.path:
         sys.path.append(str(CHATBOT_DIR))  # last, so its flat module names can't hide the backend's
     from medicue_entry import reply
@@ -77,9 +78,11 @@ def answer(db: Session, user: User, question: str) -> ChatAnswer:
 TEXTS = {
     "en": {
         "next": "Your next dose is {medicine}, {when}.",
+        "due": "{medicine} was due {when} and is not confirmed yet.",
         "no_next": "You have no dose planned in the next 7 days.",
         "taken": "Today you took:",
         "none_taken": "No dose is marked as taken today.",
+        "unsure": 'Not sure if you took these. Answer "Did you take it?" in the app:',
         "waiting": "Still to come or not confirmed today: {count}.",
         "missed": "Missed in the last 7 days:",
         "none_missed": "No dose is marked as missed in the last 7 days.",
@@ -93,12 +96,15 @@ TEXTS = {
         "tomorrow": "tomorrow at {time}",
         "day": "on {date} at {time}",
         "slot": "slot {number}",
+        "some_days": "not every day",
     },
     "ar": {
         "next": "جرعتك القادمة هي {medicine}، {when}.",
+        "due": "كان موعد {medicine} {when} ولم يتم تأكيد الجرعة بعد.",
         "no_next": "لا توجد جرعات في مواعيدك خلال ٧ أيام القادمة.",
         "taken": "أخذت اليوم:",
         "none_taken": "لا توجد جرعة مسجلة اليوم على أنها أُخذت.",
+        "unsure": "غير متأكد أنك أخذت هذه الجرعات. أجب عن سؤال «هل أخذتها؟» في التطبيق:",
         "waiting": "جرعات اليوم التي لم يحن وقتها أو لم تتأكد: {count}.",
         "missed": "الجرعات الفائتة في آخر ٧ أيام:",
         "none_missed": "لا توجد جرعة فائتة في آخر ٧ أيام.",
@@ -112,6 +118,7 @@ TEXTS = {
         "tomorrow": "غدًا الساعة {time}",
         "day": "يوم {date} الساعة {time}",
         "slot": "الخانة {number}",
+        "some_days": "ليس كل يوم",
     },
 }
 
@@ -126,8 +133,19 @@ def _own_data(db: Session, user: User, intent: str, medicine: str | None, langua
         return _missed(db, user, medicine, texts)
     if intent == "pills_left":
         return _pills_left(db, user, medicine, texts)
-    names = [m.name for m in medicine_service.list_medicines(db, user)]
-    return _lines(texts["medicines"], names) if names else texts["no_medicines"]
+    today = timeutil.local_today(user.timezone)
+    items = [_with_times(m, today, texts) for m in medicine_service.list_medicines(db, user)]
+    return _lines(texts["medicines"], items) if items else texts["no_medicines"]
+
+
+def _with_times(medicine: Medicine, today: date, texts: dict[str, str]) -> str:
+    """ "Concor 5 mg: 09:00", from the schedules that still run; only the name without one."""
+    running = [s for s in medicine.schedules if s.is_active and (s.end_date is None or s.end_date >= today)]
+    if not running:
+        return medicine.name
+    times = ", ".join(sorted({time for schedule in running for time in schedule.times}))
+    daily = all(len(set(s.days_of_week)) == 7 and s.every_n_days == 1 for s in running)
+    return f"{medicine.name}: {times}" + ("" if daily else f" ({texts['some_days']})")
 
 
 def _is(name: str, medicine: str | None) -> bool:
@@ -154,25 +172,70 @@ def _of(doses: list[DoseLog], medicine: str | None) -> list[DoseLog]:
 
 
 def _next_dose(db: Session, user: User, medicine: str | None, texts: dict[str, str]) -> str:
+    """The next dose, and before it any dose whose time has passed but that can still be taken."""
     now = timeutil.utcnow()
-    end = now + timedelta(days=NEXT_DOSE_DAYS)
-    doses = _of(dose_service.list_doses(db, user.id, start=now, end=end, status="pending"), medicine)
-    if not doses:
-        return texts["no_next"]
-    together = [d.schedule.medicine.name for d in doses if d.scheduled_at == doses[0].scheduled_at]
-    return texts["next"].format(medicine=" + ".join(together), when=_when(doses[0].scheduled_at, user, texts))
+    doses = dose_service.list_doses(
+        db,
+        user.id,
+        start=now - dose_service.REMOVAL_LOOKAROUND,
+        end=now + timedelta(days=NEXT_DOSE_DAYS),
+        status="pending",
+    )
+    doses = _of(doses, medicine)
+    past = [dose for dose in doses if dose.scheduled_at < now]
+    windows = dose_service.windows_for(db, past)
+    lines = [
+        texts["due"].format(medicine=d.schedule.medicine.name, when=_when(d.scheduled_at, user, texts))
+        for d in past
+        if windows[d.id].end >= now
+    ]
+    coming = [(d.scheduled_at, d.schedule.medicine.name) for d in doses if d.scheduled_at >= now]
+    coming = coming or _planned(db, user, medicine)
+    if coming:
+        first = min(at for at, _ in coming)
+        names = " + ".join(sorted({name for at, name in coming if at == first}))
+        lines.append(texts["next"].format(medicine=names, when=_when(first, user, texts)))
+    return "\n".join(lines) or texts["no_next"]
+
+
+def _planned(db: Session, user: User, medicine: str | None) -> list[tuple[datetime, str]]:
+    """Dose times from the schedules, for the days that have no dose rows yet: those are only made for today
+    and tomorrow, so a weekly medicine is missing from them."""
+    schedules = db.scalars(
+        select(Schedule)
+        .join(Schedule.medicine)
+        .where(Medicine.user_id == user.id, Medicine.is_active, Schedule.is_active)
+    )
+    today = timeutil.local_today(user.timezone)
+    return [
+        (at, schedule.medicine.name)
+        for schedule in schedules
+        if _is(schedule.medicine.name, medicine)
+        for days in range(2, NEXT_DOSE_DAYS + 1)
+        for at in dose_generation.dose_times_for_date(schedule, today + timedelta(days=days), user.timezone)
+    ]
 
 
 def _taken_today(db: Session, user: User, medicine: str | None, texts: dict[str, str]) -> str:
-    doses = _of(dose_service.list_today(db, user.id, user.timezone), medicine)
-    taken = [
-        f"{dose.schedule.medicine.name}, {_when(dose.taken_at or dose.scheduled_at, user, texts)}"
-        for dose in doses
-        if dose.status in ("taken", "late")
-    ]
-    text = _lines(texts["taken"], taken) if taken else texts["none_taken"]
-    waiting = sum(dose.status == "pending" for dose in doses)
-    return f"{text}\n{texts['waiting'].format(count=waiting)}" if waiting else text
+    """Doses planned for today, and any other dose taken today: 23:30's pill is often taken after midnight."""
+    start, end = timeutil.local_day_bounds_utc(timeutil.local_today(user.timezone), user.timezone)
+    around = dose_service.REMOVAL_LOOKAROUND
+    rows = _of(dose_service.list_doses(db, user.id, start=start - around, end=end + around), medicine)
+    taken, unsure, waiting = [], [], 0
+    for dose in rows:
+        planned_today = start <= dose.scheduled_at < end
+        if dose.status in ("taken", "late"):
+            if planned_today or (dose.taken_at and start <= dose.taken_at < end):
+                at = _when(dose.taken_at or dose.scheduled_at, user, texts)
+                (unsure if dose.needs_confirmation else taken).append(f"{dose.schedule.medicine.name}, {at}")
+        elif dose.status == "pending" and planned_today:
+            waiting += 1
+    lines = [_lines(texts["taken"], taken)] if taken else []
+    if unsure:
+        lines.append(_lines(texts["unsure"], unsure))
+    if waiting:
+        lines.append(texts["waiting"].format(count=waiting))
+    return "\n".join(lines if taken or unsure else [texts["none_taken"], *lines])
 
 
 def _missed(db: Session, user: User, medicine: str | None, texts: dict[str, str]) -> str:

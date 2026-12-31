@@ -197,6 +197,8 @@ def about(medicine: Medicine, topic: str, symptoms: list[str], lang: str) -> str
             else t["no_food"].format(name=name)
         )
     if topic == "drink":
+        if "grapefruit" in note["warnings"]["en"]:  # the only drink the notes say something about
+            return f"{name}. {warnings}"
         return " ".join([t["no_drink"].format(name=name), warnings])
     if topic == "alcohol":
         found = note["alcohol"] and data["alcohol"][note["alcohol"]][lang]

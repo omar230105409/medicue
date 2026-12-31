@@ -86,4 +86,4 @@ class HeartbeatIn(BaseModel):
 
 
 class PairingCodeIn(BaseModel):
-    pairing_code: str = Field(pattern=r"^[0-9]{6}$", description="The new code shown on the bottle's screen.")
+    pairing_code: str = Field(pattern=r"^[0-9]{6}$", description="The new code that belongs to the bottle.")

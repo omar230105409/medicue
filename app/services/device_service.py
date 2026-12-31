@@ -15,7 +15,7 @@ from app.services.medicine_service import deactivate_slot_schedules, get_active_
 
 ONLINE_WINDOW = timedelta(minutes=10)
 MAX_PAIRING_ATTEMPTS = 5
-PAIRING_FAILED_MESSAGE = "Serial number or pairing code is wrong. Check the code on the bottle's screen."
+PAIRING_FAILED_MESSAGE = "Serial number or pairing code is wrong. Check the code you got with the bottle."
 
 
 def set_pairing_code(db: Session, device: Device, code: str) -> None:

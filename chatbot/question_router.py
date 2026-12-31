@@ -316,6 +316,7 @@ _OWN_DATA = (
         r"\b(?:missed|skipped)\s+(?:any\s+|my\s+)?(?:doses?|pills?|medic\w+|meds)\b|\b(?:doses?|"
         r"pills?)\b.{0,15}\bmissed\b|"
         r"\bhow\s+many\b.*\b(?:miss|missed|skipped)\b|"
+        r"\b(?:was|am)\s+i\s+(?:good|doing|regular)\b.*\b(?:meds|medic\w+|pills?)\b|"
         r"\b(?:فاتتني|فاتني|فاتت|فوتت|فوت|نسيت|فايته|الفايته|فاتوني)\b",
     ),
     (
@@ -324,6 +325,8 @@ _OWN_DATA = (
         r"the)\s+(?:\w+\s+)?bottle|still\s+have)\b|"
         r"\b(?:pills?|tablets?|capsules?|doses?|medicines?)\b.{0,12}\b(?:left|remaining)\b|\b(?:run|"
         r"running|ran)\s+(?:out|low)\b|"
+        r"\b(?:last|enough)\b.{0,20}\b(?:till|until|for|the)\b.{0,20}\b(?:week|month|weekend|days?)\b|"
+        r"\b(?:ي|ت|ه)?كفي\w*\b|"
         r"\brefill\w*\b|\b(?:enough)\s+(?:\w+\s+)?(?:pills?|tablets?|medicine)\b|"
         r"\bhow\s+many\s+(?:pills?|tablets?)\s+do\s+i\s+have\b|"
         r"\b(?:باقي\w*|فاضل\w*|متبقي\w*|المتبقي\w*|تبقي\w*|الباقي\w*|فضل(?:ت|ي)?)\b|\b(?:هيخلص|هتخلص|"
@@ -341,6 +344,7 @@ _OWN_DATA = (
     ),
     (
         "next_dose",
+        r"\b(?:what'?s|what\s+is|anything)\s+left\b.{0,15}\b(?:today|tonight)\b|"
         r"\b(?:next|upcoming)\b.{0,20}\b(?:doses?|pills?|medic\w+|meds|tablets?|one|reminder)\b|"
         r"\bwhen\b.*\b(?:take|due|doses?|pills?|medic\w+|meds)\b|"
         r"\bwhat\s+times?\b|\bwhat's\s+next\b|\bschedules?\b|\btimetable\b|\bhow\s+(?:often|"
@@ -352,6 +356,8 @@ _OWN_DATA = (
     ),
     (
         "my_medicines",
+        r"\blist\s+of\s+(?:everything|all)\b|"
+        rf"{_AR_MEDS}.{{0,15}}\b(?:مت|م)سجل\w*\b|"
         r"\bmy\s+(?:\w+\s+)?(?:medic\w+|meds|pills?|tablets?|drugs|prescriptions?|treatment|doses?)\b|"
         r"\b(?:what|which)\b.*\b(?:do|am|should|must)\s+i\s+(?:\w+\s+)?(?:take|taking|on|have)\b|"
         r"\bam\s+i\s+(?:\w+\s+)?(?:taking|on|prescribed)\b|"

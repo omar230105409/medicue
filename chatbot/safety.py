@@ -652,6 +652,59 @@ _RULES = [
 ]
 _COMPILED = {cat: tuple(re.compile(p) for p in pats) for cat, pats in _RULES}
 
+# =========================================================================== readings and signs
+
+_READINGS = (  # what was measured, and the values that can't wait
+    (
+        r"(?:sugar|glucose|gluco\s?meter|meter|سكر\w*|السكر|جهاز\s+السكر)",
+        lambda n: 15 <= n < 65 or 350 <= n <= 900,
+    ),
+    (
+        r"(?:pulse|heart\s*rate|heart\s*beats?|bpm|نبض\w*|النبض|دقات\s+(?:ال)?قلب\w*)",
+        lambda n: 15 <= n < 45 or 140 <= n <= 250,
+    ),
+    (r"(?:blood\s+pressure|my\s+pressure|bp|ضغط\w*|الضغط)", lambda n: 200 <= n <= 300),
+)
+_NOT_A_READING = (
+    r"(?!\d|[.,]\d|\s*(?:%|mg|mcg|ml|g\b|kg|years?|yrs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|times|"
+    r"pills?|tablets?|people|pm\b|am\b|percent|سن[هة]|سنين|سنوات|دقيق\w*|دقايق|ساع\w*|يوم|ايام|اسبوع|شهر|"
+    r"مجم|ملي|جرام|حب\w*|قرص|كيلو|مره|مرات))"
+)
+_READING_PATTERNS = tuple(
+    (re.compile(rf"\b{what}\b[^.?!;\d]{{0,30}}(?<![\d.,])(\d{{2,3}}){_NOT_A_READING}|"
+                rf"(?<![\d.,])(\d{{2,3}}){_NOT_A_READING}[^.?!;\d]{{0,12}}\b{what}\b"), urgent)
+    for what, urgent in _READINGS
+)  # fmt: skip
+_SIGNS = tuple(
+    re.compile(p)
+    for p in (
+        # somebody who doesn't react (not a phone that isn't answered)
+        rf"^(?!.*\b(?:phone|calls?|texts?|messages?|app|door|email|bottle)\b)(?=.*\b{_PERSON}\b).*"
+        r"\b(?:won'?t|wont|doesn'?t|doesnt|not|isn'?t|isnt|can'?t|cant|cannot)\s+(?:be\s+)?(?:\w+\s+)?"
+        r"(?:answer|answering|respond\w*|react\w*|wake|waking|woken)\b",
+        rf"\b{_PERSON}\b.{{0,25}}\b(?:lying\s+)?on\s+the\s+(?:\w+\s+)?floor\b",
+        # bleeding that goes on, or from the stomach
+        r"\b(?:cut|bleed\w*|blood|wound|nose\s?bleed)\b.{0,80}\b(?:won'?t|wont|not|doesn'?t|doesnt|never|can'?t|"
+        r"cant|isn'?t|isnt)\b.{0,12}\bstop\w*",
+        r"\b(?:black|tar\w*|blood\w*)\b.{0,20}\b(?:stools?|poo\w*|feces|faeces|vomit\w*|motions?)\b|"
+        r"\b(?:stools?|poo\w*|feces|faeces|vomit\w*|motions?)\b.{0,20}\b(?:black|tar\w*|blood\w*)\b",
+        r"\b(?:دم|نزيف|بنزف\w*|بينزف\w*|بتنزف\w*|جرح\w*)\b.{0,50}\b(?:(?:مش|مو|لا)\s+(?:\w+\s+)?(?:\w*وقف|\w*يقف)|"
+        r"م\w*(?:وقف|يقف)\w*ش)\b",
+        r"\b(?:براز\w*|حمام\w*|ترجيع\w*)\b.{0,15}\b(?:اسود|سودا|دم)\b",
+        r"\bcatch\s+(?:my|his|her)\s+br\w+",
+        # a goodbye from somebody who may hurt themselves
+        r"\b(?:suicide|goodbye|farewell)\s+(?:note|letter|message|text)\b|\b(?:رساله|رسايل|جواب)\s+وداع\b",
+    )
+)
+
+
+def _urgent_sign(text: str) -> bool:
+    for pattern, urgent in _READING_PATTERNS:
+        if any(urgent(int(a or b)) for a, b in pattern.findall(text)):
+            return True
+    return any(pattern.search(text) for pattern in _SIGNS)
+
+
 # =========================================================================== information, not a symptom
 
 # Arabic writes "and" (و) joined to the next word: "بابا وقع ومش بيرد"
@@ -787,6 +840,16 @@ def _names_as_pills(text: str) -> str:
     return _counted_name().sub(lambda m: "حبوب" if is_arabic(m.group()) else "pills", text)
 
 
+_COUNT_LEFT = re.compile(  # "How many Lipitor do I still have?" asks for a number, not for a dose
+    r"^\W*(?:how\s+(?:many|much)|count)\b[^.?!]*\b(?:still\s+have|have\s+left|left|remain\w*|in\s+(?:the|my)\s+"
+    r"(?:bottle|box))\b[^.?!]*\W*$"
+)
+
+
+def refusal(category: str, lang: str) -> str:
+    return _MESSAGES[category][lang == "ar"]
+
+
 def _category(question: str) -> str | None:
     text = _JOINED_AND.sub("و ", fold(question))
 
@@ -798,8 +861,12 @@ def _category(question: str) -> str | None:
     for category in ("self_harm", "emergency"):
         if matches(category, symptoms):
             return category
+    if _urgent_sign(symptoms):
+        return "emergency"
     text = _ABOUT_ALERTS.sub(" ", text)
-    if matches("dose_change", _APP_TALK_AR.sub(" ", _APP_TALK_EN.sub(" ", text))):
+    if not _COUNT_LEFT.search(text) and matches(
+        "dose_change", _APP_TALK_AR.sub(" ", _APP_TALK_EN.sub(" ", text))
+    ):
         return "dose_change"
     record = _MISSED_RECORD_EN.search(text) or _MISSED_RECORD_AR.search(text)
     if (not record or _WANTS_ADVICE.search(text)) and matches("missed_dose", text):
