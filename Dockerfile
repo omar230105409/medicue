@@ -1,6 +1,9 @@
 FROM python:3.12-slim
 
+# MALLOC_TRIM_THRESHOLD_: give memory back to the system once a photo has been read (bytes; the default lets
+# this limit grow, so the program would stay as big as it was during the photo).
 ENV PYTHONDONTWRITEBYTECODE=1 \
+    MALLOC_TRIM_THRESHOLD_=131072 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1

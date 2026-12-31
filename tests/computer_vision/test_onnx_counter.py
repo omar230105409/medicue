@@ -153,13 +153,14 @@ def test_builds_an_onnxruntime_session_on_cpu(tmp_path: Path, monkeypatch: pytes
     model.write_bytes(b"pretend model")
     calls = []
 
-    def fake_session(path: str, providers: list[str]) -> FakeSession:
-        calls.append((path, providers))
+    def fake_session(path: str, options: onnxruntime.SessionOptions, providers: list[str]) -> FakeSession:
+        calls.append((path, options.enable_cpu_mem_arena, providers))
         return FakeSession()
 
     monkeypatch.setattr(onnxruntime, "InferenceSession", fake_session)
     OnnxCounter(model)
-    assert calls == [(str(model), ["CPUExecutionProvider"])]
+    # Without the arena, which would keep the memory of a photo for as long as the program runs.
+    assert calls == [(str(model), False, ["CPUExecutionProvider"])]
 
 
 def test_letterbox_pads_like_ultralytics() -> None:
