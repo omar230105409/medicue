@@ -84,7 +84,6 @@ passed 1,169 tests with 99.7 % coverage. The chatbot has its own tests: see [cha
 
 | Document | What is in it |
 |---|---|
-| [docs/MediCue_BRD.docx](docs/MediCue_BRD.docx) | Requirements, in the university's template |
 | [docs/BACKEND_GUIDE.md](docs/BACKEND_GUIDE.md) | Setup in detail: email, worker, simulator, Docker, Supabase, team workflow |
 | [docs/BACKEND_PLAN.md](docs/BACKEND_PLAN.md), [docs/openapi.json](docs/openapi.json) | Server design and API |
 | [docs/CAMERA_VISION_PLAN.md](docs/CAMERA_VISION_PLAN.md), [computer_vision/README.md](computer_vision/README.md) | Camera rules and the pill counter |
