@@ -10,7 +10,7 @@ Two programs run on **Railway**, and the database stays on **Supabase**:
 Both are built from the same `Dockerfile`; only their start command is different. Railway needs **no bank card**. If you
 have one, Heroku is the other way (section 12).
 
-> **Nobody has deployed this yet.** Section 13 says what was tested. Do it at least a few days before the discussion.
+> **Online on Railway since 31 December 2026.** Its trial ends about **30 January 2027**. Section 13 says what was tested.
 > Prices and pages were read on 31 December 2026 and can change.
 
 Words in `<...>` are for you to replace, without the `<` and `>`.
@@ -40,9 +40,9 @@ plan B.
 | One bottle calls every minute | 95 + 69 MB | $1.65 |
 | The same, after both have read photos and the chat was used | 149 + 117 MB | $2.67 |
 
-Measured in Linux on a laptop with a local database, one to two minutes each, **not on Railway**. Data traffic isn't in it
-(probably a few cents). Plan with **$2 to $4** and look at the real number after two days: `railway usage`, or the
-Usage page in the browser. Building is free. Supabase stays on its free plan: $0.
+Measured in Linux on a laptop with a local database, one to two minutes each. **On Railway they used more on the first day:**
+192 + 151 MB, also after reading a photo, which is about $3.40 a month for the memory. Data traffic isn't in it (probably a
+few cents). Look at the real number after two days: `railway usage`, or the Usage page in the browser. Building is free. Supabase stays on its free plan: $0.
 
 ## 2. Before you start
 
@@ -217,6 +217,9 @@ railway ssh --service web -- python -m scripts.demo_data --yes            # make
 railway ssh --service web -- python -m scripts.demo_data --yes --remove   # deletes them again
 ```
 
+Without an SSH key: `railway run --service web -- python -m scripts.demo_data --yes` runs it on your laptop with Railway's
+settings. This is how it was done on 31 December.
+
 It prints the passwords once. Everything in it is invented, also the "checked by the camera" marks: **don't show them as
 proof that the camera works.** On the Reports page choose "Last 30 days", because "This month" is short in early January.
 
@@ -253,7 +256,8 @@ so the server must read the visitor's address from a header. A visitor can send 
 - In spring 2026 the header sometimes held [the address of Railway's own network](https://station.railway.com/questions/which-header-should-i-rely-on-for-real-c-d78a6f96)
   instead of the visitor's. Staff called it a mistake and says now that the header is right. If it comes back, many visitors
   share one limit: safe, but annoying.
-- Never use `:heroku` on Railway or `:railway` on Heroku. **Not tested on Railway.**
+- Never use `:heroku` on Railway or `:railway` on Heroku. Tested on Railway on 31 December 2026: with invented addresses
+  in both headers the sixth login still got `429`, and the log showed the real visitor's address.
 
 **Check it after the deploy.** In PowerShell, with your address:
 
@@ -420,5 +424,10 @@ Good to know:
   processor use of both together in Linux (section 1); updating the tables twice at the same time; starting on a database
   that a newer version updated; the demo data.
 - **Tested on GitHub:** the Docker image builds, and the parts of both programs load in it.
-- **Not tested:** Railway and Heroku themselves (also the commands of this guide), the bottle with `https://`, real photos of
-  the printed drawer, restoring a database copy, and the demo data on Supabase.
+- **Tested online on Railway (31 December 2026):** both programs with the Supabase database, http to https, the login limit,
+  the demo data, the pages of the demo patient, the chat in English and Arabic, and a simulated bottle over `https://`. Its
+  drawn photo was stored privately, and its link doesn't open without the signature.
+- **Tested on one Android phone over Wi-Fi with the online server:** login as the demo patient, the main pages, the chat, a test
+  notification, the camera test page and marking the slots.
+- **Not tested:** the real boards with `https://`, real photos of the printed drawer, emails and Google sign-in online, a
+  phone on mobile data, restoring a database copy, and Heroku.
