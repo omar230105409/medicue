@@ -37,7 +37,7 @@ class DeviceOut(BaseModel):
     firmware_version: str
     last_seen_at: datetime | None
     is_online: bool = Field(description="Seen by the server in the last 10 minutes.")
-    hardware_version: str = Field(description="Bottle model, e.g. drawer-v1 (one drawer with 4 slots).")
+    hardware_version: str = Field(description="Bottle model, e.g. drawer-v2 (the printed drawer, 4 slots).")
     camera_enabled: bool = Field(description="The camera may take photos (with the patient's consent).")
 
 

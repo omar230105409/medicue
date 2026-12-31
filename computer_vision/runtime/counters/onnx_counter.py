@@ -48,6 +48,8 @@ class OnnxCounter:
     session: an already built session or a fake one (tests).
     """
 
+    is_trained_model = True  # wants pills at the size it learned (pipeline.find_slot_pockets)
+
     def __init__(
         self,
         model_path: Path | None = None,

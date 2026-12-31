@@ -54,8 +54,9 @@ def heartbeat(data: HeartbeatIn, device: Device = Depends(get_current_device), d
 def set_pairing_code(
     data: PairingCodeIn, device: Device = Depends(get_current_device), db: Session = Depends(get_db)
 ):
-    """While unpaired, the bottle generates a random 6-digit code, shows it on the OLED and
-    registers it here. The code stops working after pairing or after 5 wrong tries."""
+    """While unpaired without a valid code, the bottle generates a random 6-digit code, prints it on its
+    serial port (it has no screen) and registers it here. The code stops working after pairing or after
+    5 wrong tries."""
     device_service.set_pairing_code(db, device, data.pairing_code)
     db.commit()
 

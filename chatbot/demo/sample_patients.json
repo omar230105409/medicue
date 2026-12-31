@@ -1,0 +1,80 @@
+{
+  "is_sample_data": true,
+  "notice": "SAMPLE DATA FOR DEMONSTRATION ONLY. These are fictional profiles, not real patient records.",
+  "version": 2,
+  "patients": [
+    {
+      "patient_id": "P001",
+      "name": "Ahmed",
+      "age": 45,
+      "medications": [
+        {
+          "name": "Metformin",
+          "dose": "500 mg",
+          "frequency": "Twice daily",
+          "times": [
+            "08:00",
+            "20:00"
+          ],
+          "instructions": "Take with breakfast and dinner",
+          "reason": "Type 2 diabetes (fictional prescription record)"
+        },
+        {
+          "name": "Atorvastatin",
+          "dose": "20 mg",
+          "frequency": "Once daily",
+          "times": [
+            "22:00"
+          ],
+          "instructions": "Take in the evening"
+        }
+      ],
+      "medical_conditions": [
+        "Type 2 diabetes (fictional record)"
+      ],
+      "medical_history": [
+        "Routine follow-up (fictional record)"
+      ],
+      "allergies": null
+    },
+    {
+      "patient_id": "P002",
+      "name": "Sara",
+      "age": 62,
+      "medications": [
+        {
+          "name": "Warfarin",
+          "dose": "5 mg",
+          "frequency": "Once daily",
+          "times": [
+            "18:00"
+          ],
+          "instructions": "Take at the same time each day"
+        },
+        {
+          "name": "Omeprazole",
+          "dose": "20 mg",
+          "frequency": "Once daily",
+          "times": [
+            "07:30"
+          ],
+          "instructions": "Take before breakfast"
+        },
+        {
+          "name": "Levothyroxine",
+          "dose": "50 mcg",
+          "frequency": "Once daily",
+          "times": [
+            "06:30"
+          ],
+          "instructions": "Take on an empty stomach"
+        }
+      ],
+      "medical_conditions": [],
+      "medical_history": [],
+      "allergies": [
+        "Example allergy (fictional record)"
+      ]
+    }
+  ]
+}

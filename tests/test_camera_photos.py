@@ -8,6 +8,7 @@ import pytest
 import time_machine
 
 from app.config import settings
+from app.models import ScheduleEvent
 from app.services import snapshot_service
 from app.storage import StorageError, SupabaseStorage, get_storage
 from tests.conftest import PASSWORD, make_user
@@ -100,6 +101,39 @@ def test_one_photo_linked_twice_is_listed_once(client, db, user, auth_headers, s
     snapshot = photo_of(db, dose, storage, "capture-0001", minutes=1)
     link_reading_to_dose(db, snapshot.readings[1], dose, snapshot.captured_at, type="strip_unreadable")
     assert len(client.get(photos_url(dose), headers=auth_headers).json()) == 1
+
+
+def pressed(db, dose, minutes=0):
+    """CONFIRM recorded the dose `minutes` after its time: the bottle's drawer_opened event."""
+    dose.source, dose.taken_at = "device", DOSE_AT + timedelta(minutes=minutes)
+    device = dose.schedule.slot.device
+    db.add(ScheduleEvent(device_id=device.id, type="drawer_opened", occurred_at=dose.taken_at))
+    db.commit()
+
+
+def test_the_photo_after_confirm_belongs_to_the_dose(client, db, user, auth_headers, storage, dose):
+    """CAMERA_MODE=shadow: the camera matches no doses, but "See photo" shows the photo of that press."""
+    pressed(db, dose)
+    photo_of(db, dose, storage, "capture-before", minutes=-1, linked=False)
+    photo_of(db, dose, storage, "capture-test", minutes=0.1, linked=False, trigger="data_collection")
+    photo = photo_of(db, dose, storage, "capture-0001", minutes=0.2, linked=False)
+    photo_of(db, dose, storage, "capture-0002", minutes=2, linked=False)
+    photos = client.get(photos_url(dose), headers=auth_headers).json()
+    assert [p["snapshot_id"] for p in photos] == [str(photo.id)]
+
+
+@pytest.mark.parametrize("minutes", [2, 6])
+def test_a_later_photo_is_not_shown_for_the_dose(client, db, user, auth_headers, storage, dose, minutes):
+    """Its own photo never arrived. The next one was taken after the next press, or much later."""
+    pressed(db, dose)
+    if minutes < 5:
+        opened = DOSE_AT + timedelta(minutes=1)
+        db.add(
+            ScheduleEvent(device_id=dose.schedule.slot.device_id, type="drawer_opened", occurred_at=opened)
+        )
+        db.commit()
+    photo_of(db, dose, storage, "capture-0001", minutes=minutes, linked=False)
+    assert client.get(photos_url(dose), headers=auth_headers).json() == []
 
 
 def test_only_the_patient_can_see_the_photos(client, db, user, storage, dose):

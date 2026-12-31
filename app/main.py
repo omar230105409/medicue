@@ -18,6 +18,7 @@ from app.routers import (
     camera,
     caregivers,
     catalog,
+    chat,
     device_api,
     devices,
     doses,
@@ -91,6 +92,7 @@ def create_app() -> FastAPI:
     v1.include_router(notifications.router)
     v1.include_router(reports.router)
     v1.include_router(sync.router)
+    v1.include_router(chat.router)
     app.include_router(v1)
 
     @app.get("/health", tags=["ops"], include_in_schema=False)

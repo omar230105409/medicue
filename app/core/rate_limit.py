@@ -25,6 +25,7 @@ FORGOT_PASSWORD_LIMIT = "5/minute"  # email bombing (also at most 3 codes per ac
 RESET_PASSWORD_LIMIT = "10/minute"  # reset-code guessing (codes also die after 5 misses)
 CAMERA_TEST_LIMIT = "10/minute"  # reads a photo with the model: CPU and a database connection
 SNAPSHOT_LIMIT = "10/minute"  # photo uploads, per bottle (one photo per drawer close is far below this)
+CHAT_LIMIT = "20/minute"  # a question can look up a label online, per account
 PUSH_TEST_LIMIT = "5/minute"  # test pushes cost FCM quota, per account
 PUSH_TOKEN_LIMIT = "30/minute"  # phone registration / removal, per account (the app needs a few per login)
 

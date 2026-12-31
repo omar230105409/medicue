@@ -3,8 +3,8 @@ when the app's Camera test page asks for a photo (inspect_photo).
 
 Public API (the backend relies on exactly these names):
 
-    read_photo(jpeg: bytes, hardware_version: str, counter: PocketCounter) -> PhotoReading
-    inspect_photo(jpeg, hardware_version, counter) -> PhotoInspection  (read_photo plus positions)
+    read_photo(jpeg: bytes, hardware_version: str, counter: PocketCounter, positions=None) -> PhotoReading
+    inspect_photo(jpeg, hardware_version, counter, positions=None) -> PhotoInspection  (with outlines)
     get_counter(name: "opencv" | "onnx", model_path: Path | None = None) -> PocketCounter
     SlotReading, PhotoReading, Pocket, PocketCounter, POCKET_CLASSES
 

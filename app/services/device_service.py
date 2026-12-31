@@ -15,7 +15,7 @@ from app.services.medicine_service import deactivate_slot_schedules, get_active_
 
 ONLINE_WINDOW = timedelta(minutes=10)
 MAX_PAIRING_ATTEMPTS = 5
-PAIRING_FAILED_MESSAGE = "Serial number or pairing code is wrong. Check the code on the bottle's screen."
+PAIRING_FAILED_MESSAGE = "Serial number or pairing code is wrong. Check the code you got with the bottle."
 
 
 def set_pairing_code(db: Session, device: Device, code: str) -> None:
@@ -62,7 +62,7 @@ def pair_device(db: Session, user: User, data: DevicePairRequest) -> Device:
     if device is None or device.pairing_code_hash is None:
         raise BadRequest(PAIRING_FAILED_MESSAGE, code="PAIRING_FAILED")
     if not verify_token_hash(data.pairing_code, device.pairing_code_hash):
-        # 6 digits is guessable, so a code dies after a few misses and the bottle must show a new one.
+        # 6 digits is guessable, so a code dies after a few misses and the bottle must make a new one.
         device.pairing_failed_attempts += 1
         if device.pairing_failed_attempts >= MAX_PAIRING_ATTEMPTS:
             device.pairing_code_hash = None
@@ -74,6 +74,9 @@ def pair_device(db: Session, user: User, data: DevicePairRequest) -> Device:
     device.owner_id = user.id
     device.pairing_code_hash = None
     device.pairing_failed_attempts = 0
+    # Set by a previous owner: wrong ones would miscount this patient's pills. Also cleared on unpairing, but
+    # a deleted account releases its bottles without that.
+    device.slot_positions = None
     if data.name:
         device.name = data.name
     db.commit()
@@ -113,6 +116,7 @@ def unpair_device(db: Session, user: User, device_id: uuid.UUID) -> None:
         slot.medicine_id = None
         slot.pills_remaining = 0
     device.owner_id = None
+    device.slot_positions = None
     db.commit()
 
 

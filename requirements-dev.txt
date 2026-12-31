@@ -1,4 +1,5 @@
 -r requirements-vision.txt
+-r requirements-chat.txt
 pytest==8.4.2
 pytest-cov==7.0.0
 time-machine==2.19.0

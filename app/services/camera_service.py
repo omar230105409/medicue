@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import Select, exists, select
+from sqlalchemy import Select, exists, select, true
 from sqlalchemy.orm import Session, aliased
 
 from app import storage
@@ -64,12 +64,19 @@ FALLBACK_LOOKBACK = event_service.MAX_AGE  # openings synced late from an offlin
 # ---------------------------------------------------------------- computer vision (worker only)
 
 
-def read_photo(jpeg: bytes, hardware_version: str, counter: object):
+def slot_positions(device: Device) -> object | None:
+    """The slot positions the owner marked for this bottle (computer_vision SlotPositions), or None."""
+    from computer_vision.runtime.types import SlotPositions
+
+    return SlotPositions.from_json(device.slot_positions)
+
+
+def read_photo(jpeg: bytes, hardware_version: str, counter: object, positions: object | None = None):
     """computer_vision.runtime.read_photo, imported on first use: it needs numpy/OpenCV, which only the
     worker installs (requirements-vision.txt)."""
     from computer_vision import runtime
 
-    return runtime.read_photo(jpeg, hardware_version, counter)
+    return runtime.read_photo(jpeg, hardware_version, counter, positions)
 
 
 def get_counter(name: str, model_path: Path | None) -> object:
@@ -137,7 +144,9 @@ def _superseded(db: Session, snapshot: DeviceSnapshot) -> bool:
 
 
 def _previous_count(db: Session, snapshot: DeviceSnapshot, slot_number: int) -> int | None:
-    """pills_left of the slot's latest earlier reading that had a count."""
+    """pills_left of the slot's latest earlier reading that had a count, read with the same slot positions.
+    After the owner marked the slots again, "slot 1" can be another slot, so older counts don't compare."""
+    set_at = (snapshot.device.slot_positions or {}).get("set_at")
     return db.scalar(
         select(CameraReading.pills_left)
         .join(DeviceSnapshot, DeviceSnapshot.id == CameraReading.snapshot_id)
@@ -147,6 +156,7 @@ def _previous_count(db: Session, snapshot: DeviceSnapshot, slot_number: int) -> 
             CameraReading.pills_left.is_not(None),
             CameraReading.snapshot_id != snapshot.id,
             DeviceSnapshot.captured_at < snapshot.captured_at,
+            CameraReading.created_at >= datetime.fromisoformat(set_at) if set_at else true(),
         )
         .order_by(DeviceSnapshot.captured_at.desc())
         .limit(1)
@@ -206,7 +216,7 @@ def process_snapshot(db: Session, snapshot: DeviceSnapshot) -> None:
         _finish(snapshot, "failed")
         camera_error(db, snapshot, "photo missing from storage")
         return
-    photo = read_photo(jpeg, device.hardware_version, _counter())
+    photo = read_photo(jpeg, device.hardware_version, _counter(), slot_positions(device))
     if not photo.aligned:
         _finish(snapshot)
         camera_error(db, snapshot, photo.error or "photo not aligned")

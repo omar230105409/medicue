@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.config import settings
+from app.core.security import hash_token
 from app.core.timeutil import utcnow
 from app.models import CameraReading, ScheduleEvent
 from app.services import camera_service, camera_test_service
@@ -99,3 +100,110 @@ def test_server_without_the_vision_packages(client, db, auth_headers, device, st
     detail = response.json()["detail"]
     assert "requirements-vision.txt" not in detail
     assert detail == "The camera test isn't available right now. Try again later."
+
+
+# ---------------------------------------------------------------- slot positions (drawer without markers)
+
+SPECS = [SlotSpec(4, 3, columns=1), SlotSpec(8, 5), EMPTY_SLOT, SlotSpec(6, 6)]
+PRINTED = make_drawer_photo(SPECS, seed=3, hardware_version="drawer-v2", barrel=0.15)
+EDGES = [[list(top), list(bottom)] for top, bottom in PRINTED.slot_edges]
+
+
+@pytest.fixture
+def printed(db, device, storage):
+    """A bottle with the printed drawer and one photo of it."""
+    device.hardware_version = "drawer-v2"
+    db.commit()
+    return make_snapshot(db, device, AT, "capture-0001", storage, PRINTED.jpeg, trigger="data_collection")
+
+
+def positions_url(device) -> str:
+    return f"/api/v1/devices/{device.id}/camera/slot-positions"
+
+
+def test_marking_the_slots_makes_the_photo_readable(client, db, auth_headers, device, printed, storage):
+    before = client.get(url(device), headers=auth_headers).json()["photo"]
+    assert (before["aligned"], before["markers_total"], before["slot_edges"]) == (False, 0, None)
+    assert before["error"] == "slot positions not set"
+    assert client.get(positions_url(device), headers=auth_headers).json() == {
+        "edges": None,
+        "guard_markers": 0,
+    }
+
+    body = {"snapshot_id": str(printed.id), "edges": EDGES}
+    saved = client.put(positions_url(device), headers=auth_headers, json=body)
+    assert (saved.status_code, saved.json()) == (200, {"edges": EDGES, "guard_markers": 0})
+
+    after = client.get(url(device), headers=auth_headers).json()["photo"]  # the same photo, read again
+    assert (after["aligned"], after["error"], after["slot_edges"]) == (True, None, EDGES)
+    assert [(s["pills_left"], s["pockets_used"]) for s in after["slots"]] == [(3, 1), (5, 3), (0, 0), (6, 0)]
+
+    # The worker uses them too, instead of falling back to the drawer rule.
+    db.refresh(printed)
+    camera_service.process_snapshot(
+        db, make_snapshot(db, device, utcnow(), "capture-0002", storage, PRINTED.jpeg)
+    )
+    assert db.scalar(select(func.count()).select_from(CameraReading)) == 4
+
+    assert client.delete(positions_url(device), headers=auth_headers).status_code == 204
+    assert client.get(url(device), headers=auth_headers).json()["photo"]["aligned"] is False
+
+
+def test_positions_that_do_not_fit_are_refused(client, db, auth_headers, device, printed):
+    def put(edges):
+        body = {"snapshot_id": str(printed.id), "edges": edges}
+        return client.put(positions_url(device), headers=auth_headers, json=body)
+
+    mirrored = [[bottom, top] for top, bottom in EDGES]
+    for edges in (EDGES[:4], mirrored, [EDGES[0]] * 5):
+        response = put(edges)
+        assert (response.status_code, response.json()["code"]) == (400, "SLOT_POSITIONS_INVALID")
+    outside = [[[1.2, 0.1], [0.1, 0.9]], *EDGES[1:]]
+    assert put(outside).status_code == put([]).status_code == put(EDGES * 7).status_code == 422
+    db.refresh(device)
+    assert device.slot_positions is None
+
+
+def test_only_the_owner_marks_and_only_on_their_own_photo(client, db, auth_headers, device, printed, storage):
+    stranger = make_user(db, email="stranger@example.com")
+    previous = make_snapshot(db, device, AT, "capture-0003", storage, PRINTED.jpeg, user_id=stranger.id)
+    missing = make_snapshot(db, device, AT, "capture-0004", storage, PRINTED.jpeg)
+    storage.delete(missing.storage_key)
+    for snapshot in (previous, missing):
+        body = {"snapshot_id": str(snapshot.id), "edges": EDGES}
+        response = client.put(positions_url(device), headers=auth_headers, json=body)
+        assert (response.status_code, response.json()["code"]) == (404, "PHOTO_NOT_FOUND")
+
+    other = make_device(db, owner=stranger, serial="MC-OTHER-1")
+    body = {"snapshot_id": str(printed.id), "edges": EDGES}
+    for response in (
+        client.get(positions_url(other), headers=auth_headers),
+        client.put(positions_url(other), headers=auth_headers, json=body),
+        client.delete(positions_url(other), headers=auth_headers),
+    ):
+        assert (response.status_code, response.json()["code"]) == (404, "DEVICE_NOT_FOUND")
+    assert client.get(positions_url(device)).status_code == 401
+
+
+def test_marking_on_a_photo_that_is_not_a_picture(client, db, auth_headers, device, printed, storage):
+    broken = make_snapshot(db, device, AT, "capture-0005", storage, b"\xff\xd8\xff broken")
+    body = {"snapshot_id": str(broken.id), "edges": EDGES}
+    response = client.put(positions_url(device), headers=auth_headers, json=body)
+    assert (response.status_code, response.json()["code"]) == (400, "SLOT_POSITIONS_INVALID")
+
+
+def test_the_next_owner_starts_without_slot_positions(client, db, user, auth_headers, device):
+    marked = {"edges": EDGES, "guards": {}}
+    device.slot_positions = marked
+    db.commit()
+    assert client.delete(f"/api/v1/devices/{device.id}", headers=auth_headers).status_code == 204
+    db.refresh(device)
+    assert device.slot_positions is None
+
+    device.slot_positions = marked  # released another way: the owner's account was deleted
+    device.pairing_code_hash = hash_token("123456")
+    db.commit()
+    body = {"serial_number": device.serial_number, "pairing_code": "123456"}
+    assert client.post("/api/v1/devices/pair", headers=auth_headers, json=body).status_code == 200
+    db.refresh(device)
+    assert device.slot_positions is None

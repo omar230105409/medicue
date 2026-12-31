@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.constants import DoseStatus
 from app.core import timeutil
 from app.core.deps import get_current_user
-from app.core.rate_limit import ACCEPT_INVITE_LIMIT, ADD_CAREGIVER_LIMIT, INVITE_LIMIT, limiter
+from app.core.rate_limit import ACCEPT_INVITE_LIMIT, ADD_CAREGIVER_LIMIT, INVITE_LIMIT, limiter, user_key
 from app.database import get_db
 from app.models import Caregiver, User
 from app.routers.doses import FromDay, ToDay, _day_range, _out
@@ -177,7 +177,7 @@ def patient_streak(
 
 
 @router.post("/invites", response_model=InviteOut, status_code=http_status.HTTP_201_CREATED)
-@limiter.limit(INVITE_LIMIT)
+@limiter.limit(INVITE_LIMIT, key_func=user_key)
 def create_invite(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """A one-time code (valid 48 hours) to give a caregiver, who enters it at POST /caregivers/accept.
     Your older unused code stops working."""

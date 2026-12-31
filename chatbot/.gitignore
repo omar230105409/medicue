@@ -1,0 +1,32 @@
+# Environment, local secrets, patient files
+.venv/
+venv/
+env/
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+data/*
+demo/*.json
+!demo/sample_patients.json
+
+# Database and cache
+*.sqlite3
+!/medical_chroma_db/chroma.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local backup and editor files
+*.bak
+*_backup*/
+*.zip
+dist/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

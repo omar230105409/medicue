@@ -14,14 +14,14 @@ import secrets
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, contains_eager
 
 from app.config import settings
 from app.core import timeutil
 from app.exceptions import BadRequest, Conflict, NotFound
-from app.models import Caregiver, CaregiverInvite, User
+from app.models import Caregiver, CaregiverInvite, Notification, User
 from app.services import notification_service
 
 PENDING = "pending"
@@ -31,6 +31,19 @@ ACCEPTED = "accepted"
 def _existing_link(db: Session, patient_id: uuid.UUID, caregiver_id: uuid.UUID) -> Caregiver | None:
     return db.scalar(
         select(Caregiver).where(Caregiver.patient_id == patient_id, Caregiver.caregiver_id == caregiver_id)
+    )
+
+
+def _locked_link(db: Session, link_id: uuid.UUID) -> Caregiver | None:
+    """The link as it is now, locked until the transaction ends; None if it doesn't exist (any more).
+
+    Accepting, changing and ending a link all go through here: a second request about the same link waits
+    for the first and then sees what it did, instead of writing to a row that is gone (a 500)."""
+    return db.scalar(
+        select(Caregiver)
+        .where(Caregiver.id == link_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
 
 
@@ -119,7 +132,7 @@ def list_invites(db: Session, caregiver_id: uuid.UUID) -> list[Caregiver]:
 def accept_link(db: Session, caregiver: User, link_id: uuid.UUID) -> Caregiver:
     """The invited caregiver accepts. Only they can; for anyone else the link is not found. Accepting an
     already accepted link changes nothing. The patient gets a `caregiver_accepted` notification."""
-    link = db.get(Caregiver, link_id)
+    link = _locked_link(db, link_id)
     if link is None or link.caregiver_id != caregiver.id:
         raise NotFound("Caregiver link not found.", code="LINK_NOT_FOUND")
     if link.status != ACCEPTED:
@@ -131,8 +144,8 @@ def accept_link(db: Session, caregiver: User, link_id: uuid.UUID) -> Caregiver:
 
 
 def get_link_for(db: Session, user: User, link_id: uuid.UUID) -> Caregiver:
-    """The link if `user` is its patient or its caregiver; otherwise 404."""
-    link = db.get(Caregiver, link_id)
+    """The link, locked for a change, if `user` is its patient or its caregiver; otherwise 404."""
+    link = _locked_link(db, link_id)
     if link is None or user.id not in (link.patient_id, link.caregiver_id):
         raise NotFound("Caregiver link not found.", code="LINK_NOT_FOUND")
     return link
@@ -148,8 +161,10 @@ def update_link(db: Session, user: User, link_id: uuid.UUID, notify_on_missed: b
 
 def remove_link(db: Session, user: User, link_id: uuid.UUID) -> None:
     """Either side may end the link; access stops at once. On a pending link this is how the caregiver
-    declines, or the patient cancels, the invite."""
+    declines, or the patient cancels, the invite. The caregiver's invite notification goes too: it asks
+    "Accept or decline" and there is nothing left to answer."""
     link = get_link_for(db, user, link_id)
+    db.execute(delete(Notification).where(Notification.id == f"caregiver_invite:{link.id}"))
     db.delete(link)
     db.flush()
 
@@ -228,6 +243,8 @@ def accept_invite(db: Session, caregiver: User, code: str, now: datetime | None 
         raise BadRequest("You cannot add yourself as a caregiver.", code="CANNOT_ADD_SELF")
     patient = db.get(User, invite.patient_id)
     existing = _existing_link(db, invite.patient_id, caregiver.id)
+    if existing is not None:
+        existing = _locked_link(db, existing.id)  # None if it was ended a moment ago: link them anew
     if existing is not None and existing.status == PENDING:
         # The patient had already invited them by email and that invite is still waiting. Typing the
         # code is the same consent, so accept that link instead of refusing with "already your

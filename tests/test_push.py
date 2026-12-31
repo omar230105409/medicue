@@ -233,6 +233,21 @@ def test_new_notifications_go_to_every_phone_once(db, user):
     assert len(sender.sent) == 2
 
 
+def test_a_notification_deleted_during_the_run_does_not_stop_the_others(db, user):
+    push_service.register_token(db, user.id, PHONE_A, "android")
+    notify(db, user, key="dose_missed:1")
+    kept = notify(db, user, key="dose_missed:2")
+
+    class Withdraws(FakeSender):
+        def send(self, token, message):
+            db.execute(text("DELETE FROM notifications WHERE id = 'dose_missed:1'"))
+            return super().send(token, message)
+
+    assert push_service.dispatch_pending(db, Withdraws()) == {"phone_sent": 2, "pushed": 2}
+    db.expire_all()
+    assert kept.pushed_at is not None and push_service.dispatch_pending(db, FakeSender()) == {}
+
+
 def test_a_user_without_a_phone_is_marked_done(db, user):
     notification = notify(db, user)
     assert push_service.dispatch_pending(db, FakeSender()) == {"no_phone": 1}

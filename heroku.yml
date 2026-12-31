@@ -1,0 +1,20 @@
+# Heroku reads this file when the code is pushed to it (docs/DEPLOY.md). It needs the container stack:
+#   heroku stack:set container
+# Settings and passwords are Config Vars on Heroku, never in this file.
+build:
+  docker:
+    web: Dockerfile
+
+# Once per release, before the new version starts. If it fails, the old version keeps running.
+release:
+  image: web
+  command:
+    - python -m scripts.migrate
+
+run:
+  # `heroku` = the visitor's address comes from where Heroku writes it (app/behind_proxy.py).
+  web: uvicorn app.behind_proxy:heroku --host 0.0.0.0 --port $PORT
+  worker:
+    image: web
+    command:
+      - python -m app.worker

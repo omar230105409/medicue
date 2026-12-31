@@ -5,8 +5,9 @@
 
 Print at 100 % ("actual size", no "fit to page"); the PNG carries its DPI so the black squares come out
 exactly marker_size_mm wide (from the layout file). Check one with a ruler, then glue each marker in the
-drawer corner written under it, upright, with its white border intact. The output is not committed:
-generate it when you need it.
+drawer corner written under it, upright, with its white border intact. For drawer-v2 the sheet has the two
+guard markers instead: glue them on the body's flat shelf beside the drawer, never on the drawer. The output
+is not committed: generate it when you need it.
 """
 
 import argparse
@@ -35,17 +36,18 @@ def marker_sheet(layout: DrawerLayout, dpi: int = 300) -> np.ndarray:
     font_scale, thickness = dpi / 300, max(1, dpi // 150)
     corners = _corner_names(layout)
 
-    for index, marker in enumerate(layout.markers):
+    for index, marker_id in enumerate([*(m.id for m in layout.markers), *layout.guard_markers]):
         column, row = index % 2, index // 2
         x = margin + column * (cell + margin) + (cell - size) // 2
         y = margin + row * (cell + margin) + (cell - size) // 2
-        page[y : y + size, x : x + size] = cv2.aruco.generateImageMarker(dictionary, marker.id, size)
+        page[y : y + size, x : x + size] = cv2.aruco.generateImageMarker(dictionary, marker_id, size)
         # dashed cut line around the marker, leaving a white border of a quarter of its size
-        pad = size // 4 + round(2 * px_per_mm)
+        # (guard markers: a sixth, one square of the pattern, because the shelf is only 12 mm wide)
+        pad = size // 6 if marker_id in layout.guard_markers else size // 4 + round(2 * px_per_mm)
         _dashed_rect(
             page, (x - pad, y - pad), (x + size + pad, y + size + pad), step=max(4, round(2 * px_per_mm))
         )
-        for line, text in enumerate((f"id {marker.id}", corners[marker.id])):
+        for line, text in enumerate((f"id {marker_id}", corners[marker_id])):
             origin = (x - pad, y + size + pad + round((6 + 5 * line) * px_per_mm))
             cv2.putText(page, text, origin, cv2.FONT_HERSHEY_SIMPLEX, font_scale, 0, thickness)
 
@@ -73,7 +75,7 @@ def png_with_dpi(image: np.ndarray, dpi: int) -> bytes:
 
 def _corner_names(layout: DrawerLayout) -> dict[int, str]:
     """Marker id -> which drawer corner it belongs in, worked out from its position."""
-    names = {}
+    names = dict.fromkeys(layout.guard_markers, "shelf beside the drawer")
     for marker in layout.markers:
         vertical = "top" if marker.y + marker.size / 2 < layout.height / 2 else "bottom"
         horizontal = "left" if marker.x + marker.size / 2 < layout.width / 2 else "right"
@@ -96,7 +98,7 @@ def _dashed_rect(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Write a printable A4 sheet of the drawer's ArUco markers.")
     parser.add_argument("--out", type=Path, default=Path("markers.png"))
-    parser.add_argument("--hardware-version", default="drawer-v1")
+    parser.add_argument("--hardware-version", default="drawer-v2")
     parser.add_argument("--dpi", type=int, default=300)
     args = parser.parse_args(argv)
 

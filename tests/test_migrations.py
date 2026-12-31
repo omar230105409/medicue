@@ -124,3 +124,13 @@ def test_models_match_the_migrations() -> None:
     with engine.connect() as connection:
         diff = compare_metadata(MigrationContext.configure(connection), Base.metadata)
     assert diff == []
+
+
+def test_0013_adds_and_removes_slot_positions() -> None:
+    cfg = alembic_config()
+    command.downgrade(cfg, "0012")
+    try:
+        assert "slot_positions" not in columns("devices")
+    finally:
+        command.upgrade(cfg, "head")
+    assert "slot_positions" in columns("devices")

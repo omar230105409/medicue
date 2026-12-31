@@ -80,7 +80,7 @@ def fake_camera(monkeypatch: pytest.MonkeyPatch) -> Camera:
     monkeypatch.setattr(
         camera_service,
         "read_photo",
-        lambda jpeg, hardware, counter: fake.photos[jpeg[3:].decode()],
+        lambda jpeg, hardware, counter, positions=None: fake.photos[jpeg[3:].decode()],
     )
     return fake
 
@@ -192,6 +192,17 @@ def fresh(db: Session, model, row):
 
 
 # ---------------------------------------------------------------- rules 1-7 (CAMERA_MODE=on)
+
+
+def test_counts_from_before_the_slots_were_marked_again_do_not_compare(bottle, db, camera):
+    """Marked the wrong way round at first, "slot 1" was another slot: 10 and then 9 is no pill taken."""
+    baseline(db, bottle.device, {1: 10, 2: 10})
+    bottle.device.slot_positions = {"edges": [], "guards": {}, "set_at": "2100-01-01T00:00:00+00:00"}
+    db.commit()
+    open_drawer(db, bottle.device)
+    take_photo(db, camera, bottle.device, {1: (9, 0.95), 2: (10, 0.97)})
+    assert events(db, "pill_removed") == []
+    assert fresh(db, DoseLog, bottle.due).verified_by != "camera"
 
 
 def test_rule1_exact_dose_seen_is_taken_by_camera(bottle, db, camera):
