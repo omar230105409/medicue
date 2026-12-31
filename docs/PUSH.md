@@ -59,6 +59,9 @@ Tokens must match `^[A-Za-z0-9_:\-.]{20,4096}$` (real FCM tokens do); anything e
 
 - `title`/`body` are what the phone shows, even when it is locked: the kind of alert, without the
   medicine or patient name (see Privacy notes). The feed item has the full text.
+- A `low_supply` alert from the camera (the feed item's `details.reason` is `strip_empty` or
+  `strip_last_pill`) has its own text: "Check a strip" / "A strip looks empty or almost empty. Open MediCue
+  to see which slot."
 - `data` values are always strings. `patient_id` is present only on caregiver alerts, `scheduled_at`
   only on dose alerts. Use `notification_id` to open the right feed item and to mark it read
   (`POST /notifications/{id}/read`).

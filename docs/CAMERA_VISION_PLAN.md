@@ -59,6 +59,20 @@ If a slot can't be read clearly (`confidence < CAMERA_CONFIDENCE_MIN`, default 0
 `CAMERA_MODE`: `off` rejects uploads (drawer rule only). `shadow` stores readings and camera events but the
 drawer rule decides, so the two can be compared. `on` applies the table above.
 
+**New-strip reminder** (`shadow` and `on`; `CAMERA_STRIP_REMINDER=false` turns it off). When a clear reading
+(confidence ≥ threshold, so never a foil-up strip) shows 0 or 1 pills in a slot, the patient gets a `low_supply`
+alert that asks them to check the slot and add a new strip. It never changes a dose or a pill count.
+
+- One photo can be a miscount, so the slot's previous clear reading must agree: it was also 0 or 1, or the drop
+  is at most 2 doses. Unclear readings in between (such as a foil-up strip) are skipped. A first reading, or a
+  jump like 8 → 0, waits for the next clear photo.
+- Only for a slot with a medicine whose schedule still runs, and never from a photo that arrived out of order.
+- At most once per slot per day (the patient's local day). It repeats on later days while photos still show it
+  and stops once a photo shows a new strip. Caregivers don't get it.
+- After a reminder is sent, the count-based "running low" alert stays quiet for that slot for the rest of that
+  day and the day after. If "running low" was sent first, the patient gets both that day. This is normal on the
+  first day in `shadow`: CONFIRM lowers the count before the photo is read.
+
 ## 5. Model and data (no team photo shoot)
 
 **Status (2026-12-05):** model `pockets-yolo11n-mixed-2026-12-05` (model 4) is trained (Colab T4) on four

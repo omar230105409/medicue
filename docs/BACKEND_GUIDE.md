@@ -183,13 +183,15 @@ deploy a model are in [computer_vision/README.md](../computer_vision/README.md).
    unreadable, refill, possible double dose, or the drawer rule as fallback. The printed drawer (`drawer-v2`)
    has no corner markers: its owner marks the slot positions once, on a test photo, in the app. The older
    `drawer-v1` layout uses four ArUco markers.
+   In `shadow` and `on` the patient also gets a reminder to add a new strip when a slot looks empty or has one
+   pill left (`low_supply` with `details.reason`; rules in CAMERA_VISION_PLAN.md section 4).
 3. The app reads `verified_by`, `confidence`, `needs_confirmation` on doses, confirms with
    `POST /doses/{id}/confirm`, and shows photos with `GET /doses/{id}/photos` (patient only, 5-minute links).
 
 Settings (see `.env.example`): `CAMERA_MODE` (`off` / `shadow` / `on`), `VISION_COUNTER` (`opencv` baseline or
-`onnx` with `VISION_MODEL_PATH`), `CAMERA_CONFIDENCE_MIN`, `SNAPSHOT_RETENTION_DAYS`, `STORAGE_BACKEND` and the
-Supabase Storage keys. **Keep `CAMERA_MODE=shadow`:** the camera has not been tested on real photos of the
-printed drawer, so it only watches and the drawer rule
+`onnx` with `VISION_MODEL_PATH`), `CAMERA_CONFIDENCE_MIN`, `CAMERA_STRIP_REMINDER`, `SNAPSHOT_RETENTION_DAYS`,
+`STORAGE_BACKEND` and the Supabase Storage keys. **Keep `CAMERA_MODE=shadow`:** the camera has not been tested
+on real photos of the printed drawer, so it only watches and the drawer rule
 decides the doses. The bottle has no drawer sensor: its CONFIRM button sends `drawer_opened` and
 `drawer_closed`.
 Install the vision packages with `pip install -r requirements-vision.txt` (already included in

@@ -30,6 +30,8 @@ class NotificationOut(BaseModel):
         description=(
             "Extra facts, by type. wrong_slot: {due_medicine_name, due_slot_number} of the dose due in "
             "another slot (absent when nothing is due), e.g. to highlight that slot. "
+            "low_supply: {reason: strip_empty | strip_last_pill, pills_seen: 0 | 1} when the camera saw that "
+            "the slot needs a new strip (absent on the count-based alert). "
             "caregiver_invite: {patient_name}. caregiver_accepted: {caregiver_name}."
         ),
     )

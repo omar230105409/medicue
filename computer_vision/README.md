@@ -131,6 +131,23 @@ So the server uses model 4 (`VISION_COUNTER=onnx`); OpenCV stays only for the si
 Foil-up counts stay capped below the decision threshold, so the patient is asked. Before `CAMERA_MODE=on`,
 follow "Printed drawer" below, and label these photos plus more foil-up ones for the next training round.
 
+### Strips that are empty or have one pill left (31 Dec 2026)
+
+The new-strip reminder (`CAMERA_STRIP_REMINDER`, `docs/CAMERA_VISION_PLAN.md`) needs a count of 0 or 1 with a
+confidence of 0.80 or more. Real strip photos from the validation and test splits, cut into pieces of 3 or 4
+pockets and placed in a **simulated** printed drawer with black inserts, one photo each time, bubbles up:
+
+| True count | Read as "0 or 1 left" |
+|---|---|
+| 0 pills (60 pieces, 26 photos) | 180 of 240 readings (75%) |
+| 1 pill (73 pieces, 34 photos) | 225 of 292 (77%) |
+| 2 or more (463 pieces, 88 photos) | 3 of 1,852 (0.2%), all "2 read as 1" |
+| No strip in the slot | 240 of 240 |
+
+Misses are mostly "not sure", which sends nothing, so the count-based low-supply alert stays as a backup. Foil-up
+strips never trigger it. The real drawer can be worse: many of these photos look like training photos, and no real
+drawer photo was used. Repeat the test with real strips that have 0, 1 and 2 pills left before relying on it.
+
 ## Deploying a model
 
 The current model (model 4) is in the repository: `computer_vision/models/model.onnx`, 10.7 MB. There is

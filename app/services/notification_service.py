@@ -5,7 +5,10 @@ Every notification has a fixed text id that doubles as its dedup key, so writers
 
 * `dose_missed:<dose_id>`                           -> the patient
 * `caregiver_missed:<dose_id>:<caregiver_id>`       -> each caregiver with notify_on_missed
-* `low_supply:<slot_id>:<owner local YYYY-MM-DD>`   -> the bottle owner, at most once per local day
+* `low_supply:<slot_id>:<owner local YYYY-MM-DD>`   -> the bottle owner, at most once per local day;
+  quiet while the slot has a strip reminder from today or yesterday
+* `low_supply:strip:<slot_id>:<owner local YYYY-MM-DD>` -> the patient, at most once per local day: the
+  camera saw an empty strip or one pill left; details has reason (STRIP_REASONS) and pills_seen
 * `device_offline:<device_id>:<owner local YYYY-MM-DD>` -> the bottle owner, at most once per local day
 * `dose_unconfirmed:<dose_id>`                      -> the patient: a take the bottle isn't sure about
 * `possible_double_dose:<dose_id>`                  -> the patient; `...:<caregiver_id>` -> caregivers
@@ -25,17 +28,18 @@ Services never commit; routers and jobs do.
 
 import uuid
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core import timeutil
 from app.exceptions import NotFound
-from app.models import Caregiver, Device, DoseLog, Notification, Slot, User, UserSettings
+from app.models import Caregiver, Device, DoseLog, Notification, Schedule, Slot, User, UserSettings
 
 DEFAULT_LOW_SUPPLY_PILLS = 5
+STRIP_REASONS = ("strip_empty", "strip_last_pill")  # details.reason by pills seen: 0, 1
 DEVICE_OFFLINE_AFTER = timedelta(minutes=30)
 
 
@@ -225,7 +229,8 @@ def notify_strip_unreadable(db: Session, *, snapshot_id: uuid.UUID, dose: DoseLo
 def notify_low_supply(db: Session, slot: Slot, now: datetime | None = None) -> bool:
     """`low_supply` for the bottle owner when pills_remaining <= their low_supply_pills (default 5).
 
-    At most one per slot per owner-local day. Call after the slot's pills_remaining changed.
+    At most one per slot per owner-local day, and none once a strip reminder (notify_new_strip) was sent
+    today or yesterday; one sent earlier the same day stays. Call after the slot's pills_remaining changed.
     """
     owner_id = slot.device.owner_id
     if slot.medicine_id is None or owner_id is None:
@@ -240,6 +245,9 @@ def notify_low_supply(db: Session, slot: Slot, now: datetime | None = None) -> b
     if slot.pills_remaining > threshold:
         return False
     day = timeutil.local_today(tz_name, now)
+    strip_keys = [_strip_key(slot, day), _strip_key(slot, day - timedelta(days=1))]
+    if db.scalar(select(exists().where(Notification.id.in_(strip_keys)))):
+        return False
     return create_notification(
         db,
         key=f"low_supply:{slot.id}:{day.isoformat()}",
@@ -247,6 +255,37 @@ def notify_low_supply(db: Session, slot: Slot, now: datetime | None = None) -> b
         type="low_supply",
         medicine_name=slot.medicine.name,
         slot_number=slot.slot_number,
+    )
+
+
+def _strip_key(slot: Slot, day: date) -> str:
+    return f"low_supply:strip:{slot.id}:{day.isoformat()}"
+
+
+def notify_new_strip(db: Session, slot: Slot, pills_seen: int, now: datetime | None = None) -> bool:
+    """`low_supply` asking the bottle owner to add a new strip: the camera saw `pills_seen` (0 or 1) pills
+    in `slot`. Only while a schedule of the slot's medicine still runs; at most one per slot per
+    owner-local day."""
+    owner_id = slot.device.owner_id
+    if slot.medicine_id is None or owner_id is None:
+        return False
+    day = timeutil.local_today(db.scalar(select(User.timezone).where(User.id == owner_id)), now)
+    running = exists().where(
+        Schedule.slot_id == slot.id,
+        Schedule.medicine_id == slot.medicine_id,
+        Schedule.is_active,
+        Schedule.end_date.is_(None) | (Schedule.end_date >= day),
+    )
+    if not db.scalar(select(running)):
+        return False
+    return create_notification(
+        db,
+        key=_strip_key(slot, day),
+        user_id=owner_id,
+        type="low_supply",
+        medicine_name=slot.medicine.name,
+        slot_number=slot.slot_number,
+        details={"reason": STRIP_REASONS[pills_seen], "pills_seen": pills_seen},
     )
 
 
@@ -284,7 +323,7 @@ def describe(
 ) -> str:
     """The sentence the app shows for a notification. Caregiver copies (patient_id set) say
     "Your patient"; the app may swap in the patient's name. `details` adds facts some types use
-    (wrong_slot: the medicine due instead)."""
+    (wrong_slot: the medicine due instead; low_supply: why the camera asks for a new strip)."""
     medicine = medicine_name or "your medicine"
     in_slot = f" in slot {slot_number}" if slot_number is not None else ""
     from_slot = f" from slot {slot_number}" if slot_number is not None else ""
@@ -297,6 +336,13 @@ def describe(
         return f"{who} accepted your invite and can now see your doses."
     if type == "possible_double_dose" and patient_id is not None:
         return f"Your patient may have taken a double dose of {medicine}."
+    if type == "low_supply" and extra.get("reason") == "strip_empty":
+        return f"Slot {slot_number} looks empty. Please check it and add a new strip of {medicine}."
+    if type == "low_supply" and extra.get("reason") == "strip_last_pill":
+        return (
+            f"Slot {slot_number} looks like it has only one pill left. "
+            f"Please check it and add a new strip of {medicine} soon."
+        )
     due = details or {}
     if type == "wrong_slot" and due.get("due_medicine_name") and due.get("due_slot_number") is not None:
         return (
