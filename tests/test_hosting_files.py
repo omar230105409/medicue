@@ -1,9 +1,11 @@
 """The image and the hosting settings agree with the code (Docker itself is not needed here)."""
 
 import re
+import shlex
 from pathlib import Path
 
 import yaml
+from fastapi.testclient import TestClient
 from uvicorn.importer import import_from_string
 
 from app import behind_proxy
@@ -13,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCKERFILE = (ROOT / "Dockerfile").read_text(encoding="utf-8")
 GUIDE = (ROOT / "docs" / "DEPLOY.md").read_text(encoding="utf-8")
 HEROKU = yaml.safe_load((ROOT / "heroku.yml").read_text(encoding="utf-8"))
-OUTSIDE_THE_APP = {"api_base_url", "forwarded_allow_ips"}  # the phone app's and uvicorn's
+OUTSIDE_THE_APP = {"api_base_url"}  # the phone app's
 
 
 def test_every_folder_the_image_copies_exists():
@@ -39,6 +41,33 @@ def test_heroku_serves_the_app_that_reads_herokus_header():
     program, target, *options = HEROKU["run"]["web"].split()
     assert program == "uvicorn" and options == ["--host", "0.0.0.0", "--port", "$PORT"]
     assert import_from_string(target) is behind_proxy.heroku
+
+
+def railway_settings() -> dict[str, list[str]]:
+    """The table of the guide that people copy into Railway: name -> [value for web, value for worker]."""
+    table = GUIDE[GUIDE.index("| Setting | `web` | `worker` |") :].split("\n\n")[0]
+    rows = [
+        [cell.strip().strip("`") for cell in line.strip(" |").split("|")] for line in table.splitlines()[2:]
+    ]
+    return {name: values for name, *values in rows}
+
+
+def test_railway_starts_the_app_that_reads_railways_header():
+    web, worker = railway_settings()["Custom start command"]
+    # Railway doesn't fill in $PORT without a shell.
+    shell, option, command = shlex.split(web)
+    assert (shell, option) == ("sh", "-c")
+    run, program, target, *options = command.split()
+    assert (run, program) == ("exec", "uvicorn") and options == ["--host", "0.0.0.0", "--port", "$PORT"]
+    assert import_from_string(target) is behind_proxy.railway
+    assert worker == HEROKU["run"]["worker"]["command"][0]
+
+
+def test_railway_updates_the_database_and_checks_a_real_page():
+    settings = railway_settings()
+    assert settings["Pre-deploy command"] == [HEROKU["release"]["command"][0], "empty"]
+    path, _ = settings["Healthcheck path"]
+    assert TestClient(behind_proxy.railway).get(path).json() == {"status": "ok"}
 
 
 def test_the_guide_names_real_settings_and_shows_no_secret():

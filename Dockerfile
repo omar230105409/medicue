@@ -44,8 +44,9 @@ USER medicue
 EXPOSE 8000
 
 # Only serves. The image never changes the database by itself: `python -m scripts.migrate` does that, once
-# per release, before the new version starts (Heroku: `release` in heroku.yml; Docker Compose: the `migrate`
-# service). The worker runs this image with `python -m app.worker`.
-# This command is for a laptop. A host with a proxy starts its own app from app/behind_proxy.py, so login
-# limits count per visitor. Settings (DATABASE_URL, JWT_SECRET, ...) come from the environment.
+# per release, before the new version starts (Railway: the pre-deploy command; Heroku: `release` in
+# heroku.yml; Docker Compose: the `migrate` service). The worker runs this image with `python -m
+# app.worker`. This command is for a laptop. A host with a proxy starts its own app from
+# app/behind_proxy.py, so login limits count per visitor. Settings (DATABASE_URL, JWT_SECRET, ...) come from
+# the environment.
 CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
