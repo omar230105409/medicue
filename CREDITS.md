@@ -52,7 +52,7 @@ looking up its author and licence first.
 | Pill counter | NumPy | BSD-3-Clause |
 | Chatbot | ChromaDB, Streamlit (demo page) | Apache-2.0 |
 | Chatbot | LangChain, Ollama | MIT |
-| App | Flutter, and the http, intl, timezone, shared_preferences, google_sign_in, firebase_core, firebase_messaging, flutter_secure_storage and flutter_local_notifications packages | BSD-3-Clause |
+| App | Flutter, and the http, intl, timezone, shared_preferences, google_sign_in, firebase_core, firebase_messaging, flutter_secure_storage, flutter_local_notifications and url_launcher packages | BSD-3-Clause |
 | App | pdf, printing, flutter_timezone | Apache-2.0 |
 | Bottle | Arduino core for ESP32, Arduino_JSON | LGPL-2.1 |
 | Bottle | esp32-camera | Apache-2.0 |
