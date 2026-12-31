@@ -11,14 +11,14 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import BinaryIO
 
-from sqlalchemy import Select, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
 from app.core.timeutil import utcnow
 from app.exceptions import AppError, BadRequest, Conflict, NotFound
-from app.models import CameraReading, Device, DeviceSnapshot, ScheduleEvent, User
+from app.models import CameraReading, Device, DeviceSnapshot, DoseLog, ScheduleEvent, User
 from app.schemas.camera import DosePhotoOut, PhotoReadingOut
 from app.services import dose_service, event_service
 from app.storage import LocalStorage, StorageError, get_storage, read_file_token
@@ -26,6 +26,8 @@ from app.storage import LocalStorage, StorageError, get_storage, read_file_token
 logger = logging.getLogger(__name__)
 
 JPEG_MAGIC = b"\xff\xd8\xff"
+# The bottle takes its photo a few seconds after CONFIRM; later ones belong to something else.
+PHOTO_AFTER_PRESS = timedelta(minutes=5)
 
 
 class SnapshotTooLarge(AppError):
@@ -233,24 +235,54 @@ def photo_link(snapshot: DeviceSnapshot, base_url: str = "") -> tuple[str, datet
     return _absolute(url, base_url), expires_at
 
 
+def _photo_after_press(db: Session, dose: DoseLog) -> uuid.UUID | None:
+    """The photo the bottle took when CONFIRM recorded this dose. With CAMERA_MODE=shadow the camera matches
+    no doses, so this is the only link. A photo after the next press shows a later moment and is not used."""
+    if dose.source != "device" or dose.taken_at is None:
+        return None
+    device_id = dose.schedule.slot.device_id
+    next_press = db.scalar(
+        select(func.min(ScheduleEvent.occurred_at)).where(
+            ScheduleEvent.device_id == device_id,
+            ScheduleEvent.type == "drawer_opened",
+            ScheduleEvent.occurred_at > dose.taken_at,
+        )
+    )
+    end = dose.taken_at + PHOTO_AFTER_PRESS
+    return db.scalar(
+        select(DeviceSnapshot.id)
+        .where(
+            DeviceSnapshot.device_id == device_id,
+            DeviceSnapshot.trigger == "drawer_closed",
+            DeviceSnapshot.captured_at >= dose.taken_at,
+            DeviceSnapshot.captured_at < (min(end, next_press) if next_press else end),
+        )
+        .order_by(DeviceSnapshot.captured_at)
+        .limit(1)
+    )
+
+
 def list_dose_photos(db: Session, user: User, dose_id: uuid.UUID, base_url: str = "") -> list[DosePhotoOut]:
     """Photos linked to one of the patient's doses, oldest first, each with a short-lived link.
 
-    A photo is linked when a schedule event matched to the dose carries a reading of that photo.
+    A photo belongs to the dose when the camera matched it (an event of the dose carries a reading of the
+    photo), or when the bottle took it right after the press that recorded the dose (_photo_after_press).
     Relative links (local storage) are made absolute with base_url.
     """
     dose = dose_service.get_owned_dose(db, user, dose_id)
+    matched = (
+        select(CameraReading.snapshot_id)
+        .join(ScheduleEvent, ScheduleEvent.reading_id == CameraReading.id)
+        .where(ScheduleEvent.matched_dose_id == dose.id)
+    )
     snapshots = db.scalars(
         select(DeviceSnapshot)
-        .join(CameraReading, CameraReading.snapshot_id == DeviceSnapshot.id)
-        .join(ScheduleEvent, ScheduleEvent.reading_id == CameraReading.id)
         .where(
-            ScheduleEvent.matched_dose_id == dose.id,
+            or_(DeviceSnapshot.id.in_(matched), DeviceSnapshot.id == _photo_after_press(db, dose)),
             DeviceSnapshot.user_id == user.id,
             DeviceSnapshot.status != "deleted",
             DeviceSnapshot.deleted_at.is_(None),
         )
-        .distinct()
         .order_by(DeviceSnapshot.captured_at)
         .options(selectinload(DeviceSnapshot.readings))
     ).all()
