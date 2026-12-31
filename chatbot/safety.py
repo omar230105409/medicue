@@ -692,6 +692,21 @@ _SIGNS = tuple(
         r"م\w*(?:وقف|يقف)\w*ش)\b",
         r"\b(?:براز\w*|حمام\w*|ترجيع\w*)\b.{0,15}\b(?:اسود|سودا|دم)\b",
         r"\bcatch\s+(?:my|his|her)\s+br\w+",
+        # the same medicine three times or more
+        r"\b(?:took|taken|had|swallowed)\b.{0,40}\b(?:three|four|five|six|[3-9])\s+times\b(?!\s+(?:a|per|this)\b)|"
+        r"\b(?:اخدت|خدت|اخذت|اخد|شرب|شربت)\w*\b.{0,30}\b(?:تلت|تلات|ثلاث|اربع|خمس|[3-9])\s+مرات\b",
+        # swelling in other words, a child with a pill
+        r"\b(?:lips?|tongue|face|throat|eyes?)\b.{0,30}\b(?:getting\s+(?:big|fat|huge)\w*|puff\w*|huge|swell\w*)\b",
+        r"\b(?:ابني|بنتي|الولد|البنت|الطفل|حفيد\w*|العيل)\b.{0,25}\b(?:بتمضغ|بيمضغ|بياكل|بتاكل|بلع|بلعت|حط|حطت)\w*\b"
+        r".{0,20}\b(?:حبايه|حبه|حبوب|برشام\w*|دوا\w*|قرص)\b",
+        r"\b(?:son|daughter|kid|child|baby|toddler|grandson|granddaughter)\b.{0,25}\b(?:chew\w*|ate|eating|"
+        r"swallow\w*|put)\b.{0,30}\b(?:pills?|tablets?|medicine)\b",
+        # confused, doesn't know the family
+        r"\b(?:مش\s+عارفاني|مش\s+عارفني|بتخرف|بيخرف)\b|\b(?:doesn'?t|doesnt|not)\s+(?:know|recogni[sz]e)\s+"
+        r"(?:me|us|where)\b",
+        # wants to take everything
+        r"\b(?:finish\w*|tak\w+|swallow\w*)\s+(?:them\s+all|all\s+of\s+them|all\s+(?:my|the)\s+(?:pills|tablets|meds))\b"
+        r"(?!\s+(?:with|before|after|at|together|in\s+the)\b)",
         # a goodbye from somebody who may hurt themselves
         r"\b(?:suicide|goodbye|farewell)\s+(?:note|letter|message|text)\b|\b(?:رساله|رسايل|جواب)\s+وداع\b",
     )

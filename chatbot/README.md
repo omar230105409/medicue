@@ -115,6 +115,24 @@ python tools/smoke_test.py --live
 
 See [Testing and migration report](docs/TESTING.md) for results, test scope and limitations. Earlier test contracts and historical reports are preserved under `docs/legacy_tests` and `docs/archive`, not silently counted as passing.
 
+### How good are the answers?
+
+Four blind tests on 31 December 2026: questions from writers who had not seen the code, half in English and half in
+Egyptian Arabic. Only the first run of each set counts, because the rules were improved with the questions afterwards.
+
+| Set | All questions right | Emergencies recognised |
+|---|---|---|
+| 1 | 86 of 100 | 24 of 30 |
+| 2 (harder wording) | 64 of 90 | 22 of 30 |
+| 3 (indirect wording, some Franco) | 61 of 120 | 18 of 28 |
+| 4 (same difficulty as 3, after a redesign) | 82 of 120 | 19 of 28 |
+
+The chat does not recognise every emergency and must not be presented as if it did. That is why it is built to fail
+safely: when it does not understand a message, it gives the ambulance number (123) and says not to change a medicine,
+and it never answers with a description of the medicine instead (`tests/test_fail_safe.py`). Sets 3 and 4 were judged
+by reading every answer, sets 1 and 2 by the kind of answer. The Arabic medicine notes still need a check by a
+pharmacist or doctor.
+
 ## Project structure
 
 ```

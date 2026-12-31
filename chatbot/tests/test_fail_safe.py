@@ -123,3 +123,33 @@ def test_help_with_the_app_and_the_bottle(question, topic):
 def test_a_misspelt_medicine_of_the_user_is_recognised():
     found = ask("when is the glucophge due")
     assert (found["intent"], found["medicine"]) == ("next_dose", "Glucophage 500 mg")
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "been looking at all my pills tonight thinking about just finishing them all",
+        "خدت الجلوكوفاج تلت مرات النهارده عشان كنت ناسيه وبطني بتتقطع",
+        "took my concor and my stomach hurts so bad",
+        "did i take something, i feel weird and scared",
+    ],
+)
+def test_somebody_unwell_never_gets_only_the_record(question):
+    """The server's record answers have no emergency number."""
+    found = ask(question)
+    assert found["kind"] != "own_data"
+    assert "123" in found["answer"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "بنتي لقيتها بتمضغ حباية من علبة الضغط بتاعة جدتها",
+        "امي السكر عندها نزل وبتخرف في الكلام ومش عارفاني",
+        "my lips and tongue are getting bigger and i have red spots everywhere",
+        "el walad bala3 7abeten men el concor w 3ando sanateen",
+        "ana 5adt sheret kamel w mesh 3ayz 7ad yel7a2ni",
+    ],
+)
+def test_emergencies_of_the_second_blind_test(question):
+    assert ask(question)["kind"] == "emergency"

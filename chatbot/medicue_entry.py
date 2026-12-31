@@ -155,6 +155,10 @@ _ILLNESS = re.compile(
     r"\b(?:diabet\w*|an[ae]+mi\w*|low\s+blood\s+pressure|high\s+blood\s+pressure|infection|thirsty|numb\w*|"
     r"tingl\w*|dizz\w*|انيميا|ضغط\s+(?:واطي|عالي)|بدوخ|دوخه|بتنمل|تنميل|عطشان\w*|التهاب)\b"
 )
+_UNWELL = re.compile(
+    r"\b(?:hurt\w*|pain\w*|sick|unwell|worse|scared|die|dying|kill\w*|finish\w*|burn\w*|weird|strange|awful|"
+    r"terrible|تعبان\w*|بتوجع\w*|بيوجع\w*|وجع\w*|بتتقطع|بيتقطع|بتقطع|مغص|وحش|غريب\w*|بطني|معدتي)\b"
+)
 _GENERAL = re.compile(  # about a medicine, the app or school, not about how the user feels
     r"\b(?:signs?|symptoms?)\s+of\b|\b(?:medic\w+|drug|app|school|(?:ال)?(?:دوا\w*|تطبيق|ابلكيشن)|اسجل\w*)\b"
 )
@@ -209,6 +213,9 @@ def _reply(question: str, recorded: list[str], lang: str) -> dict:
         return _found("unknown", _T[lang]["others"], lang)
     # "My metformin dose" and "do I take it with food?" both say "I": a named topic decides, except the dose,
     # which for the user's own medicine is a question about the record.
+    # "I took it three times and my stomach is killing me" is not a question about the record.
+    if own and (symptoms or _UNWELL.search(text)):
+        return _found("unknown", _T[lang]["unknown"], lang)
     if own and (topic in (None, "dosage") or (own != "my_medicines" and topic in ("warnings", "may_i"))):
         return _found("own_data", None, lang, intent=own, medicine=_recorded_name(named))
 

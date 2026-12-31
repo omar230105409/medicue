@@ -79,7 +79,7 @@
   "swelling": {
    "en": "ankle or leg swelling",
    "ar": "تورم الكاحل أو الساق",
-   "asked": "swell|swollen|oedema|\\bedema|ورم|تورم"
+   "asked": "swell|swollen|oedema|\\bedema|\\bورم|تورم"
   },
   "sleepy": {
    "en": "sleepiness",

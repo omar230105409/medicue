@@ -31,6 +31,10 @@ _URGENT = re.compile(
     r"\b(?:oghma|o8ma|2oghma|hay?8ma|hayoghma|haghma|hay?oghma|haydo5|we2e3|wa2a3|we23)\b|"
     r"\b(?:sadry|sedry|2alby|alby)\b.*\b(?:byewga3\w*|beywga3\w*|yewga3\w*|gamed|waga3\w*|sari3)\b|"
     r"\b(?:waga3|alam)\b.*\b(?:sadry|sedry|2alby|alby)\b|"
+    r"\b(?:walad|bent|ebny|ibny|benty|binty|3eyal)\b.*\b(?:bala3|bal3et|bala3et|kal|akal|aklet)\b|"
+    r"\b(?:mesh|msh|mish)\s+(?:merak\w*|meraka\w*|dary\w*|daryan\w*|fay2\w*|fay2a)\b|\bsaket\b.*\b3ar2an\w*|"
+    rf"\b{_TOOK}\b.*\b(?:shere?e?t|sheret|3elba|3elbet)\b|"
+    r"\b(?:mesh|msh)\s+3a[yw]e?z\w*\b.*\b(?:yel7a2\w*|a3ish|a3eesh)\b|"
     r"\b(?:nazeef|nazif|banzef|bnzef|tasamom|hamoot|hamot|amawet|anta7er|es3af)\b"
 )
 _CHANGE = re.compile(
@@ -40,8 +44,8 @@ _CHANGE = re.compile(
 )
 _OWN = (
     ("pills_left", re.compile(r"\b(?:fadel|fadil|fadly|fadely|ba2y|ba2i|bakya|metba2y)\b")),
-    ("taken_today", re.compile(rf"\b{_TOOK}\b.*\b(?:wala|walla|enharda|enaharda|elnaharda|el\s?sob7)\b")),
-    ("missed", re.compile(r"\b(?:fatetny|fatny|fatni|fawet\w*)\b")),
+    ("taken_today", re.compile(rf"\b{_TOOK}\b.*\b(?:wala|walla|enharda|enaharda|elnaharda|el\s?sob[7h])\b")),
+    ("missed", re.compile(r"\b(?:nese?e?t|nesit)\s+gor3\w*|\b(?:fatetny|fatny|fatni|fawet\w*)\b")),
     ("next_dose", re.compile(r"\b(?:emta|imta|ma3ad|mi3ad|me3ad)\b.*\b(?:dawa|dwa|gor3a|7abay\w*)")),
     ("my_medicines", re.compile(r"\b(?:adweyti|adwety|adwyty)\b|\beh\b.*\badweya\b")),
 )  # fmt: skip

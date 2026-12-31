@@ -17,6 +17,16 @@ _AR_MEDICINE = r"(?:ال|لل)?(?:دوا\w*|ادوي\w*|علاج\w*|برشام\w
 
 _TOPICS = (
     (
+        "open_drawer",
+        rf"\b(?:{_BOTTLE}|drawer|lid|(?:ال)?(?:علبه|درج))\b.*\b(?:open|close|stuck|jammed|تفتح|يفتح|افتح\w*|تتفتح|بتتقفل|"
+        rf"بتتفتح|معلق\w*)\b|\b(?:open|close|افتح|اقفل)\b.*\b(?:{_BOTTLE}|drawer|lid|(?:ال)?(?:علبه|درج))\b",
+    ),
+    (
+        "power",
+        rf"\bcharg(?:e|ing|er)\b.*\b{_BOTTLE}|\b{_BOTTLE}\b.*\b(?:charg\w*|battery|power|plug\w*)\b|"
+        rf"\b(?:اشحن|شحن|شاحن|كهربا|بطاريه)\b.*{_BOTTLE}|{_BOTTLE}.*\b(?:شحن\w*|تتشحن|كهربا|بطاريه)\b",
+    ),
+    (
         "wifi",
         r"\b(?:wi\s?-?\s?fi|internet|offline|network|واي\s?فاي|الواي\s?فاي|انترنت)\b",
     ),
@@ -24,10 +34,12 @@ _TOPICS = (
         "no_reminder",
         rf"\b(?:didn'?t|didnt|doesn'?t|doesnt|not|never|no|won'?t|wont|isn'?t)\b.{{0,20}}\b(?:ring\w*|remind\w*|"
         rf"beep\w*|sound|{_ALARM})\b|\b{_ALARM}\b.{{0,25}}\b(?:not|didn'?t|doesn'?t|doesnt|stopped)\b|"
+        rf"\b(?:مش|ما|لا)\s*(?:بيجيلي|بتجيلي|بيوصلي|بيوصلني|بتوصلني)\b.{{0,15}}\b{_ALARM}|"
         rf"\b(?:مش|ما|لا)\s*(?:\w+\s+)?(?:بيرن\w*|رن\w*|بيفكرني\w*|بينبه\w*)|\bم(?:ا)?(?:رنش|بيرنش|فكرنيش|بيفكرنيش)\b",
     ),
     (
         "sound",
+        r"\b(?:beep\w*|buzz\w*|ringing)\b.{0,30}\b(?:stop|off|quiet)\b|"
         r"\b(?:turn\s+off|mute|silence|stop|disable|lower)\b.{0,25}\b(?:sound|noise|beep\w*|buzzer|ringing)\b|"
         r"\b(?:اقفل|اكتم|اوقف|اسكت|اوطي)\b.{0,20}\b(?:ال)?(?:صوت|صفار\w*|زن\w*)\b",
     ),
@@ -39,7 +51,7 @@ _TOPICS = (
     (
         "language",
         r"\b(?:change|switch|use|make|set|in)\b.*\b(?:language|arabic|english)\b|"
-        r"\b(?:اللغه|لغه)\b|\b(?:تطبيق|ابلكيشن|البرنامج|الابلكيشن|التطبيق)\b.*\b(?:عربي|انجليزي|بالعربي)\b",
+        r"\b(?:اللغه|لغه)\b|\b(?:تطبيق|ابلكيشن|البرنامج|الابلكيشن|التطبيق)\b.*\b(?:عربي|انجليزي|بالعربي|للعربي|للانجليزي)\b",
     ),
     (
         "login",
@@ -111,6 +123,18 @@ _HELLO = re.compile(
 )
 
 _ANSWERS = {
+    "open_drawer": (
+        "Pull the drawer straight out, and push it fully in to close it. If it is stuck, "
+        "don't use force: ask someone to help you. Keep the bottle where children can't reach it.",
+        "اسحب الدرج إلى الخارج بشكل مستقيم، وادفعه إلى الداخل بالكامل لإغلاقه. إذا كان عالقًا فلا "
+        "تستخدم القوة واطلب المساعدة. احفظ الزجاجة بعيدًا عن متناول الأطفال.",
+    ),
+    "power": (
+        "The bottle works while its USB cable is plugged in. After a power cut it needs Wi-Fi "
+        "to know the time again.",
+        "تعمل الزجاجة وكابل USB موصول بالكهرباء. بعد انقطاع الكهرباء تحتاج إلى الواي فاي لتعرف "
+        "الوقت من جديد.",
+    ),
     "wifi": (
         "The bottle works with 2.4 GHz Wi-Fi only. Check that the Wi-Fi is on and close to the "
         "bottle. If the Wi-Fi "
