@@ -91,6 +91,10 @@ Personal doses and schedules come only from the record, never from a generic lab
 
 ## Backend integration
 
+The MediCue app uses one function: `reply(question, medicines=[...])` in `medicue_entry.py` (see the [integration guide](docs/BACKEND_INTEGRATION.md#medicue-server)). It needs neither Ollama nor ChromaDB.
+
+`answer_for_session` below is the older way in, with the demo's patient record.
+
 `backend_api.py` exposes `answer_for_session`. The team's backend must resolve the authenticated patient, enforce authorization and build a fresh `PatientSession` from the real prescription database on each request. **Do not accept a client-supplied patient ID as authorization.** Only the drug-label pipeline can be shared between users, not the patient session or an assistant bound to it.
 
 See [Backend integration guide](docs/BACKEND_INTEGRATION.md) for the interface, sample request/response contract, and local API demo. There is no production auth implementation or real database integration in this repository.
@@ -122,6 +126,12 @@ MediAssist_Final/
 ├── clear_presentation.py  # concise source-backed previews
 ├── patient_database.py    # validated patient records and sessions
 ├── backend_api.py         # backend integration boundary
+├── medicue_entry.py       # reply(): what the MediCue server calls
+├── medicine_notes.py/.json # short facts per medicine, English and Arabic
+├── medicine_names.py      # brands, ingredients, Arabic spellings
+├── app_help.py            # greetings and how to use the app
+├── label_store.py         # stored labels, read-only, without ChromaDB
+├── openfda.py             # openFDA client
 ├── language_support.py    # bounded Arabic input normalization
 ├── safety.py              # safety guards
 ├── question_router.py     # intent routing
@@ -145,6 +155,8 @@ MediAssist_Final/
 - A general label is not a substitute for an individual prescription or pharmacist review. Label silence is not evidence of no interaction.
 - The patient adapter accepts optional medical conditions, medical history, allergies and a recorded reason per medication, in addition to prescriptions. These are record reads, not independently verified diagnoses or an assessment of safety. Missing fields are not inferred. Map these proposed fields to the real backend schema before integration.
 - Arabic support is bounded to explicit question patterns and verified spelling mappings. Unsupported questions ask for clarification; no unverified translation is accepted.
+- Emergencies are found by rules, so some will be missed. On 90 questions written by someone who had not seen the rules, 22 of 30 emergencies were found at first; the missed kinds were then added. Every "I don't know" answer also says to call 123.
+- The Arabic texts in `medicine_notes.json` were written for this project. A pharmacist should review them before real use.
 - There is no validated clinical accuracy or answer-coverage percentage. Human medical review and expanded safety, usability, integration and live tests are required before actual patient use.
 - The Streamlit and optional API demo must be used only with fictional records. Real patient data must stay in an authenticated backend and should not be committed to GitHub, sent to arbitrary external services or stored in the public label index.
 

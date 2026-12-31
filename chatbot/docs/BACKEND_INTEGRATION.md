@@ -1,5 +1,32 @@
 # Backend integration (FastAPI)
 
+## MediCue server
+
+```python
+from medicue_entry import reply
+
+reply("When is my next dose?", medicines=["Glucophage 500 mg", "Concor 5 mg"])
+# {"kind": "own_data", "intent": "next_dose", "medicine": None, "answer": None, "language": "en", "sources": []}
+```
+
+| kind | intent | answer |
+|---|---|---|
+| `emergency` | `emergency` or `self_harm` | call 123; self-harm has its own gentle text |
+| `refusal` | `dose_change`, `diagnosis`, `prescription` | ask the doctor or pharmacist |
+| `own_data` | `next_dose`, `taken_today`, `missed`, `pills_left`, `my_medicines` | `None`: the server answers from its database |
+| `medicine_info` | the topic, for example `effects` | short text and its sources |
+| `help` | the topic, for example `add_medicine` | how to use the app, greetings |
+| `unknown` | `None` | says that it doesn't know |
+
+- `medicine` for `own_data`: the recorded name if one fits, a brand such as `glucophage` if two strengths fit, the name as asked
+  if it is not recorded, or `None` for all medicines.
+- `language` is `ar` if the question has Arabic letters. The answer is in the same language.
+- `reply` does not raise, does not write anything and does not log the question. The only thing it can send out is a medicine
+  name (to openFDA), with a limit of 7 seconds.
+- Packages: only `requests`, and only for that lookup. Files: `chatbot/` and `db/seed_catalog.json`.
+
+## Older interface
+
 ## Responsibilities
 
 MediAssist provides a Python service boundary, not authentication, clinical validation or a production database. The backend team owns authentication, patient ownership/consent, prescription database access, validation, rate limiting, access control, audit policy and protected deployment. The caller must not trust a user-supplied patient ID.
