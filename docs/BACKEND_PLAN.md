@@ -303,6 +303,7 @@ Combine each `"HH:MM"` with the date in `ZoneInfo(user.timezone)`, convert to UT
 | `dose_missed` | patient | dose becomes missed | `dose_missed:<dose_id>` |
 | `caregiver_missed` | each caregiver with `notify_on_missed` | dose becomes missed | `caregiver_missed:<dose_id>:<caregiver_id>` |
 | `low_supply` | patient | `pills_remaining ≤ low_supply_pills` | `low_supply:<slot_id>:<YYYY-MM-DD>` |
+| `low_supply` | patient | the camera sees 0 or 1 pills in a slot (`CAMERA_VISION_PLAN.md` section 4) | `low_supply:strip:<slot_id>:<YYYY-MM-DD>` |
 | `device_offline` | owner | `last_seen_at` > 30 min | `device_offline:<device_id>:<YYYY-MM-DD>` |
 
 `is_online` = seen in the last 10 min. Quiet hours silence the bottle buzzer only; the feed always records. Phone push is built (migration 0008, `docs/PUSH.md`); Term 2 adds severity (section 4.3, 0015).

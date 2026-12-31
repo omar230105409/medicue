@@ -24,9 +24,16 @@ one, the photo's captured_at). With CAMERA_MODE=on:
 
 Every readable reading sets slot.pills_remaining to the count (low-supply alerts use it). With
 CAMERA_MODE=shadow the drawer rule already decided at drawer_opened; readings and camera events are
-still stored (matched_dose_id null) so the team can compare, but doses, counts and notifications don't
-change. A camera_error event (no slot) at an opening's time marks an opening the drawer rule decided
-(event_service.mark_decided, written at drawer_opened in every mode where the camera doesn't decide).
+still stored (matched_dose_id null) so the team can compare, but doses and counts don't change and the
+only notification is the new-strip reminder. A camera_error event (no slot) at an opening's time marks an
+opening the drawer rule decided (event_service.mark_decided, written at drawer_opened in every mode where
+the camera doesn't decide).
+
+New-strip reminder (CAMERA_STRIP_REMINDER, shadow and on): a readable count of 0 or 1 asks the patient to
+add a new strip (notification_service.notify_new_strip). One photo alone can be a miscount, so the
+previous readable count must agree: also 0 or 1, or at most MAX_PLAUSIBLE_DOSES doses more. Unreadable
+photos in between are skipped. A first reading or a bigger drop waits for the next photo. It never changes
+a dose or a count.
 
 The worker claims photos in their own committed transaction (claim_queued: processing, attempts + 1),
 then reads them (process_claimed). Photos whose worker died stay 'processing' and are reclaimed after
@@ -143,9 +150,12 @@ def _superseded(db: Session, snapshot: DeviceSnapshot) -> bool:
     )
 
 
-def _previous_count(db: Session, snapshot: DeviceSnapshot, slot_number: int) -> int | None:
-    """pills_left of the slot's latest earlier reading that had a count, read with the same slot positions.
-    After the owner marked the slots again, "slot 1" can be another slot, so older counts don't compare."""
+def _previous_count(
+    db: Session, snapshot: DeviceSnapshot, slot_number: int, min_confidence: float = 0
+) -> int | None:
+    """pills_left of the slot's latest earlier reading that had a count (at least this sure), read with the
+    same slot positions. After the owner marked the slots again, "slot 1" can be another slot, so older
+    counts don't compare."""
     set_at = (snapshot.device.slot_positions or {}).get("set_at")
     return db.scalar(
         select(CameraReading.pills_left)
@@ -154,6 +164,7 @@ def _previous_count(db: Session, snapshot: DeviceSnapshot, slot_number: int) -> 
             CameraReading.device_id == snapshot.device_id,
             CameraReading.slot_number == slot_number,
             CameraReading.pills_left.is_not(None),
+            CameraReading.confidence >= min_confidence,
             CameraReading.snapshot_id != snapshot.id,
             DeviceSnapshot.captured_at < snapshot.captured_at,
             CameraReading.created_at >= datetime.fromisoformat(set_at) if set_at else true(),
@@ -224,9 +235,11 @@ def process_snapshot(db: Session, snapshot: DeviceSnapshot) -> None:
 
     opening = _opening_before(db, snapshot)
     moments = [opening.occurred_at, snapshot.captured_at] if opening is not None else [snapshot.captured_at]
-    live = settings.camera_mode == "on" and device.owner_id is not None and not _superseded(db, snapshot)
+    current = device.owner_id is not None and not _superseded(db, snapshot)
+    live = current and settings.camera_mode == "on"
     decide = live and not _decided_by_drawer(db, device.id, moments[0])
-    _apply_readings(db, snapshot, photo, moments, decide=decide, count=live)
+    remind = current and settings.camera_strip_reminder
+    _apply_readings(db, snapshot, photo, moments, decide=decide, count=live, remind=remind)
     _finish(snapshot)
 
 
@@ -259,9 +272,10 @@ def _apply_readings(
     *,
     decide: bool,
     count: bool,
+    remind: bool,
 ) -> None:
     """Store the readings and their events; with `decide` change doses and notify, with `count` set the
-    slots' pill counts."""
+    slots' pill counts, with `remind` ask for new strips."""
     slots = {slot.slot_number: slot for slot in snapshot.device.slots}
     rows = [
         CameraReading(
@@ -303,12 +317,28 @@ def _apply_readings(
     ]
     if fallback:
         event_service.decide_by_drawer(db, fallback)
+    if remind:  # before the counts: notify_low_supply stays quiet for a slot reminded here
+        for result in results:
+            if _needs_new_strip(db, snapshot, result):
+                notification_service.notify_new_strip(db, result.slot, result.row.pills_left)
     if count:
         for result in results:
             if result.readable:
                 result.slot.pills_remaining = result.row.pills_left
                 db.flush()
                 notification_service.notify_low_supply(db, result.slot)
+
+
+def _needs_new_strip(db: Session, snapshot: DeviceSnapshot, result: _SlotResult) -> bool:
+    """At most one pill left, and the previous readable count makes that believable (module docstring).
+    result.previous can be an unreadable count, so it can't confirm this one."""
+    if result.slot.medicine is None or not result.readable or result.row.pills_left > 1:
+        return False
+    previous = _previous_count(db, snapshot, result.slot.slot_number, settings.camera_confidence_min)
+    if previous is None:
+        return False
+    per_dose = result.slot.medicine.pills_amount_taken
+    return previous <= 1 or previous - result.row.pills_left <= MAX_PLAUSIBLE_DOSES * per_dose
 
 
 def _event_writer(

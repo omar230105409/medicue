@@ -6,10 +6,11 @@ The computer-vision code and the photo storage are replaced by fakes: each test 
 
 import itertools
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+import time_machine
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app import storage
@@ -736,3 +737,269 @@ def test_an_implausible_drop_is_treated_as_unreadable_not_as_taken(bottle, db, c
     assert f"strip_unreadable:{photo.id}:1" in notes(db)
     assert not any(key.startswith("possible_double_dose") for key in notes(db))
     assert fresh(db, DoseLog, bottle.due).verified_by == "device"
+
+
+# ---------------------------------------------------------------- new-strip reminder (shadow and on)
+
+
+@pytest.fixture
+def shadow(camera, monkeypatch) -> Camera:
+    """The fake camera with CAMERA_MODE=shadow, the mode the bottle runs in."""
+    monkeypatch.setattr(settings, "camera_mode", "shadow")
+    return camera
+
+
+def strip_key(slot: Slot, day: str = "2026-11-26") -> str:
+    return f"low_supply:strip:{slot.id}:{day}"
+
+
+def see_slot1(db: Session, camera: Camera, bottle: Bottle, *counts: int) -> None:
+    """One photo per count of slot 1, a minute apart and all before now."""
+    for minute, pills in enumerate(counts, start=30):
+        take_photo(db, camera, bottle.device, {1: (pills, 0.95)}, at=utc(9, minute))
+
+
+@pytest.mark.parametrize(
+    ("before", "now", "side", "reason", "message"),
+    [
+        (
+            1,
+            0,
+            "front",
+            "strip_empty",
+            "Slot 1 looks empty. Please check it and add a new strip of Glucophage.",
+        ),
+        (
+            1,
+            0,
+            "none",  # no strip in the slot at all
+            "strip_empty",
+            "Slot 1 looks empty. Please check it and add a new strip of Glucophage.",
+        ),
+        (
+            2,
+            1,
+            "front",
+            "strip_last_pill",
+            "Slot 1 looks like it has only one pill left. "
+            "Please check it and add a new strip of Glucophage soon.",
+        ),
+    ],
+)
+def test_shadow_mode_reminds_to_add_a_strip_and_changes_nothing_else(
+    bottle, db, shadow, before, now, side, reason, message
+):
+    make_link(db, bottle.user, make_user(db, email="carer@example.com", role=2))
+    baseline(db, bottle.device, {1: before, 2: 10})
+    take_photo(db, shadow, bottle.device, {1: (now, 0.95, side), 2: (10, 0.95)})
+
+    [note] = notes(db).values()  # the patient only, not the caregiver
+    assert (note.id, note.type, note.user_id) == (strip_key(bottle.slot1), "low_supply", bottle.user.id)
+    assert (note.medicine_name, note.slot_number, note.patient_id) == ("Glucophage", 1, None)
+    assert note.details == {"reason": reason, "pills_seen": now}
+    assert NotificationOut.model_validate(note).message == message
+    dose = fresh(db, DoseLog, bottle.due)
+    assert (dose.status, dose.verified_by) == ("pending", None)
+    assert fresh(db, Slot, bottle.slot1).pills_remaining == 10
+
+
+def test_on_mode_sends_only_the_strip_reminder_for_one_photo(bottle, db, camera):
+    baseline(db, bottle.device, {1: 2})
+    open_drawer(db, bottle.device)
+    take_photo(db, camera, bottle.device, {1: (1, 0.95)})
+    assert fresh(db, DoseLog, bottle.due).verified_by == "camera"
+    assert fresh(db, Slot, bottle.slot1).pills_remaining == 1  # low, but the strip reminder says it already
+    assert set(notes(db)) == {strip_key(bottle.slot1)}
+
+
+def test_no_strip_reminder_with_the_camera_off(bottle, db, shadow, monkeypatch):
+    monkeypatch.setattr(settings, "camera_mode", "off")
+    baseline(db, bottle.device, {1: 1})
+    see_slot1(db, shadow, bottle, 0)
+    assert notes(db) == {}
+
+
+@pytest.mark.parametrize("mode", ["shadow", "on"])
+def test_no_strip_reminder_when_the_setting_is_off(bottle, db, camera, monkeypatch, mode):
+    monkeypatch.setattr(settings, "camera_mode", mode)
+    monkeypatch.setattr(settings, "camera_strip_reminder", False)
+    baseline(db, bottle.device, {1: 2})
+    see_slot1(db, camera, bottle, 1)
+    assert strip_key(bottle.slot1) not in notes(db)
+    assert len(notes(db)) == (1 if mode == "on" else 0)  # on: the count-based alert is back
+
+
+def test_strip_reminder_is_on_by_default():
+    assert type(settings).model_fields["camera_strip_reminder"].default is True
+
+
+@pytest.mark.parametrize(
+    "reading",
+    [
+        (0, 0.79),  # not sure enough
+        (0, 0.3, "none"),  # no pockets found, but something lies in the slot
+        (1, 0.5, "back"),  # foil up: the confidence is capped
+        (None, 0.0, "none"),  # not readable at all
+        (2, 0.95),  # two pills are not "nearly empty"
+    ],
+)
+def test_no_strip_reminder_without_a_clear_nearly_empty_reading(bottle, db, shadow, reading):
+    baseline(db, bottle.device, {1: 2})
+    take_photo(db, shadow, bottle.device, {1: reading})
+    assert notes(db) == {}
+
+
+def test_no_strip_reminder_for_test_photos_or_photos_not_aligned(bottle, db, shadow):
+    baseline(db, bottle.device, {1: 1})
+    photo = snapshot(db, bottle.device, utc(9, 58), trigger="data_collection")  # the camera test's too
+    shadow.sees(photo.storage_key, {1: (0, 0.95)})
+    camera_service.process_snapshot(db, photo)
+    take_photo(db, shadow, bottle.device, {1: (0, 0.95)}, aligned=False)
+    assert notes(db) == {}
+
+
+@pytest.mark.parametrize("before", [None, 8])  # a first reading / a jump no patient makes
+def test_a_surprising_empty_strip_waits_for_the_next_photo(bottle, db, shadow, before):
+    if before is not None:
+        baseline(db, bottle.device, {1: before})
+    see_slot1(db, shadow, bottle, 0)
+    assert notes(db) == {}
+    take_photo(db, shadow, bottle.device, {1: (0, 0.95)})
+    assert set(notes(db)) == {strip_key(bottle.slot1)}
+
+
+def test_a_miscount_that_the_next_photo_does_not_repeat_sends_nothing(bottle, db, shadow):
+    baseline(db, bottle.device, {1: 8})
+    see_slot1(db, shadow, bottle, 0, 8, 7)
+    assert notes(db) == {}
+
+
+@pytest.mark.parametrize("unsure", [(0, 0.3, "none"), (1, 0.5, "back"), (0, 0.5, "back"), (2, 0.5, "back")])
+def test_an_unsure_photo_cannot_agree_with_a_nearly_empty_one(bottle, db, shadow, unsure):
+    """8 pills, then a foil-up or cluttered photo, then one miscount of 1: still only one clear photo."""
+    baseline(db, bottle.device, {1: 8})
+    take_photo(db, shadow, bottle.device, {1: unsure}, at=utc(9, 30))
+    take_photo(db, shadow, bottle.device, {1: (1, 0.85)}, at=utc(9, 40))
+    assert notes(db) == {}
+    take_photo(db, shadow, bottle.device, {1: (1, 0.85)})  # the second clear photo agrees
+    assert set(notes(db)) == {strip_key(bottle.slot1)}
+
+
+def test_an_unsure_photo_does_not_hide_the_clear_one_before_it(bottle, db, shadow):
+    baseline(db, bottle.device, {1: 2})
+    take_photo(db, shadow, bottle.device, {1: (8, 0.5, "back")}, at=utc(9, 30))
+    take_photo(db, shadow, bottle.device, {1: (1, 0.95)})
+    assert set(notes(db)) == {strip_key(bottle.slot1)}
+
+
+@pytest.mark.parametrize(("before", "reminded"), [(4, True), (5, False)])
+def test_strip_reminder_guard_counts_pills_per_dose(frozen_now, db, user, shadow, before, reminded):
+    bottle = make_bottle(db, user, per_dose=2)  # at most 2 doses at once: 4 pills
+    baseline(db, bottle.device, {1: before})
+    see_slot1(db, shadow, bottle, 0)
+    assert (strip_key(bottle.slot1) in notes(db)) is reminded
+
+
+def test_strip_counts_from_before_the_slots_were_marked_again_do_not_agree(bottle, db, shadow):
+    baseline(db, bottle.device, {1: 1})
+    bottle.device.slot_positions = {"edges": [], "guards": {}, "set_at": "2100-01-01T00:00:00+00:00"}
+    db.commit()
+    see_slot1(db, shadow, bottle, 0)
+    assert notes(db) == {}
+
+
+@pytest.mark.parametrize("mode", ["shadow", "on"])
+def test_no_strip_reminder_from_a_superseded_photo(bottle, db, camera, monkeypatch, mode):
+    monkeypatch.setattr(settings, "camera_mode", mode)
+    baseline(db, bottle.device, {1: 1}, at=utc(7))
+    baseline(db, bottle.device, {1: 10}, at=utc(10))  # the new strip was already seen
+    see_slot1(db, camera, bottle, 0)
+    assert notes(db) == {}
+
+
+@pytest.mark.parametrize(
+    ("change", "reminded"),
+    [
+        ({"is_active": False}, False),
+        ({"end_date": date(2026, 11, 25)}, False),
+        ({"end_date": date(2026, 11, 26)}, True),  # the last day still counts
+    ],
+)
+def test_strip_reminder_needs_a_running_schedule(bottle, db, shadow, change, reminded):
+    for name, value in change.items():
+        setattr(bottle.due.schedule, name, value)
+    db.commit()
+    baseline(db, bottle.device, {1: 1})
+    see_slot1(db, shadow, bottle, 0)
+    assert (strip_key(bottle.slot1) in notes(db)) is reminded
+
+
+def test_a_schedule_of_another_medicine_in_the_slot_does_not_count(bottle, db, shadow):
+    put_in_slot(db, bottle.slot1, make_medicine(db, bottle.user, name="Aspirin"), pills=10)
+    baseline(db, bottle.device, {1: 1})
+    see_slot1(db, shadow, bottle, 0)
+    assert notes(db) == {}
+
+
+def test_no_strip_reminder_without_a_medicine_or_an_owner(bottle, db, shadow, monkeypatch):
+    baseline(db, bottle.device, {1: 1, 2: 1})
+    bottle.slot1.medicine_id = None
+    db.commit()
+    see_slot1(db, shadow, bottle, 0)
+    monkeypatch.setattr(event_service, "camera_usable", lambda device: True)  # it needs an owner's consent
+    bottle.device.owner_id = None
+    db.commit()
+    take_photo(db, shadow, bottle.device, {2: (0, 0.95)})
+    assert notes(db) == {}
+
+
+def test_strip_reminder_once_a_day_until_a_new_strip_is_seen(bottle, db, shadow):
+    baseline(db, bottle.device, {1: 2})
+    see_slot1(db, shadow, bottle, 1, 0, 0)
+    first = strip_key(bottle.slot1)
+    assert set(notes(db)) == {first}
+    assert notes(db)[first].details == {"reason": "strip_last_pill", "pills_seen": 1}
+
+    with time_machine.travel(FROZEN_NOW + timedelta(days=1), tick=False):
+        take_photo(db, shadow, bottle.device, {1: (0, 0.95)}, at=utc(9, 40) + timedelta(days=1))
+    assert set(notes(db)) == {first, strip_key(bottle.slot1, "2026-11-27")}
+
+    with time_machine.travel(FROZEN_NOW + timedelta(days=2), tick=False):
+        for minute, pills in enumerate((10, 9)):
+            at = utc(9, minute) + timedelta(days=2)
+            take_photo(db, shadow, bottle.device, {1: (pills, 0.95)}, at=at)
+    assert len(notes(db)) == 2
+
+
+def test_strip_reminder_day_is_the_owners_local_day(bottle, db, shadow):
+    bottle.user.timezone = "Africa/Cairo"
+    db.commit()
+    baseline(db, bottle.device, {1: 1})
+    with time_machine.travel(utc(22, 30), tick=False):  # 00:30 on the 27th in Cairo
+        take_photo(db, shadow, bottle.device, {1: (0, 0.95)}, at=utc(22, 29))
+    assert set(notes(db)) == {strip_key(bottle.slot1, "2026-11-27")}
+
+
+def test_reading_a_photo_again_does_not_repeat_the_strip_reminder(bottle, db, shadow, monkeypatch):
+    baseline(db, bottle.device, {1: 1})
+    photo = snapshot(db, bottle.device, utc(9, 59), status="queued")
+    shadow.sees(photo.storage_key, {1: (0, 0.95)})
+    finish = camera_service._finish
+
+    def crash(snapshot, status="done"):
+        raise RuntimeError("lost the database right after the readings")
+
+    monkeypatch.setattr(camera_service, "_finish", crash)
+    camera_service.classify_queued(db)
+    db.commit()
+    assert notes(db) == {}  # the failed read left nothing behind
+
+    monkeypatch.setattr(camera_service, "_finish", finish)
+    camera_service.classify_queued(db)
+    db.commit()
+    assert set(notes(db)) == {strip_key(bottle.slot1)}
+
+    db.execute(delete(CameraReading).where(CameraReading.snapshot_id == photo.id))
+    camera_service.process_snapshot(db, photo)
+    db.commit()
+    assert set(notes(db)) == {strip_key(bottle.slot1)}

@@ -199,6 +199,26 @@ def test_no_push_text_names_the_medicine_or_patient(db, user, type_, caregiver_c
     assert "Open MediCue" in message.body or type_ == "device_offline"
 
 
+@pytest.mark.parametrize("reason", ["strip_empty", "strip_last_pill"])
+def test_strip_reminder_has_its_own_push_text(db, user, reason):
+    details = {"reason": reason, "pills_seen": 0}
+    message = push_service.build_message(
+        notify(db, user, key="low_supply:strip:1", type="low_supply", slot_number=2, details=details)
+    )
+    assert message.title == "Check a strip"
+    assert message.body == "A strip looks empty or almost empty. Open MediCue to see which slot."
+    assert "Glucophage" not in str(message)
+    assert message.data == {"notification_id": "low_supply:strip:1", "type": "low_supply"}
+
+
+@pytest.mark.parametrize("details", [None, {"reason": "something_new"}])
+def test_count_based_low_supply_keeps_its_push_text(db, user, details):
+    message = push_service.build_message(
+        notify(db, user, key="low_supply:1", type="low_supply", details=details)
+    )
+    assert (message.title, message.body) == ("Running low", push_service.BODIES["low_supply"])
+
+
 def test_unknown_type_gets_generic_text(db, user):
     patient = make_user(db, "rana@example.com")
     notification = notify(db, user, key="device_offline:2", type="device_offline", medicine_name=None)

@@ -264,6 +264,25 @@ def test_low_supply_once_per_local_day(db: Session) -> None:
     }
 
 
+def test_low_supply_is_quiet_the_day_of_a_strip_reminder_and_the_day_after(db: Session) -> None:
+    owner = make_user(db, timezone="Africa/Cairo")  # UTC+2 in November
+    schedule = make_slot_schedule(db, owner, name="Concor", pills_in_slot=1)
+    other = stocked_slot(db, owner, 1)
+    late_evening = datetime(2026, 11, 26, 21, 30, tzinfo=UTC)  # 23:30 on the 26th in Cairo
+    strip = f"low_supply:strip:{schedule.slot.id}:2026-11-26"
+    assert notification_service.notify_new_strip(db, schedule.slot, 0, now=late_evening) is True
+    assert notification_service.notify_new_strip(db, schedule.slot, 0, now=late_evening) is False
+
+    for later in (timedelta(0), timedelta(hours=1), timedelta(days=1)):  # the 26th, then the 27th twice
+        assert notification_service.notify_low_supply(db, schedule.slot, now=late_evening + later) is False
+    assert notification_service.notify_low_supply(db, other, now=late_evening) is True  # another slot
+    assert {note.id for note in all_notifications(db)} == {strip, f"low_supply:{other.id}:2026-11-26"}
+
+    after = late_evening + timedelta(days=1, hours=1)  # 00:30 on the 28th
+    assert notification_service.notify_low_supply(db, schedule.slot, now=after) is True
+    assert db.get(Notification, f"low_supply:{schedule.slot.id}:2026-11-28").details is None
+
+
 # ---------------------------------------------------------------- notify_devices_offline
 
 
@@ -557,6 +576,26 @@ def test_describe(type, medicine, slot, patient, expected) -> None:
 )
 def test_describe_wrong_slot_names_the_due_medicine(details, expected) -> None:
     assert notification_service.describe("wrong_slot", "Concor", 2, None, details).startswith(expected)
+
+
+@pytest.mark.parametrize(
+    ("details", "expected"),
+    [
+        (
+            {"reason": "strip_empty", "pills_seen": 0},
+            "Slot 2 looks empty. Please check it and add a new strip of Concor.",
+        ),
+        (
+            {"reason": "strip_last_pill", "pills_seen": 1},
+            "Slot 2 looks like it has only one pill left. "
+            "Please check it and add a new strip of Concor soon.",
+        ),
+        ({"reason": "something_new"}, "Concor is running low in slot 2. Refill soon."),
+        (None, "Concor is running low in slot 2. Refill soon."),
+    ],
+)
+def test_describe_low_supply_uses_the_reason(details, expected) -> None:
+    assert notification_service.describe("low_supply", "Concor", 2, None, details) == expected
 
 
 def test_feed_includes_the_message(frozen_now, client, db, auth_headers, user: User) -> None:

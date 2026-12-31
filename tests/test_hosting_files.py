@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCKERFILE = (ROOT / "Dockerfile").read_text(encoding="utf-8")
 GUIDE = (ROOT / "docs" / "DEPLOY.md").read_text(encoding="utf-8")
 HEROKU = yaml.safe_load((ROOT / "heroku.yml").read_text(encoding="utf-8"))
+COMPOSE = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
 OUTSIDE_THE_APP = {"api_base_url"}  # the phone app's
 
 
@@ -41,6 +42,14 @@ def test_heroku_serves_the_app_that_reads_herokus_header():
     program, target, *options = HEROKU["run"]["web"].split()
     assert program == "uvicorn" and options == ["--host", "0.0.0.0", "--port", "$PORT"]
     assert import_from_string(target) is behind_proxy.heroku
+
+
+def test_the_camera_switches_reach_the_docker_compose_containers():
+    """The containers see only the settings listed there, so a missing one can't be changed in .env."""
+    for service in ("api", "worker"):
+        environment = COMPOSE["services"][service]["environment"]
+        assert environment["CAMERA_MODE"] == "${CAMERA_MODE:-shadow}"
+        assert environment["CAMERA_STRIP_REMINDER"] == "${CAMERA_STRIP_REMINDER:-true}"
 
 
 def railway_settings() -> dict[str, list[str]]:

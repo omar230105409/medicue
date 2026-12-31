@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core import timeutil
 from app.models import Caregiver, Notification, PushToken, User
+from app.services.notification_service import STRIP_REASONS
 from app.services.push_sender import Outcome, PushConfigError, PushMessage, PushSender
 
 logger = logging.getLogger(__name__)
@@ -71,6 +72,9 @@ CAREGIVER_BODIES = {
     "possible_double_dose": "One of your patients may have taken a double dose. Open MediCue for details.",
     "caregiver_invite": "Someone asked you to be their caregiver. Open MediCue to accept or decline.",
 }
+# low_supply from the camera (details.reason): a strip to check, not a pill count.
+STRIP_TITLE = "Check a strip"
+STRIP_BODY = "A strip looks empty or almost empty. Open MediCue to see which slot."
 GENERIC_BODY = "You have a new alert. Open MediCue for details."
 CAREGIVER_GENERIC_BODY = "There's a new alert about one of your patients. Open MediCue for details."
 
@@ -133,6 +137,8 @@ def build_message(notification: Notification) -> PushMessage:
         body = CAREGIVER_BODIES.get(notification.type, CAREGIVER_GENERIC_BODY)
     else:
         body = BODIES.get(notification.type, GENERIC_BODY)
+    if notification.type == "low_supply" and (notification.details or {}).get("reason") in STRIP_REASONS:
+        title, body = STRIP_TITLE, STRIP_BODY
     data = {"notification_id": notification.id, "type": notification.type}
     if notification.patient_id is not None:
         data["patient_id"] = str(notification.patient_id)

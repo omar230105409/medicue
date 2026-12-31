@@ -10,6 +10,7 @@ x-settings: &settings
   DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/medicue
   JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
   CAMERA_MODE: ${CAMERA_MODE:-shadow}
+  CAMERA_STRIP_REMINDER: ${CAMERA_STRIP_REMINDER:-true}
   VISION_COUNTER: ${VISION_COUNTER:-onnx}
   VISION_MODEL_PATH: ${VISION_MODEL_PATH:-computer_vision/models/model.onnx}
 

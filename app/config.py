@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     vision_counter: Literal["opencv", "onnx"] = "opencv"
     vision_model_path: Path | None = None  # model.onnx from the ML team (computer_vision/README.md)
     camera_confidence_min: float = 0.80
+    # Remind the patient to add a new strip when a photo shows an empty strip or one pill left.
+    camera_strip_reminder: bool = True
     # No camera result this long after the drawer opened: the drawer rule decides instead.
     camera_result_timeout_minutes: int = 2
     # The drawer layout (computer_vision/runtime/layouts) that scripts.seed gives new bottles.
