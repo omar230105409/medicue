@@ -68,7 +68,7 @@ def test_two_services_starting_together_migrate_once(empty_schema):
 
 def test_main_says_where_and_never_shows_the_password(monkeypatch, capsys):
     called = []
-    monkeypatch.setattr(migrate, "migrate", called.append)
+    monkeypatch.setattr(migrate, "migrate", lambda url: called.append(url) or True)
     monkeypatch.setattr(settings, "database_url", f"{POOLER}:6543/postgres")
     assert migrate.main() == 0
     out = capsys.readouterr().out
@@ -81,3 +81,18 @@ def test_running_it_again_changes_nothing():
     before = current_revision()
     migrate.migrate(settings.test_database_url)
     assert current_revision() == before == head()
+
+
+def test_a_database_from_a_newer_release_is_left_alone(monkeypatch, capsys):
+    """Going back to an older release must not fail because it doesn't know the newest revision."""
+    before = current_revision()
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE alembic_version SET version_num = '9999'"))
+    try:
+        monkeypatch.setattr(settings, "database_url", settings.test_database_url)
+        assert migrate.main() == 0
+        assert "newer release" in capsys.readouterr().out
+        assert current_revision() == "9999"
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text("UPDATE alembic_version SET version_num = :v"), {"v": before})
