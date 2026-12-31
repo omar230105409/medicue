@@ -24,7 +24,7 @@ def pair_device(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Pair a bottle using the serial number and the 6-digit code shown on its screen.
+    """Pair a bottle using the serial number and the 6-digit code that came with it.
     Limited to 10 tries per minute; a code stops working after 5 wrong tries."""
     return device_service.to_out(device_service.pair_device(db, user, data))
 

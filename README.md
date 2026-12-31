@@ -77,8 +77,8 @@ ruff check . ; ruff format --check .     # code style
 cd frontend; flutter test                # app
 ```
 
-GitHub runs the server tests on every push and fails below 95 % coverage. On 28 December 2026 the main branch
-passed 1,169 tests with 99.7 % coverage. The chatbot has its own tests: see [chatbot/README.md](chatbot/README.md).
+GitHub runs the server tests on every push and fails below 95 % coverage. On 31 December 2026 this version
+passed 1,313 tests with 99 % coverage. The chatbot has its own tests: see [chatbot/README.md](chatbot/README.md).
 
 ## Documents
 

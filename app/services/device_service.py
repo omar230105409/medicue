@@ -62,7 +62,7 @@ def pair_device(db: Session, user: User, data: DevicePairRequest) -> Device:
     if device is None or device.pairing_code_hash is None:
         raise BadRequest(PAIRING_FAILED_MESSAGE, code="PAIRING_FAILED")
     if not verify_token_hash(data.pairing_code, device.pairing_code_hash):
-        # 6 digits is guessable, so a code dies after a few misses and the bottle must show a new one.
+        # 6 digits is guessable, so a code dies after a few misses and the bottle must make a new one.
         device.pairing_failed_attempts += 1
         if device.pairing_failed_attempts >= MAX_PAIRING_ATTEMPTS:
             device.pairing_code_hash = None

@@ -35,7 +35,7 @@ class DeviceScheduleOut(BaseModel):
     pairing_code_needed: bool = Field(
         False,
         description="Unpaired and no valid code (never set, or cancelled after 5 wrong tries): "
-        "generate a new 6-digit code, show it on the OLED and POST it to /device-api/pairing-code.",
+        "generate a new 6-digit code, print it on the serial port and POST it to /device-api/pairing-code.",
     )
     camera_active: bool = Field(
         False,

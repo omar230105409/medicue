@@ -9,7 +9,7 @@
 
 Uses DATABASE_URL. Bottle secrets and pairing codes are stored only as hashes, so the plain
 values are printed once, when they are created: the secret goes into the bottle firmware and
-the pairing code is shown on the bottle's OLED.
+the pairing code goes to the person who pairs the bottle in the app.
 """
 
 import argparse
@@ -134,7 +134,7 @@ def set_printed_drawer(db: Session, serial: str) -> None:
 
 
 def _print_table(title: str, rows: list[tuple[str, str, str]]) -> None:
-    headers = ("SERIAL", "PAIRING CODE (OLED)", "DEVICE SECRET (firmware)")
+    headers = ("SERIAL", "PAIRING CODE (app)", "DEVICE SECRET (firmware)")
     widths = [max(len(h), *(len(row[i]) for row in rows)) for i, h in enumerate(headers)]
     line = "+-" + "-+-".join("-" * w for w in widths) + "-+"
     print(title)

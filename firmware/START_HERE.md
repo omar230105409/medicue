@@ -138,5 +138,6 @@ added before the printed drawer. Run this once on the laptop, then open the page
 
 | App says | What to do |
 |---|---|
+| Serial number or pairing code is wrong | After 5 wrong tries the old code stops working. The bottle then prints a new one: look for `>>> Pairing code for the app` in the Serial Monitor of the bottle board |
 | `The server can't read photos yet` | Do step 1.1 and start the server again |
 | The photo is dark | In `bottle_camera/settings.h`, set `USE_LIGHT` to `true` and upload again |

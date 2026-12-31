@@ -947,7 +947,7 @@
           "devices"
         ],
         "summary": "Pair Device",
-        "description": "Pair a bottle using the serial number and the 6-digit code shown on its screen.\nLimited to 10 tries per minute; a code stops working after 5 wrong tries.",
+        "description": "Pair a bottle using the serial number and the 6-digit code that came with it.\nLimited to 10 tries per minute; a code stops working after 5 wrong tries.",
         "operationId": "pair_device_api_v1_devices_pair_post",
         "requestBody": {
           "content": {
@@ -2555,7 +2555,7 @@
           "device api (bottle)"
         ],
         "summary": "Set Pairing Code",
-        "description": "While unpaired, the bottle generates a random 6-digit code, shows it on the OLED and\nregisters it here. The code stops working after pairing or after 5 wrong tries.",
+        "description": "While unpaired without a valid code, the bottle generates a random 6-digit code, prints it on its\nserial port (it has no screen) and registers it here. The code stops working after pairing or after\n5 wrong tries.",
         "operationId": "set_pairing_code_api_v1_device_api_pairing_code_post",
         "parameters": [
           {
@@ -5425,7 +5425,7 @@
           "pairing_code_needed": {
             "type": "boolean",
             "title": "Pairing Code Needed",
-            "description": "Unpaired and no valid code (never set, or cancelled after 5 wrong tries): generate a new 6-digit code, show it on the OLED and POST it to /device-api/pairing-code.",
+            "description": "Unpaired and no valid code (never set, or cancelled after 5 wrong tries): generate a new 6-digit code, print it on the serial port and POST it to /device-api/pairing-code.",
             "default": false
           },
           "camera_active": {
