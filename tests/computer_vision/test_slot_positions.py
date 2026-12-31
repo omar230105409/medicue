@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from computer_vision.runtime import inspect_photo, read_photo
-from computer_vision.runtime.align import align_by_positions, camera_moved, find_guards, locate_drawer
+from computer_vision.runtime.align import align_by_positions, find_guards, locate_drawer
 from computer_vision.runtime.counters.opencv_counter import OpenCvCounter
 from computer_vision.runtime.layouts import load_layout
 from computer_vision.runtime.pipeline import find_slot_pockets
@@ -195,12 +195,24 @@ def test_a_camera_that_moved_is_noticed_instead_of_miscounting() -> None:
     assert (reading.aligned, reading.error) == (False, "the camera moved: set the slot positions again")
 
 
+@pytest.mark.parametrize("shift", [20, 60, 120, 170])
+def test_a_big_move_that_hides_the_markers_is_refused_too(shift: int) -> None:
+    """From about 60 px on, the markers are outside the photo. At 170 px every line lies one slot further."""
+    taken = photo(max_shift_px=0.0)
+    image = with_guards(taken.image)
+    moved = cv2.warpAffine(image, np.float32([[1, 0, shift], [0, 1, 0]]), (1024, 768))
+    reading = read_photo(jpeg(moved), "drawer-v2", COUNTER, marked(taken, image))
+    assert not reading.aligned and "slot positions" in reading.error or "guard markers" in reading.error
+
+
 def test_guard_markers_are_optional() -> None:
     taken = photo()
     assert find_guards(taken.image, LAYOUT) == {} == find_guards(taken.image, load_layout("drawer-v1"))
     positions = marked(taken, with_guards(taken.image))
-    assert not camera_moved(taken.image, LAYOUT, positions)  # hidden by glare: carry on
-    assert not camera_moved(with_guards(taken.image), LAYOUT, taken.positions)  # glued on later
+    one_hidden = with_guards(taken.image, ids=(10,))
+    assert align_by_positions(one_hidden, LAYOUT, positions).ok  # glare on one of the two: carry on
+    assert align_by_positions(taken.image, LAYOUT, positions).error == "guard markers not visible"
+    assert align_by_positions(with_guards(taken.image), LAYOUT, taken.positions).ok  # glued on later
 
 
 def test_positions_survive_the_database() -> None:

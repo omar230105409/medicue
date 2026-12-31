@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import Select, exists, select
+from sqlalchemy import Select, exists, select, true
 from sqlalchemy.orm import Session, aliased
 
 from app import storage
@@ -144,7 +144,9 @@ def _superseded(db: Session, snapshot: DeviceSnapshot) -> bool:
 
 
 def _previous_count(db: Session, snapshot: DeviceSnapshot, slot_number: int) -> int | None:
-    """pills_left of the slot's latest earlier reading that had a count."""
+    """pills_left of the slot's latest earlier reading that had a count, read with the same slot positions.
+    After the owner marked the slots again, "slot 1" can be another slot, so older counts don't compare."""
+    set_at = (snapshot.device.slot_positions or {}).get("set_at")
     return db.scalar(
         select(CameraReading.pills_left)
         .join(DeviceSnapshot, DeviceSnapshot.id == CameraReading.snapshot_id)
@@ -154,6 +156,7 @@ def _previous_count(db: Session, snapshot: DeviceSnapshot, slot_number: int) -> 
             CameraReading.pills_left.is_not(None),
             CameraReading.snapshot_id != snapshot.id,
             DeviceSnapshot.captured_at < snapshot.captured_at,
+            CameraReading.created_at >= datetime.fromisoformat(set_at) if set_at else true(),
         )
         .order_by(DeviceSnapshot.captured_at.desc())
         .limit(1)

@@ -200,7 +200,7 @@ bool checkServer() {
   }
   Serial.println("Server OK. Ready for photos");
   if (answer.indexOf("\"camera_active\":true") < 0) {
-    Serial.println("NOTE: photos are off. Set CAMERA_MODE=on in .env, pair the bottle and allow photos in the app");
+    Serial.println("NOTE: photos are off. Pair the bottle and allow photos in the app. On the server, CAMERA_MODE must be shadow, not off");
   }
   return true;
 }

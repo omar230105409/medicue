@@ -106,7 +106,8 @@ The printed drawer has no corner markers, so tell the app where the slots are:
 3. Take a test photo, then open **Set slot positions** on the Camera test page. Put the lines on the top edge of each slot.
 4. Did the camera move? Do it again.
 
-If the page says the bottle uses the old drawer, run this once on the laptop:
+If the page says "The camera found 0 of the 4 corner markers" and has no **Set slot positions** button, the bottle was
+added before the printed drawer. Run this once on the laptop, then open the page again:
 
     .venv\Scripts\python -m scripts.seed --devices 0 --printed-drawer MC-0001
 

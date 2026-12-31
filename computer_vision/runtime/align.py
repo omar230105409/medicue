@@ -72,25 +72,29 @@ def find_guards(image: np.ndarray, layout: DrawerLayout) -> dict[int, tuple[Poin
     return {i: tuple((float(x), float(y)) for x, y in corners / size) for i, corners in sorted(found.items())}
 
 
-def camera_moved(image: np.ndarray, layout: DrawerLayout, positions: SlotPositions) -> bool:
-    """A guard marker is not where it was when the slots were marked. A marker that is not seen says nothing:
-    glare or a photo of a bottle without markers must not stop the camera."""
+def _guard_problem(image: np.ndarray, layout: DrawerLayout, positions: SlotPositions) -> str | None:
+    """Why the guard markers say that the marked positions can't be trusted; None if they agree or if none
+    were recorded. One marker in its place is enough, so glare may hide the other. None at all is refused: a
+    big move pushes them out of the photo, and the lines could then lie one slot further."""
     if not positions.guards:
-        return False
+        return None
     now = find_guards(image, layout)
+    if not any(marker in now for marker, _ in positions.guards):
+        return "guard markers not visible"
     scale = np.array([1.0, image.shape[0] / image.shape[1]])  # both directions as shares of the width
     for marker, before in positions.guards:
         if marker in now:
             shift = np.linalg.norm((np.array(now[marker]) - np.array(before)) * scale, axis=1)
             if float(np.max(shift)) > MAX_GUARD_SHIFT:
-                return True
-    return False
+                return "the camera moved: set the slot positions again"
+    return None
 
 
 def align_by_positions(image: np.ndarray, layout: DrawerLayout, positions: SlotPositions) -> Alignment:
     """Warp every slot from its marked outline to its place in the canonical layout."""
-    if camera_moved(image, layout, positions):
-        return Alignment(None, (), "the camera moved: set the slot positions again")
+    problem = _guard_problem(image, layout, positions)
+    if problem:
+        return Alignment(None, (), problem)
     slots = layout.slots_left_to_right()
     if len(positions.edges) != len(slots) + 1:
         return Alignment(None, (), "slot positions don't fit this drawer")

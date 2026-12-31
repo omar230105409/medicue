@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app import storage
 from app.config import settings
+from app.core import timeutil
 from app.exceptions import AppError, BadRequest, Conflict, NotFound
 from app.models import Device, DeviceSnapshot, User
 from app.schemas.camera import (
@@ -152,7 +153,8 @@ def set_slot_positions(
             "first.",
             code="SLOT_POSITIONS_INVALID",
         )
-    device.slot_positions = positions.to_json()
+    # From set_at on, slot numbers can mean other slots than before: see camera_service._previous_count.
+    device.slot_positions = {**positions.to_json(), "set_at": timeutil.utcnow().isoformat()}
     db.commit()
     db.refresh(device)
     return _positions_out(device)

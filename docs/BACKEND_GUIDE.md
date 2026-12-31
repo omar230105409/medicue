@@ -160,6 +160,10 @@ The camera bottle (one drawer, 4 slots, camera on top) is simulated with `drawer
 The synthetic photos are drawings, not photos: read them with `VISION_COUNTER=opencv`. The trained
 model (`VISION_COUNTER=onnx`) is for real drawer photos and doesn't recognise drawn pills.
 
+For the printed drawer, first send one photo with `--test` and mark the slots in the app (Camera test > Set slot
+positions). For an older `drawer-v1` bottle add `--layout drawer-v1`, or switch the bottle with
+`python -m scripts.seed --devices 0 --printed-drawer MC-0001`.
+
 ```bash
 python -m scripts.bottle_sim --serial MC-0001 drawer --strips 10/10,8/8,0,0     # baseline photo
 python -m scripts.bottle_sim --serial MC-0001 drawer --strips 10/9,8/8,0,0      # one pill gone from slot 1
