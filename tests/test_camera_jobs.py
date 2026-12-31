@@ -143,7 +143,7 @@ def test_photo_missing_from_storage_fails_at_once_and_the_drawer_rule_decides(
 def test_failing_photo_is_retried_then_failed_and_the_drawer_rule_decides(
     bottle, db, camera, factory, monkeypatch
 ):
-    def broken(jpeg, hardware, counter):
+    def broken(jpeg, hardware, counter, positions=None):
         raise RuntimeError("model crashed")
 
     monkeypatch.setattr(camera_service, "read_photo", broken)
@@ -345,7 +345,7 @@ def test_vision_runtime_is_called_lazily_and_the_counter_cached(monkeypatch):
     loaded = []
     monkeypatch.setitem(runtime.__dict__, "get_counter", lambda name, path: loaded.append(name) or "counter")
     monkeypatch.setitem(
-        runtime.__dict__, "read_photo", lambda jpeg, hardware, counter: (jpeg, hardware, counter)
+        runtime.__dict__, "read_photo", lambda jpeg, hardware, counter, positions: (jpeg, hardware, positions)
     )
     monkeypatch.setattr(camera_service, "_counters", {})
     monkeypatch.setattr(settings, "vision_counter", "opencv")
@@ -353,4 +353,8 @@ def test_vision_runtime_is_called_lazily_and_the_counter_cached(monkeypatch):
     assert camera_service._counter() == "counter"
     assert camera_service._counter() == "counter"
     assert loaded == ["opencv"]
-    assert camera_service.read_photo(b"jpg", "drawer-v1", "counter") == (b"jpg", "drawer-v1", "counter")
+    assert camera_service.read_photo(b"jpg", "drawer-v2", "counter", "marks") == (
+        b"jpg",
+        "drawer-v2",
+        "marks",
+    )

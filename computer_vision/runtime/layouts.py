@@ -1,4 +1,4 @@
-"""Drawer layouts: where the alignment markers and the slots are, per bottle hardware version.
+"""Drawer layouts: where the slots (and the alignment markers, if any) are, per bottle hardware version.
 
 Each hardware version has one JSON file in the layouts/ folder next to this module (drawer-v1.json, ...).
 Positions are pixels in the canonical image: the drawer seen straight from above after alignment.
@@ -62,12 +62,28 @@ class DrawerLayout:
     markers: tuple[Marker, ...]
     slots: tuple[SlotRect, ...]
     floor_max_gray: int
+    model_scale: float = 1.0  # size at which a trained model is shown a slot (pipeline.find_slot_pockets)
+    guard_markers: tuple[int, ...] = ()  # ids of the markers on the body that show whether the camera moved
 
     def aruco_dictionary_id(self) -> int:
         return getattr(cv2.aruco, self.aruco_dictionary)
 
     def marker(self, marker_id: int) -> Marker | None:
         return next((m for m in self.markers if m.id == marker_id), None)
+
+    def slots_left_to_right(self) -> list[SlotRect]:
+        return sorted(self.slots, key=lambda s: s.x)
+
+    def wall_lines(self) -> tuple[list[float], float, float]:
+        """The middle of every wall that separates the slots, in canonical pixels: the x of the n + 1 upright
+        walls (outer wall, dividers, outer wall), then the y of the top and the bottom wall."""
+        slots = self.slots_left_to_right()
+        gaps = [(b.x - a.x - a.w) / 2 for a, b in zip(slots, slots[1:], strict=False)]
+        half = min(gaps, default=0.0)
+        xs = [slots[0].x - half]
+        xs += [a.x + a.w + gap for a, gap in zip(slots, gaps, strict=False)]
+        xs += [slots[-1].x + slots[-1].w + half]
+        return xs, min(s.y for s in slots) - half, max(s.y + s.h for s in slots) + half
 
 
 def available_layouts() -> list[str]:
@@ -108,6 +124,8 @@ def load_layout(hardware_version: str) -> DrawerLayout:
                 for s in data["slots"]
             ),
             floor_max_gray=int(data["floor_max_gray"]),
+            model_scale=float(data.get("model_scale", 1.0)),
+            guard_markers=tuple(int(i) for i in data.get("guard_markers", [])),
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise LayoutError(f"broken layout file {path.name}: {exc}") from exc
@@ -122,11 +140,15 @@ def _check(layout: DrawerLayout, name: str) -> None:
         problems.append("hardware_version does not match the file name")
     if not hasattr(cv2.aruco, layout.aruco_dictionary):
         problems.append(f"unknown ArUco dictionary {layout.aruco_dictionary}")
-    ids = [m.id for m in layout.markers]
+    ids = [*(m.id for m in layout.markers), *layout.guard_markers]
     if len(set(ids)) != len(ids):
         problems.append("duplicate marker ids")
-    if not 3 <= layout.min_markers <= len(layout.markers):
+    if not 0.1 <= layout.model_scale <= 1:
+        problems.append("model_scale must be between 0.1 and 1")
+    if layout.markers and not 3 <= layout.min_markers <= len(layout.markers):
         problems.append("min_markers must be at least 3 and at most the number of markers")
+    if not layout.markers and layout.min_markers != 0:
+        problems.append("min_markers must be 0 for a drawer without markers")
     numbers = [s.slot_number for s in layout.slots]
     if not numbers or sorted(numbers) != list(range(1, len(numbers) + 1)):
         problems.append("slot numbers must be 1..n")

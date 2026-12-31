@@ -3,9 +3,9 @@
 Used by the app's "Camera test" page only. It never decides doses. Every position is an outline of 4 corners
 in the ORIGINAL photo, as fractions of its width and height (0..1), so the app can draw it at any size.
 
-read_photo refuses a photo whose alignment markers are missing. Here that photo is still inspected, so the
-camera can be tried before the markers are printed: the slots are then guessed as equal columns across the
-whole photo and `aligned` is False.
+read_photo refuses a photo in which it can't locate the slots. Here that photo is still inspected, so the
+camera can be tried before the slot positions are marked (or the markers printed): the slots are then guessed
+as equal columns across the whole photo and `aligned` is False.
 """
 
 from dataclasses import dataclass, field
@@ -13,10 +13,10 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from computer_vision.runtime.align import align_drawer
+from computer_vision.runtime.align import find_guards, locate_drawer
 from computer_vision.runtime.layouts import DrawerLayout, SlotRect, load_layout
 from computer_vision.runtime.pipeline import decode_jpeg, find_slot_pockets, read_slot
-from computer_vision.runtime.types import PocketCounter, SlotReading
+from computer_vision.runtime.types import PocketCounter, SlotPositions, SlotReading
 
 Outline = list[tuple[float, float]]
 
@@ -47,7 +47,9 @@ class PhotoInspection:
     error: str | None = None
 
 
-def inspect_photo(jpeg: bytes, hardware_version: str, counter: PocketCounter) -> PhotoInspection:
+def inspect_photo(
+    jpeg: bytes, hardware_version: str, counter: PocketCounter, positions: SlotPositions | None = None
+) -> PhotoInspection:
     """What the camera saw and where. Never raises for a bad photo."""
     layout = load_layout(hardware_version)
     total = len(layout.markers)
@@ -56,16 +58,20 @@ def inspect_photo(jpeg: bytes, hardware_version: str, counter: PocketCounter) ->
         return PhotoInspection(counter.version, 0, 0, aligned=False, markers_total=total, error=error)
 
     height, width = image.shape[:2]
-    alignment = align_drawer(image, layout)
-    if alignment.image is not None and alignment.homography is not None:
-        view, slots = alignment.image, layout.slots
-        to_photo = np.linalg.inv(alignment.homography)
+    alignment = locate_drawer(image, layout, positions)
+    if alignment.image is not None:
+        view, slots, guess = alignment.image, layout.slots, None
     else:
-        view, slots, to_photo = _guess_slots(image, layout)
+        view, slots, guess = _guess_slots(image, layout)
 
     boxes = []
     for slot in slots:
-        pockets = [p for p in find_slot_pockets(view, slot, counter) if slot.contains(*_centre(p.box))]
+        to_photo = alignment.to_photo(slot.slot_number) if guess is None else guess
+        pockets = [
+            p
+            for p in find_slot_pockets(view, slot, counter, layout.model_scale)
+            if slot.contains(*_centre(p.box))
+        ]
         boxes.append(
             SlotBox(
                 reading=read_slot(view, slot, pockets, layout),
@@ -85,6 +91,20 @@ def inspect_photo(jpeg: bytes, hardware_version: str, counter: PocketCounter) ->
         slots=boxes,
         error=alignment.error,
     )
+
+
+def check_positions(
+    jpeg: bytes, hardware_version: str, edges: list
+) -> tuple[SlotPositions | None, str | None]:
+    """The slot positions marked on this photo, with the guard markers it shows, ready to keep; or None and
+    why they can't be used."""
+    layout = load_layout(hardware_version)
+    image, error = decode_jpeg(jpeg)
+    if image is None:
+        return None, error
+    positions = SlotPositions.from_json({"edges": edges, "guards": find_guards(image, layout)})
+    alignment = locate_drawer(image, layout, positions)
+    return (positions, None) if alignment.ok else (None, alignment.error)
 
 
 def _guess_slots(

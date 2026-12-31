@@ -169,6 +169,27 @@ def test_patient_cancels_pending_invite(client, auth_headers, carer, invite):
     assert client.get(f"{CAREGIVERS}/invites", headers=login(client, carer)).json() == []
 
 
+@pytest.mark.parametrize("who", ["caregiver declines", "patient withdraws"])
+def test_an_ended_invite_leaves_no_notification(client, auth_headers, carer, invite, who):
+    """It asked "Accept or decline", but there was nothing left to answer."""
+    carer_headers = login(client, carer)
+    by = carer_headers if who == "caregiver declines" else auth_headers
+    assert client.delete(f"{CAREGIVERS}/{invite['id']}", headers=by).status_code == 204
+
+    assert client.get("/api/v1/notifications", headers=carer_headers).json() == []
+    assert client.get("/api/v1/notifications/unread-count", headers=carer_headers).json() == {"unread": 0}
+
+
+def test_ending_an_accepted_link_removes_its_old_invite_only(client, auth_headers, carer, invite):
+    carer_headers = login(client, carer)
+    client.post(f"{CAREGIVERS}/{invite['id']}/accept", headers=carer_headers)
+    assert client.delete(f"{CAREGIVERS}/{invite['id']}", headers=auth_headers).status_code == 204
+
+    assert client.get("/api/v1/notifications", headers=carer_headers).json() == []
+    kept = client.get("/api/v1/notifications", headers=auth_headers).json()
+    assert [item["type"] for item in kept] == ["caregiver_accepted"]
+
+
 def test_inviting_twice_conflicts_while_pending(client, auth_headers, carer, invite):
     response = client.post(CAREGIVERS, json={"email": carer.email}, headers=auth_headers)
     assert response.status_code == 409

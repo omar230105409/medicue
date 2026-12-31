@@ -555,6 +555,24 @@ def test_cli_drawer_with_a_missing_file(api: FakeDeviceApi, tmp_path, capsys) ->
 
 
 def test_cli_drawer_draws_a_synthetic_photo(api: FakeDeviceApi) -> None:
-    assert cli(api, "drawer", "--strips", "10/9,10/10,0,10/10:back") == 0
+    assert cli(api, "drawer", "--strips", "10/9,10/10,0,10/10:back", "--layout", "drawer-v1") == 0
     upload = [r for r in api.requests if r.url.path.endswith("/snapshots")][0]
     assert b"\xff\xd8\xff" in upload.content
+
+
+def test_cli_drawer_sends_a_camera_test_photo_without_events(api: FakeDeviceApi, capsys) -> None:
+    assert cli(api, "drawer", "--strips", "4/3,3/3,0,8/8", "--test") == 0
+    assert [r.url.path.rsplit("/", 1)[-1] for r in api.requests] == ["snapshots"]
+    assert b"data_collection" in api.requests[0].content
+    assert "test photo uploaded" in capsys.readouterr().out
+
+
+def test_the_drawn_camera_of_the_printed_drawer_never_moves() -> None:
+    """The slot positions are marked once, so every drawn photo must have the slots in the same place."""
+    from computer_vision.tools.synthetic import SlotSpec, make_drawer_photo
+
+    still = {"max_rotation_deg": 0.0, "max_shift_px": 0.0, "max_tilt_px": 0.0}
+    specs = [SlotSpec(pockets=4, full=4, columns=1)] * 4
+    drawn = [make_drawer_photo(specs, seed=s, hardware_version="drawer-v2", **still) for s in (1, 2)]
+    assert drawn[0].slot_edges == drawn[1].slot_edges
+    assert bottle_sim.synthetic_photo([(4, 4, "front")] * 4, seed=1) == drawn[0].jpeg

@@ -2,7 +2,9 @@
 
 The drawer is drawn in the canonical layout (dark matte floor, dividers, ArUco markers on white pads, one
 blister strip per slot, bubbles-up or foil-up), then projected into a 1024x768 camera frame with a small
-random shift, rotation, tilt and brightness change, a little blur and noise, and saved as a JPEG.
+random shift, rotation, tilt and brightness change, a little blur and noise, and saved as a JPEG. `barrel`
+adds the curved picture of a wide-angle lens. slot_edges says where the walls between the slots ended up in
+the photo: what the owner of a bottle without markers (drawer-v2) marks in the app.
 
 Used by the tests and as sample photos for demos and the bottle simulator:
 
@@ -21,6 +23,7 @@ import cv2
 import numpy as np
 
 from computer_vision.runtime.layouts import DrawerLayout, SlotRect, load_layout
+from computer_vision.runtime.types import SlotPositions
 
 CAMERA_SIZE = (1024, 768)  # width, height of the bottle camera's photo
 FLOOR_GRAY = 38
@@ -70,12 +73,17 @@ class SlotTruth:
 @dataclass(frozen=True)
 class SyntheticPhoto:
     """jpeg: what the bottle uploads. image: the same photo before JPEG. canonical: the drawer as the aligner
-    should see it. slots: the ground truth."""
+    should see it. slots: the ground truth. slot_edges: the marked slot positions (align.py)."""
 
     jpeg: bytes
     image: np.ndarray
     canonical: np.ndarray
     slots: tuple[SlotTruth, ...] = field(default_factory=tuple)
+    slot_edges: tuple[tuple[tuple[float, float], tuple[float, float]], ...] = ()
+
+    @property
+    def positions(self) -> SlotPositions:
+        return SlotPositions(self.slot_edges)
 
 
 def random_slots(rng: np.random.Generator, count: int = 4, back_share: float = 0.3) -> list[SlotSpec]:
@@ -109,6 +117,7 @@ def make_drawer_photo(
     max_shift_px: float = 20.0,
     max_tilt_px: float = 6.0,
     brightness: float | None = None,
+    barrel: float = 0.0,
     quality: int = 88,
 ) -> SyntheticPhoto:
     """One synthetic drawer photo. slots defaults to random contents; hide_markers and move_markers
@@ -124,17 +133,48 @@ def make_drawer_photo(
     )
     if brightness is None:
         brightness = float(rng.uniform(0.85, 1.15))
-    image = to_camera(
+    image, matrix = to_camera(
         canonical,
         rng,
         max_rotation_deg=max_rotation_deg,
         max_shift_px=max_shift_px,
         max_tilt_px=max_tilt_px,
         brightness=brightness,
+        barrel=barrel,
     )
     ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, quality])
     assert ok, "JPEG encoding failed"
-    return SyntheticPhoto(jpeg=encoded.tobytes(), image=image, canonical=canonical, slots=tuple(truths))
+    return SyntheticPhoto(
+        jpeg=encoded.tobytes(),
+        image=image,
+        canonical=canonical,
+        slots=tuple(truths),
+        slot_edges=_edges_in_photo(layout, matrix, barrel),
+    )
+
+
+def _edges_in_photo(layout: DrawerLayout, matrix: np.ndarray, barrel: float):
+    """The (top, bottom) end of every wall between the slots, as fractions of the photo."""
+    xs, top, bottom = layout.wall_lines()
+    points = np.array([[(x, y)] for x in xs for y in (top, bottom)], dtype=np.float64)
+    points = _bend(cv2.perspectiveTransform(points, matrix).reshape(-1, 2), barrel)
+    fractions = [(float(x) / CAMERA_SIZE[0], float(y) / CAMERA_SIZE[1]) for x, y in points]
+    return tuple(zip(fractions[::2], fractions[1::2], strict=True))
+
+
+def _unbend(points: np.ndarray, barrel: float) -> np.ndarray:
+    """Where a pixel of the curved picture would be with a perfect lens. barrel 0.2 is a clear wide angle."""
+    centre = np.array(CAMERA_SIZE, dtype=np.float64) / 2
+    offset = (points - centre) / centre[0]
+    return centre + offset * (1 + barrel * np.sum(offset**2, axis=-1, keepdims=True)) * centre[0]
+
+
+def _bend(points: np.ndarray, barrel: float) -> np.ndarray:
+    """The inverse of _unbend, by repeated correction."""
+    bent = points.copy()
+    for _ in range(30):
+        bent += points - _unbend(bent, barrel)
+    return bent
 
 
 def render_drawer(
@@ -156,6 +196,8 @@ def render_drawer(
     for left, right in zip(ordered, ordered[1:], strict=False):
         cv2.rectangle(image, (left.x + left.w, top), (right.x - 1, bottom), (DIVIDER_GRAY,) * 3, -1)
 
+    if not layout.markers:  # the outer walls show where a drawer without markers ends
+        cv2.rectangle(image, (0, 0), (layout.width - 1, layout.height - 1), (DIVIDER_GRAY,) * 3, 12)
     dictionary = cv2.aruco.getPredefinedDictionary(layout.aruco_dictionary_id())
     move_markers = move_markers or {}
     for marker in layout.markers:
@@ -185,9 +227,11 @@ def to_camera(
     max_shift_px: float,
     max_tilt_px: float,
     brightness: float,
+    barrel: float = 0.0,
     size: tuple[int, int] = CAMERA_SIZE,
-) -> np.ndarray:
-    """Project the canonical drawer into the camera frame with a little shift, rotation, tilt and noise."""
+) -> tuple[np.ndarray, np.ndarray]:
+    """Project the canonical drawer into the camera frame with a little shift, rotation, tilt and noise.
+    Returns the photo and the matrix from canonical to (unbent) photo pixels."""
     height, width = canonical.shape[:2]
     cam_w, cam_h = size
     scale = BASE_FILL * min(cam_w / width, cam_h / height)
@@ -208,13 +252,18 @@ def to_camera(
     matrix = cv2.getPerspectiveTransform(src, np.array(dst, dtype=np.float32))
     photo = cv2.warpPerspective(canonical, matrix, size, flags=cv2.INTER_LINEAR, borderValue=(WALL_GRAY,) * 3)
 
+    if barrel:
+        grid = np.stack(np.meshgrid(np.arange(cam_w), np.arange(cam_h)), axis=-1).astype(np.float64)
+        source = _unbend(grid, barrel).astype(np.float32)
+        photo = cv2.remap(photo, source, None, cv2.INTER_LINEAR, borderValue=(WALL_GRAY,) * 3)
+
     # Light from the bottle's LED: brightest in the middle, a little darker in the corners.
     yy, xx = np.mgrid[0:cam_h, 0:cam_w].astype(np.float32)
     distance = np.hypot((xx - cam_w / 2) / cam_w, (yy - cam_h / 2) / cam_h)
     light = brightness * (1.0 - 0.25 * distance)
     out = photo.astype(np.float32) * light[..., None] + rng.normal(0, 2.5, photo.shape)
     out = cv2.GaussianBlur(out, (3, 3), 0.7)
-    return np.clip(out, 0, 255).astype(np.uint8)
+    return np.clip(out, 0, 255).astype(np.uint8), matrix
 
 
 def _draw_strip(image: np.ndarray, rect: SlotRect, spec: SlotSpec, rng: np.random.Generator) -> SlotTruth:
@@ -389,7 +438,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             }
             for s in photo.slots
         ]
-        stem.with_suffix(".json").write_text(json.dumps({"slots": truth}, indent=2), encoding="utf-8")
+        stem.with_suffix(".json").write_text(
+            json.dumps({"slots": truth, "slot_positions": photo.positions.to_json()}, indent=2),
+            encoding="utf-8",
+        )
     print(f"wrote {args.count} photos to {args.out}")
     return 0
 

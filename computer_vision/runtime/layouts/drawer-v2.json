@@ -1,0 +1,33 @@
+{
+  "_comment": [
+    "Drawer layout for hardware version drawer-v2: the 3D-printed bottle (December 2026).",
+    "Measured from the STL that was printed (drawer.STL): 99.2 x 59.5 mm outside, 2 mm walls, 2.5 mm dividers,",
+    "4 slots of 21.9 x 53.5 mm that are 28 mm deep. 10 px per mm.",
+    "The canonical image is the drawer's top rim seen straight from above, not its floor (see align.py).",
+    "No markers on the drawer: its walls are too thin. The owner marks the slot positions once in the app",
+    "(Camera test > Set slot positions).",
+    "guard_markers: optional 7.5 mm markers glued on the body's flat shelf beside the drawer (12 mm wide, level",
+    "with the drawer's rim). They only show whether the camera has moved since the slots were marked.",
+    "model_scale: a slot holds a short cut strip, so its pills look much bigger than in the photos the model",
+    "learned from. Shown at half size it counts better (computer_vision/README.md, 'Printed drawer').",
+    "The printed plastic is white: line every slot with something matte black, or this floor value is useless.",
+    "floor_max_gray: brightest gray value (0-255) of an empty slot; brighter pixels mean something lies there.",
+    "Not measured on a real lined drawer yet."
+  ],
+  "hardware_version": "drawer-v2",
+  "width": 992,
+  "height": 595,
+  "aruco_dictionary": "DICT_4X4_50",
+  "marker_size_mm": 7.5,
+  "min_markers": 0,
+  "markers": [],
+  "guard_markers": [10, 11],
+  "slots": [
+    {"slot_number": 1, "x": 20, "y": 20, "w": 219, "h": 535},
+    {"slot_number": 2, "x": 264, "y": 20, "w": 220, "h": 535},
+    {"slot_number": 3, "x": 509, "y": 20, "w": 219, "h": 535},
+    {"slot_number": 4, "x": 753, "y": 20, "w": 219, "h": 535}
+  ],
+  "floor_max_gray": 110,
+  "model_scale": 0.5
+}

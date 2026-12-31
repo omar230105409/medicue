@@ -9,7 +9,9 @@ The detailed plan with every task is the "MediCue Server Vision Plan" page; this
 - One **drawer** split into **4 slots**. Each slot holds one piece of **blister strip**.
 - One **camera on top**, centred over the drawer, looking straight down, with diffused LEDs (ideally
   cross-polarised against foil glare). The closed drawer shuts out room light.
-- A **drawer switch** reports open / fully closed. Small **ArUco alignment marks** sit in the drawer corners.
+- This was the plan. **The printed bottle is different:** it has no drawer switch (the CONFIRM button sends both drawer
+  events), and its drawer is too small for corner marks, so the slot positions are marked once in the app
+  (`computer_vision/README.md`, "Printed drawer").
 - After every drawer close the bottle takes **one 1024×768 JPEG (≤ 250 KB)** of all 4 slots and uploads it.
 - The bottle sends `drawer_opened` / `drawer_closed` events **without a slot number** (old firmware that sends
   `slot_opened` per slot keeps working).

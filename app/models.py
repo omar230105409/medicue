@@ -124,6 +124,8 @@ class Device(Base):
     pairing_failed_attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))  # migration 0003
     hardware_version: Mapped[str] = mapped_column(Text, server_default=text("'drawer-v1'"))  # migration 0006
     camera_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))  # migration 0006
+    # Where the slots are in this bottle's photos (computer_vision SlotPositions as JSON), migration 0013.
+    slot_positions: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
 
     owner: Mapped[User | None] = relationship(back_populates="devices")

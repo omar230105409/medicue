@@ -8,10 +8,14 @@
     python -m scripts.bottle_sim --serial MC-0001 --secret <secret> run --every 30 --auto-take
     python -m scripts.bottle_sim --serial MC-0001 --secret <secret> drawer --strips 10/9,10/10,0,10/10:back
     python -m scripts.bottle_sim --serial MC-0001 --secret <secret> drawer --image photo.jpg
+    python -m scripts.bottle_sim --serial MC-0001 --secret <secret> drawer --strips 4/4,3/3,0,4/4 --test
 
 drawer simulates the camera bottle (one drawer, 4 slots, camera on top): drawer_opened + drawer_closed, then
 one photo of the drawer uploaded to /snapshots. --strips draws a synthetic photo (needs the worker packages
 numpy and OpenCV): per slot "pockets/full", "0" for an empty slot, ":back" for a strip lying foil up.
+--test sends the photo for the app's Camera test page only (like holding BOOT for 3 s): no dose changes. Use
+it first with the printed drawer, to mark the slot positions in the app; the drawn camera never moves.
+--layout drawer-v1 draws the old drawer with corner markers.
 
 --base-url defaults to http://127.0.0.1:8000; --secret may come from the BOTTLE_SECRET environment
 variable instead (keeps it out of shell history). Serials and secrets come from `python -m scripts.seed`.
@@ -33,6 +37,7 @@ import httpx
 API_PREFIX = "/api/v1/device-api"
 DEFAULT_BASE_URL = "http://127.0.0.1:8000"
 DEFAULT_FIRMWARE = "1.0.3"
+DEFAULT_LAYOUT = "drawer-v2"  # the printed drawer
 MAX_EVENTS = 100  # per POST /events
 CLOSE_AFTER = timedelta(seconds=15)  # how long the simulated lid stays open
 REMINDER_LEAD = timedelta(minutes=2)  # offline scenario: the reminder rang this long before the take
@@ -179,12 +184,21 @@ def parse_strips(text: str) -> list[tuple[int, int, str]]:
     return slots
 
 
-def synthetic_photo(slots: list[tuple[int, int, str]], seed: int = 0) -> bytes:
+def synthetic_photo(slots: list[tuple[int, int, str]], seed: int = 0, layout: str = DEFAULT_LAYOUT) -> bytes:
     """A synthetic drawer photo (computer_vision.tools.synthetic), imported only when used."""
     from computer_vision.tools.synthetic import EMPTY_SLOT, SlotSpec, make_drawer_photo
 
-    specs = [SlotSpec(pockets=p, full=f, side=side) if p else EMPTY_SLOT for p, f, side in slots]
-    return make_drawer_photo(specs, seed=seed).jpeg
+    if layout == "drawer-v1":  # corner markers: every photo may be a little shifted
+        specs = [SlotSpec(pockets=p, full=f, side=side) if p else EMPTY_SLOT for p, f, side in slots]
+        return make_drawer_photo(specs, seed=seed, hardware_version=layout).jpeg
+    # The printed drawer: short pieces with one row of pills, and a camera that stays where it is, because
+    # the slot positions are marked only once.
+    specs = [
+        SlotSpec(pockets=p, full=f, side=side, columns=1 if p <= 4 else 2) if p else EMPTY_SLOT
+        for p, f, side in slots
+    ]
+    still = {"max_rotation_deg": 0.0, "max_shift_px": 0.0, "max_tilt_px": 0.0}
+    return make_drawer_photo(specs, seed=seed, hardware_version=layout, **still).jpeg
 
 
 def drawer_take(
@@ -369,6 +383,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     drawer.add_argument("--at", type=iso_datetime, help="when the drawer opened (default: 15 s ago)")
     drawer.add_argument("--seed", type=int, default=0, help="random seed for the synthetic photo")
+    drawer.add_argument("--layout", choices=["drawer-v2", "drawer-v1"], default=DEFAULT_LAYOUT)
+    drawer.add_argument("--test", action="store_true", help="only a Camera test photo, no dose changes")
     return parser
 
 
@@ -422,7 +438,12 @@ def _cmd_drawer(client: httpx.Client, args: argparse.Namespace, sleep: Sleep) ->
         except OSError as exc:
             raise SimError(f"cannot read {args.image}: {exc}") from exc
     else:
-        jpeg = synthetic_photo(args.strips, args.seed)
+        jpeg = synthetic_photo(args.strips, args.seed, args.layout)
+    if args.test:
+        taken = args.at or datetime.now(UTC)
+        snapshot = upload_snapshot(client, args.serial, args.secret, jpeg, taken, trigger="data_collection")
+        print(f"test photo uploaded ({len(jpeg)} bytes): snapshot {snapshot['snapshot_id']}")
+        return
     events, snapshot = drawer_take(client, args.serial, args.secret, jpeg, args.at)
     print(format_result(events))
     print(f"photo uploaded ({len(jpeg)} bytes): snapshot {snapshot['snapshot_id']} {snapshot['status']}")

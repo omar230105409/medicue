@@ -80,7 +80,7 @@ def fake_camera(monkeypatch: pytest.MonkeyPatch) -> Camera:
     monkeypatch.setattr(
         camera_service,
         "read_photo",
-        lambda jpeg, hardware, counter: fake.photos[jpeg[3:].decode()],
+        lambda jpeg, hardware, counter, positions=None: fake.photos[jpeg[3:].decode()],
     )
     return fake
 

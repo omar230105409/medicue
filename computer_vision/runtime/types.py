@@ -52,6 +52,38 @@ class PhotoReading:
     error: str | None = None
 
 
+Point = tuple[float, float]  # x, y as fractions (0..1) of the photo's width and height
+
+
+@dataclass(frozen=True)
+class SlotPositions:
+    """Where the slots of one bottle are in its photos, marked once by its owner on a test photo (align.py).
+
+    edges: per wall between the slots, from slot 1 to the last slot, the (top, bottom) end of its rim. A
+    drawer with n slots has n + 1 of them.
+    guards: the guard markers that photo showed, id -> 4 corners. They are glued to the bottle's body next to
+    the drawer: when a later photo shows one somewhere else, the camera has moved and the edges are wrong.
+    """
+
+    edges: tuple[tuple[Point, Point], ...]
+    guards: tuple[tuple[int, tuple[Point, ...]], ...] = ()
+
+    def to_json(self) -> dict:
+        return {"edges": self.edges, "guards": {str(marker): corners for marker, corners in self.guards}}
+
+    @classmethod
+    def from_json(cls, data: dict | None) -> "SlotPositions | None":
+        if not data:
+            return None
+        return cls(
+            edges=tuple((tuple(top), tuple(bottom)) for top, bottom in data["edges"]),
+            guards=tuple(
+                (int(marker), tuple(tuple(point) for point in corners))
+                for marker, corners in sorted(data.get("guards", {}).items())
+            ),
+        )
+
+
 class PocketCounter(Protocol):
     """Finds pockets in one slot crop (BGR uint8 image). Implemented by the OpenCV baseline and the ONNX
     detector in computer_vision/runtime/counters/."""

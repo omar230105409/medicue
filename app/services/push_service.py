@@ -25,7 +25,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -225,27 +225,28 @@ def dispatch_pending(
     )
     too_old = now - timedelta(minutes=settings.push_max_age_minutes)
 
+    done: list[str] = []
     for notification in waiting:
         if clock() >= stop_at:
             counts["time_up"] += 1  # the rest waits for the next run
             break
         if notification.read_at is not None:
-            notification.pushed_at = now
+            done.append(notification.id)
             counts["already_read"] += 1
             continue
         if notification.created_at < too_old:
-            notification.pushed_at = now
+            done.append(notification.id)
             counts["too_old"] += 1
             continue
         if notification.patient_id is not None and not _link_allows(
             links.get((notification.patient_id, notification.user_id)), notification.type
         ):
-            notification.pushed_at = now  # the caregiver link was removed meanwhile, or isn't accepted
+            done.append(notification.id)  # the caregiver link was removed meanwhile, or isn't accepted
             counts["unlinked"] += 1
             continue
         tokens = phones[notification.user_id]
         if not tokens:
-            notification.pushed_at = now
+            done.append(notification.id)
             counts["no_phone"] += 1
             continue
         message = build_message(notification)
@@ -261,14 +262,18 @@ def dispatch_pending(
             logger.error("push stopped: fix the Firebase settings (docs/PUSH.md): %s", config_error)
             counts["config_error"] += 1
             if sent:  # some phones already have it: never send it to them again
-                notification.pushed_at = now
+                done.append(notification.id)
                 counts["pushed"] += 1
             break
         if all(outcome is Outcome.RETRY for outcome in outcomes):
             counts["retry_later"] += 1
             continue
-        notification.pushed_at = now
+        done.append(notification.id)
         counts["pushed"] += 1
+    # By id, not on the loaded rows: one deleted meanwhile (invite withdrawn, account deleted) is skipped
+    # instead of failing the whole run, which would push everything again.
+    if done:
+        db.execute(update(Notification).where(Notification.id.in_(done)).values(pushed_at=now))
     db.flush()
     return dict(counts)
 
