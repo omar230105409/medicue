@@ -1,0 +1,1334 @@
+{
+ "about": "Short facts for the chatbot. English uses and warnings are the ones in db/seed_catalog.json. Side effects, food, alcohol and pair notes were read from the official US label named by set_id (openFDA, December 2026). The Arabic text was written for this project: a pharmacist should review it before real use.",
+ "symptoms": {
+  "diarrhea": {
+   "en": "diarrhoea",
+   "ar": "إسهال",
+   "asked": "diarrh|اسهال"
+  },
+  "nausea": {
+   "en": "nausea",
+   "ar": "غثيان",
+   "asked": "nause|sick to|غثيان|غممان|قرفان"
+  },
+  "vomiting": {
+   "en": "vomiting",
+   "ar": "قيء",
+   "asked": "vomit|throw\\w* up|ترجيع|قي(?:ء)?\\b|استفراغ"
+  },
+  "gas": {
+   "en": "gas",
+   "ar": "غازات",
+   "asked": "\\bgas|bloat|غازات|انتفاخ"
+  },
+  "indigestion": {
+   "en": "indigestion",
+   "ar": "عسر هضم",
+   "asked": "indigest|عسر هضم"
+  },
+  "stomach_pain": {
+   "en": "stomach pain",
+   "ar": "ألم في المعدة",
+   "asked": "(?:stomach|belly|tummy|abdom\\w*) ?(?:pain|ache|upset)|مغص|(?:الم|وجع) (?:في )?(?:ال)?(?:بطن|معده)"
+  },
+  "headache": {
+   "en": "headache",
+   "ar": "صداع",
+   "asked": "headache|صداع"
+  },
+  "weakness": {
+   "en": "weakness",
+   "ar": "ضعف عام",
+   "asked": "\\bweak(?:ness)?\\b|ضعف عام"
+  },
+  "low_sugar": {
+   "en": "low blood sugar",
+   "ar": "انخفاض السكر",
+   "asked": "low (?:blood )?sugar|hypoglyc|(?:هبوط|انخفاض|نزول) (?:في )?(?:ال)?سكر"
+  },
+  "dizziness": {
+   "en": "dizziness",
+   "ar": "دوخة",
+   "asked": "dizz|light-?headed|vertigo|دوخ|دوار|زغلله"
+  },
+  "cold": {
+   "en": "cold-like symptoms",
+   "ar": "أعراض تشبه البرد",
+   "asked": "common cold|runny nose|\\bبرد\\b"
+  },
+  "urinary": {
+   "en": "urinary tract infection",
+   "ar": "التهاب المسالك البولية",
+   "asked": "urin\\w+ (?:tract )?infection|\\buti\\b|التهاب\\w* (?:ال)?(?:مسالك|بول)"
+  },
+  "genital": {
+   "en": "genital yeast infection",
+   "ar": "التهاب فطري تناسلي",
+   "asked": "yeast|genital|فطري"
+  },
+  "fatigue": {
+   "en": "tiredness",
+   "ar": "إرهاق",
+   "asked": "tired|fatigue|exhaust|ارهاق|تعب|خمول"
+  },
+  "slow_heart": {
+   "en": "slow heartbeat",
+   "ar": "بطء ضربات القلب",
+   "asked": "slow (?:heart|pulse)|بطء|بطي"
+  },
+  "swelling": {
+   "en": "ankle or leg swelling",
+   "ar": "تورم الكاحل أو الساق",
+   "asked": "swell|swollen|oedema|\\bedema|ورم|تورم"
+  },
+  "sleepy": {
+   "en": "sleepiness",
+   "ar": "نعاس",
+   "asked": "sleepy|drows|make\\w* (?:me|you) sleep|نعاس|بينيم|ينوم|نوم"
+  },
+  "cough": {
+   "en": "dry cough",
+   "ar": "سعال جاف",
+   "asked": "cough|كحه|سعال"
+  },
+  "rash": {
+   "en": "skin rash",
+   "ar": "طفح جلدي",
+   "asked": "rash|طفح"
+  },
+  "itching": {
+   "en": "itching",
+   "ar": "حكة",
+   "asked": "itch|حكه|هرش"
+  },
+  "low_pressure": {
+   "en": "low blood pressure when standing up",
+   "ar": "انخفاض الضغط عند الوقوف",
+   "asked": "low blood pressure|(?:يوطي|هبوط|انخفاض) (?:في )?(?:ال)?ضغط"
+  },
+  "back_pain": {
+   "en": "back pain",
+   "ar": "ألم في الظهر",
+   "asked": "back pain|(?:الم|وجع) (?:في )?(?:ال)?ظهر"
+  },
+  "congestion": {
+   "en": "blocked nose",
+   "ar": "انسداد الأنف",
+   "asked": "blocked nose|congestion|انسداد"
+  },
+  "constipation": {
+   "en": "constipation",
+   "ar": "إمساك",
+   "asked": "constipat|امساك"
+  },
+  "breast": {
+   "en": "breast enlargement in men",
+   "ar": "تضخم الثدي عند الرجال",
+   "asked": "breast|(?:ال)?ثدي"
+  },
+  "potassium": {
+   "en": "high potassium",
+   "ar": "ارتفاع البوتاسيوم",
+   "asked": "potassium|بوتاسيوم"
+  },
+  "confusion": {
+   "en": "confusion",
+   "ar": "تشوش ذهني",
+   "asked": "confus|تشوش"
+  },
+  "bleeding": {
+   "en": "bleeding or bruising",
+   "ar": "نزيف أو كدمات",
+   "asked": "bleed|bruis|نزيف|كدمات"
+  },
+  "stomach_bleeding": {
+   "en": "stomach bleeding",
+   "ar": "نزيف في المعدة",
+   "asked": "stomach bleed|(?:نزيف|قرحه) (?:في )?(?:ال)?معده"
+  },
+  "ringing": {
+   "en": "ringing in the ears",
+   "ar": "طنين في الأذن",
+   "asked": "ringing|tinnitus|طنين"
+  },
+  "liver": {
+   "en": "liver damage if too much is taken",
+   "ar": "ضرر في الكبد عند أخذ كمية زائدة",
+   "asked": "liver|(?:ال)?كبد"
+  },
+  "heartburn": {
+   "en": "heartburn",
+   "ar": "حرقة المعدة",
+   "asked": "heartburn|حرقه|حرقان|حموضه"
+  },
+  "sweating": {
+   "en": "sweating",
+   "ar": "تعرق",
+   "asked": "sweat|عرق"
+  },
+  "joint_pain": {
+   "en": "joint pain",
+   "ar": "ألم في المفاصل",
+   "asked": "joint|مفاصل"
+  },
+  "muscle_pain": {
+   "en": "muscle pain",
+   "ar": "ألم في العضلات",
+   "asked": "muscle|عضل"
+  },
+  "palpitations": {
+   "en": "fast heartbeat",
+   "ar": "تسارع ضربات القلب",
+   "asked": "palpit|(?:fast|racing) heart|خفقان|ضربات القلب"
+  },
+  "nervous": {
+   "en": "nervousness",
+   "ar": "عصبية",
+   "asked": "nervous|anxi|عصبيه|توتر"
+  },
+  "insomnia": {
+   "en": "trouble sleeping",
+   "ar": "صعوبة في النوم",
+   "asked": "insomnia|trouble sleep|can'?t sleep|ارق"
+  },
+  "tremor": {
+   "en": "shaking",
+   "ar": "رعشة",
+   "asked": "tremor|shak(?:e|ing)|رعشه"
+  },
+  "weight_loss": {
+   "en": "weight loss",
+   "ar": "نقص الوزن",
+   "asked": "los\\w+ weight|weight loss|يخسس|نقص (?:ال)?وزن"
+  },
+  "hair_loss": {
+   "en": "hair loss",
+   "ar": "تساقط الشعر",
+   "asked": "hair|شعر"
+  },
+  "fever": {
+   "en": "fever",
+   "ar": "حمى",
+   "asked": "fever|حمي|سخونيه"
+  },
+  "sore_throat": {
+   "en": "sore throat",
+   "ar": "التهاب الحلق",
+   "asked": "sore throat|التهاب (?:ال)?حلق"
+  },
+  "gout": {
+   "en": "gout attack when starting",
+   "ar": "نوبة نقرس في بداية العلاج",
+   "asked": "gout|نقرس"
+  },
+  "unsteady": {
+   "en": "unsteadiness",
+   "ar": "عدم اتزان",
+   "asked": "unstead|balance|اتزان"
+  },
+  "weight_gain": {
+   "en": "weight gain",
+   "ar": "زيادة الوزن",
+   "asked": "gain\\w* weight|weight gain|يتخن|بيتخن|زياده (?:ال)?وزن"
+  },
+  "chest_pain": {
+   "en": "chest pain",
+   "ar": "ألم الصدر",
+   "asked": "chest pain|(?:الم|وجع) (?:في )?(?:ال)?صدر"
+  },
+  "breathing": {
+   "en": "trouble breathing",
+   "ar": "ضيق التنفس",
+   "asked": "breath|ضيق (?:في )?(?:ال)?(?:تنفس|نفس)"
+  },
+  "allergy": {
+   "en": "an allergic reaction",
+   "ar": "حساسية",
+   "asked": "allerg|حساسيه"
+  },
+  "impotence": {
+   "en": "sexual problems",
+   "ar": "ضعف جنسي",
+   "asked": "sexual|erect|impoten|جنسي|انتصاب"
+  },
+  "high_pressure": {
+   "en": "high blood pressure",
+   "ar": "ارتفاع الضغط",
+   "asked": "(?:raise|increase|high)\\w* (?:my |the |your )?blood pressure|يرفع (?:ال)?ضغط|(?:ارتفاع|علو) (?:ال)?ضغط"
+  },
+  "depression": {
+   "en": "low mood",
+   "ar": "اكتئاب",
+   "asked": "depress|اكتياب"
+  },
+  "addiction": {
+   "en": "addiction",
+   "ar": "إدمان",
+   "asked": "addict|habit.?forming|ادمان"
+  },
+  "dry_mouth": {
+   "en": "dry mouth",
+   "ar": "جفاف الفم",
+   "asked": "dry mouth|(?:جفاف|نشفان) (?:ال)?(?:فم|ريق)"
+  },
+  "vision": {
+   "en": "vision changes",
+   "ar": "تغير في الرؤية",
+   "asked": "vision|sight|blind|رويه|نظر"
+  },
+  "kidney": {
+   "en": "kidney problems",
+   "ar": "مشاكل في الكلى",
+   "asked": "kidney|(?:ال)?كلي\\b|(?:ال)?كليه"
+  }
+ },
+ "food": {
+  "with_meals": {
+   "en": "Take it with food.",
+   "ar": "تناوله مع الطعام."
+  },
+  "after_meals": {
+   "en": "Take it after food.",
+   "ar": "تناوله بعد الطعام."
+  },
+  "start_meal": {
+   "en": "Take it at the start of a meal.",
+   "ar": "تناوله في بداية الوجبة."
+  },
+  "breakfast": {
+   "en": "Take it with breakfast.",
+   "ar": "تناوله مع الإفطار."
+  },
+  "any": {
+   "en": "You can take it with or without food.",
+   "ar": "يمكن تناوله مع الطعام أو بدونه."
+  },
+  "empty": {
+   "en": "Take it on an empty stomach, 30-60 minutes before breakfast.",
+   "ar": "تناوله على معدة فارغة قبل الإفطار بـ 30 إلى 60 دقيقة."
+  },
+  "hour_before": {
+   "en": "Take it one hour before meals.",
+   "ar": "تناوله قبل الطعام بساعة."
+  },
+  "before": {
+   "en": "Take it before a meal.",
+   "ar": "تناوله قبل الوجبة."
+  },
+  "vitamin_k": {
+   "en": "Food matters with this medicine: keep the amount of leafy green vegetables (vitamin K) about the same from week to week.",
+   "ar": "الطعام مهم مع هذا الدواء: حافظ على كمية ثابتة تقريبًا من الخضروات الورقية (فيتامين K) كل أسبوع."
+  }
+ },
+ "alcohol": {
+  "lactic": {
+   "en": "Avoid drinking a lot of alcohol with it: this raises the risk of lactic acidosis, a rare but serious problem.",
+   "ar": "تجنب شرب الكثير من الكحول معه، لأنه يزيد خطر الحماض اللبني، وهو مشكلة نادرة لكنها خطيرة."
+  },
+  "sugar": {
+   "en": "Alcohol can change its effect and cause low blood sugar.",
+   "ar": "قد يغيّر الكحول تأثيره ويسبب انخفاض السكر."
+  },
+  "keto": {
+   "en": "Heavy drinking raises the risk of ketoacidosis, a serious problem.",
+   "ar": "الإكثار من الكحول يزيد خطر الحماض الكيتوني، وهو مشكلة خطيرة."
+  },
+  "liver": {
+   "en": "Alcohol raises the risk of liver damage with it.",
+   "ar": "يزيد الكحول خطر ضرر الكبد معه."
+  },
+  "stomach": {
+   "en": "Alcohol raises the risk of stomach bleeding with it.",
+   "ar": "يزيد الكحول خطر نزيف المعدة معه."
+  },
+  "sleepy": {
+   "en": "Alcohol can make the sleepiness worse.",
+   "ar": "قد يزيد الكحول من النعاس."
+  },
+  "pressure": {
+   "en": "Alcohol can make you more dizzy when you stand up.",
+   "ar": "قد يزيد الكحول الدوخة عند الوقوف."
+  }
+ },
+ "pairs": [
+  {
+   "a": [
+    "warfarin",
+    "rivaroxaban",
+    "apixaban",
+    "clopidogrel",
+    "aspirin",
+    "ibuprofen",
+    "diclofenac"
+   ],
+   "b": [
+    "warfarin",
+    "rivaroxaban",
+    "apixaban",
+    "clopidogrel",
+    "aspirin",
+    "ibuprofen",
+    "diclofenac"
+   ],
+   "en": "Both can cause bleeding, and the official labels warn that the risk is higher when they are taken together.",
+   "ar": "كلاهما قد يسبب النزيف، وتحذر النشرات الرسمية من أن الخطر يزيد عند تناولهما معًا."
+  },
+  {
+   "a": [
+    "clopidogrel"
+   ],
+   "b": [
+    "omeprazole"
+   ],
+   "en": "The clopidogrel label says to avoid omeprazole, because it makes clopidogrel work less well.",
+   "ar": "تنصح نشرة كلوبيدوجريل بتجنب أوميبرازول لأنه يضعف تأثيره."
+  },
+  {
+   "a": [
+    "ibuprofen",
+    "diclofenac"
+   ],
+   "b": [
+    "captopril",
+    "ramipril",
+    "losartan",
+    "valsartan",
+    "furosemide",
+    "spironolactone"
+   ],
+   "en": "The official labels warn that taking them together can harm the kidneys and make the blood pressure medicine work less well.",
+   "ar": "تحذر النشرات الرسمية من أن تناولهما معًا قد يضر الكلى ويضعف تأثير دواء الضغط."
+  },
+  {
+   "a": [
+    "captopril",
+    "ramipril",
+    "losartan",
+    "valsartan"
+   ],
+   "b": [
+    "spironolactone"
+   ],
+   "en": "The official labels warn that together they can raise potassium in the blood.",
+   "ar": "تحذر النشرات الرسمية من أن تناولهما معًا قد يرفع البوتاسيوم في الدم."
+  },
+  {
+   "a": [
+    "captopril",
+    "ramipril"
+   ],
+   "b": [
+    "losartan",
+    "valsartan"
+   ],
+   "en": "The official labels warn that together they raise the risk of low blood pressure, high potassium and kidney problems.",
+   "ar": "تحذر النشرات الرسمية من أن تناولهما معًا يزيد خطر انخفاض الضغط وارتفاع البوتاسيوم ومشاكل الكلى."
+  },
+  {
+   "a": [
+    "warfarin"
+   ],
+   "b": [
+    "carbamazepine",
+    "allopurinol",
+    "amoxicillin",
+    "amoxicillin + clavulanate",
+    "omeprazole",
+    "rosuvastatin",
+    "levothyroxine",
+    "paracetamol",
+    "paracetamol + caffeine"
+   ],
+   "en": "The official labels say this medicine can change how warfarin works, so closer INR checks may be needed.",
+   "ar": "تذكر النشرات الرسمية أن هذا الدواء قد يغيّر تأثير الوارفارين، وقد تحتاج إلى متابعة أقرب لتحليل INR."
+  },
+  {
+   "a": [
+    "carbamazepine"
+   ],
+   "b": [
+    "rivaroxaban",
+    "apixaban"
+   ],
+   "en": "The official labels warn that carbamazepine can make this blood thinner work less well.",
+   "ar": "تحذر النشرات الرسمية من أن كاربامازيبين قد يضعف تأثير دواء السيولة هذا."
+  },
+  {
+   "a": [
+    "digoxin"
+   ],
+   "b": [
+    "spironolactone",
+    "captopril",
+    "atorvastatin",
+    "omeprazole"
+   ],
+   "en": "The official labels say this medicine can change the level of digoxin in the blood, so checks may be needed.",
+   "ar": "تذكر النشرات الرسمية أن هذا الدواء قد يغيّر مستوى الديجوكسين في الدم، وقد تحتاج إلى متابعة."
+  },
+  {
+   "a": [
+    "levothyroxine"
+   ],
+   "b": [
+    "omeprazole",
+    "pantoprazole"
+   ],
+   "en": "The levothyroxine label says stomach-acid medicines can lower how much of it the body absorbs.",
+   "ar": "تذكر نشرة ليفوثيروكسين أن أدوية حموضة المعدة قد تقلل امتصاصه."
+  },
+  {
+   "a": [
+    "glimepiride",
+    "gliclazide"
+   ],
+   "b": [
+    "metformin",
+    "sitagliptin",
+    "empagliflozin",
+    "vildagliptin + metformin"
+   ],
+   "en": "Doctors often prescribe diabetes medicines together, but low blood sugar can be more likely.",
+   "ar": "كثيرًا ما يصف الأطباء أدوية السكري معًا، لكن قد يزيد احتمال انخفاض السكر."
+  }
+ ],
+ "medicines": {
+  "metformin": {
+   "name_ar": "ميتفورمين",
+   "uses": {
+    "en": "Type 2 diabetes.",
+    "ar": "السكري من النوع الثاني."
+   },
+   "warnings": {
+    "en": "Take with meals to reduce stomach upset. Tell your doctor about kidney problems and before scans with contrast dye or surgery.",
+    "ar": "تناوله مع الطعام لتقليل اضطراب المعدة. أخبر طبيبك عن أي مشاكل في الكلى، وقبل أي أشعة بالصبغة أو أي عملية جراحية."
+   },
+   "side_effects": [
+    "diarrhea",
+    "nausea",
+    "vomiting",
+    "gas",
+    "indigestion",
+    "stomach_pain",
+    "headache",
+    "weakness"
+   ],
+   "food": "with_meals",
+   "alcohol": "lactic",
+   "set_id": "103080cb-6381-44f6-8a31-1fc81e7c890f",
+   "label_warns": [],
+   "effects_are": "common"
+  },
+  "glimepiride": {
+   "name_ar": "جليمبيريد",
+   "uses": {
+    "en": "Type 2 diabetes.",
+    "ar": "السكري من النوع الثاني."
+   },
+   "warnings": {
+    "en": "Can cause low blood sugar. Take with breakfast and do not skip meals.",
+    "ar": "قد يسبب انخفاض السكر. تناوله مع الإفطار ولا تفوّت الوجبات."
+   },
+   "side_effects": [
+    "low_sugar",
+    "headache",
+    "nausea",
+    "dizziness"
+   ],
+   "food": "breakfast",
+   "alcohol": "sugar",
+   "set_id": "9b74fbac-9e04-4927-9981-1e3dace89c6d",
+   "label_warns": [],
+   "effects_are": "common"
+  },
+  "sitagliptin": {
+   "name_ar": "سيتاجليبتين",
+   "uses": {
+    "en": "Type 2 diabetes.",
+    "ar": "السكري من النوع الثاني."
+   },
+   "warnings": {
+    "en": "Seek medical help for severe, lasting stomach pain.",
+    "ar": "اطلب المساعدة الطبية إذا شعرت بألم شديد ومستمر في المعدة."
+   },
+   "side_effects": [
+    "cold",
+    "headache"
+   ],
+   "food": "any",
+   "alcohol": null,
+   "set_id": "6809489b-cd3e-468a-b59c-3d8f88fe1b92",
+   "label_warns": [],
+   "effects_are": "common"
+  },
+  "empagliflozin": {
+   "name_ar": "إمباجليفلوزين",
+   "uses": {
+    "en": "Type 2 diabetes; heart failure.",
+    "ar": "السكري من النوع الثاني؛ فشل القلب."
+   },
+   "warnings": {
+    "en": "Drink enough fluids. Can increase urinary and genital infections.",
+    "ar": "اشرب سوائل كافية. قد يزيد التهابات المسالك البولية والأعضاء التناسلية."
+   },
+   "side_effects": [
+    "urinary",
+    "genital"
+   ],
+   "food": "any",
+   "alcohol": "keto",
+   "set_id": "5777b8a8-ada6-4950-8548-43a1de11f075",
+   "label_warns": [
+    "low_pressure",
+    "kidney"
+   ],
+   "effects_are": "common"
+  },
+  "bisoprolol": {
+   "name_ar": "بيسوبرولول",
+   "uses": {
+    "en": "High blood pressure; heart failure; angina.",
+    "ar": "ارتفاع ضغط الدم؛ فشل القلب؛ الذبحة الصدرية."
+   },
+   "warnings": {
+    "en": "Do not stop suddenly. May slow the heart rate; tell your doctor if you have asthma.",
+    "ar": "لا توقفه فجأة. قد يبطئ ضربات القلب؛ أخبر طبيبك إذا كنت مصابًا بالربو."
+   },
+   "side_effects": [
+    "headache",
+    "dizziness",
+    "fatigue",
+    "diarrhea",
+    "slow_heart"
+   ],
+   "food": "any",
+   "alcohol": null,
+   "set_id": "df37d337-9978-0c31-e053-2a95a90a3258",
+   "label_warns": [
+    "breathing",
+    "low_pressure"
+   ],
+   "effects_are": "common"
+  },
+  "amlodipine": {
+   "name_ar": "أملوديبين",
+   "uses": {
+    "en": "High blood pressure; angina.",
+    "ar": "ارتفاع ضغط الدم؛ الذبحة الصدرية."
+   },
+   "warnings": {
+    "en": "May cause ankle swelling, flushing or dizziness.",
+    "ar": "قد يسبب تورم الكاحل أو احمرار الوجه أو الدوخة."
+   },
+   "side_effects": [
+    "swelling",
+    "dizziness",
+    "fatigue",
+    "nausea",
+    "stomach_pain",
+    "sleepy"
+   ],
+   "food": "any",
+   "alcohol": null,
+   "set_id": "b4cc6d7e-923b-e81c-e053-2995a90a0731",
+   "label_warns": [
+    "low_pressure"
+   ],
+   "effects_are": "common"
+  },
+  "captopril": {
+   "name_ar": "كابتوبريل",
+   "uses": {
+    "en": "High blood pressure; heart failure.",
+    "ar": "ارتفاع ضغط الدم؛ فشل القلب."
+   },
+   "warnings": {
+    "en": "May cause a dry cough or dizziness. Not for use in pregnancy.",
+    "ar": "قد يسبب سعالًا جافًا أو دوخة. لا يُستخدم أثناء الحمل."
+   },
+   "side_effects": [
+    "cough",
+    "rash",
+    "itching",
+    "dizziness",
+    "low_pressure"
+   ],
+   "food": "hour_before",
+   "alcohol": null,
+   "set_id": "1a91ac7f-b75d-d111-e063-6394a90a2a93",
+   "label_warns": [
+    "potassium",
+    "kidney",
+    "swelling"
+   ],
+   "effects_are": "common"
+  },
+  "ramipril": {
+   "name_ar": "راميبريل",
+   "uses": {
+    "en": "High blood pressure; heart failure; heart protection.",
+    "ar": "ارتفاع ضغط الدم؛ فشل القلب؛ حماية القلب."
+   },
+   "warnings": {
+    "en": "May cause a dry cough or dizziness. Not for use in pregnancy. Kidney and potassium checks may be needed.",
+    "ar": "قد يسبب سعالًا جافًا أو دوخة. لا يُستخدم أثناء الحمل. قد تحتاج إلى تحاليل للكلى والبوتاسيوم."
+   },
+   "side_effects": [
+    "cough",
+    "headache",
+    "dizziness",
+    "fatigue"
+   ],
+   "food": "any",
+   "alcohol": null,
+   "set_id": "3806abdc-6aec-4252-bd79-e2c115b849aa",
+   "label_warns": [
+    "potassium",
+    "kidney",
+    "swelling",
+    "low_pressure"
+   ],
+   "effects_are": "common"
+  },
+  "losartan": {
+   "name_ar": "لوسارتان",
+   "uses": {
+    "en": "High blood pressure; kidney protection in diabetes.",
+    "ar": "ارتفاع ضغط الدم؛ حماية الكلى لمرضى السكري."
+   },
+   "warnings": {
+    "en": "May cause dizziness. Not for use in pregnancy. Kidney and potassium checks may be needed.",
+    "ar": "قد يسبب دوخة. لا يُستخدم أثناء الحمل. قد تحتاج إلى تحاليل للكلى والبوتاسيوم."
+   },
+   "side_effects": [
+    "dizziness",
+    "cold",
+    "congestion",
+    "back_pain"
+   ],
+   "food": "any",
+   "alcohol": null,
+   "set_id": "63b4e451-8c7a-e3c6-e063-6394a90a67b2",
+   "label_warns": [
+    "potassium",
+    "kidney",
+    "low_pressure"
+   ],
+   "effects_are": "common"
+  },
+  "valsartan": {
+   "name_ar": "فالسارتان",
+   "uses": {
+    "en": "High blood pressure; heart failure.",
+    "ar": "ارتفاع ضغط الدم؛ فشل القلب."
+   },
+   "warnings": {
+    "en": "May cause dizziness. Not for use in pregnancy. Kidney and potassium checks may be needed.",
+    "ar": "قد يسبب دوخة. لا يُستخدم أثناء الحمل. قد تحتاج إلى تحاليل للكلى والبوتاسيوم."
+   },
+   "side_effects": [
+    "headache",
+    "dizziness",
+    "cold",
+    "fatigue",
+    "stomach_pain"
+   ],
+   "food": "any",
+   "alcohol": null,
+   "set_id": "d2ea1058-9947-4bd6-95aa-fab098d3c4f0",
+   "label_warns": [
+    "potassium",
+    "kidney",
+    "low_pressure"
+   ],
+   "effects_are": "common"
+  },
+  "furosemide": {
+   "name_ar": "فوروسيميد",
+   "uses": {
+    "en": "Fluid retention (oedema); high blood pressure.",
+    "ar": "احتباس السوائل (التورم)؛ ارتفاع ضغط الدم."
+   },
+   "warnings": {
+    "en": "Increases urination; take in the morning. May lower potassium; blood tests may be needed.",
+    "ar": "يزيد التبول؛ تناوله في الصباح. قد يخفض البوتاسيوم؛ وقد تحتاج إلى تحاليل دم."
+   },
+   "side_effects": [
+    "dizziness",
+    "nausea",
+    "vomiting",
+    "diarrhea",
+    "constipation",
+    "headache",
+    "low_pressure"
+   ],
+   "food": null,
+   "alcohol": "pressure",
+   "set_id": "ede9846b-b4c5-4be2-9188-fd65e66cd893",
+   "label_warns": [
+    "kidney"
+   ],
+   "effects_are": "common"
+  },
+  "spironolactone": {
+   "name_ar": "سبيرونولاكتون",
+   "uses": {
+    "en": "Heart failure; fluid retention; high blood pressure.",
+    "ar": "فشل القلب؛ احتباس السوائل؛ ارتفاع ضغط الدم."
+   },
+   "warnings": {
+    "en": "Can raise potassium. Avoid potassium supplements or salt substitutes unless your doctor agrees.",
+    "ar": "قد يرفع البوتاسيوم. تجنب مكملات البوتاسيوم وبدائل الملح إلا بموافقة طبيبك."
+   },
+   "side_effects": [
+    "potassium",
+    "breast",
+    "dizziness",
+    "sleepy",
+    "nausea",
+    "diarrhea"
+   ],
+   "food": null,
+   "alcohol": null,
+   "set_id": "b68235bb-0940-4810-bbf4-2a7a0881de68",
+   "label_warns": [
+    "kidney",
+    "low_pressure"
+   ],
+   "effects_are": "common"
+  },
+  "digoxin": {
+   "name_ar": "ديجوكسين",
+   "uses": {
+    "en": "Heart failure; atrial fibrillation.",
+    "ar": "فشل القلب؛ الرجفان الأذيني."
+   },
+   "warnings": {
+    "en": "Small safety margin. Tell your doctor about nausea, vision changes or a very slow pulse.",
+    "ar": "هامش الأمان في جرعته صغير. أخبر طبيبك عند الغثيان أو تغير الرؤية أو بطء النبض الشديد."
+   },
+   "side_effects": [
+    "nausea",
+    "vomiting",
+    "headache",
+    "weakness",
+    "dizziness",
+    "confusion"
+   ],
+   "food": null,
+   "alcohol": null,
+   "set_id": "5500ee2a-077d-486c-b56d-36e0c5e5c31d",
+   "label_warns": [],
+   "effects_are": "common"
+  },
+  "clopidogrel": {
+   "name_ar": "كلوبيدوجريل",
+   "uses": {
+    "en": "Prevents clots after a heart attack, stroke or stent.",
+    "ar": "يمنع الجلطات بعد أزمة قلبية أو سكتة دماغية أو تركيب دعامة."
+   },
+   "warnings": {
+    "en": "Increases bleeding risk. Do not stop without your doctor's advice; tell your dentist or surgeon.",
+    "ar": "يزيد خطر النزيف. لا توقفه دون استشارة طبيبك؛ وأخبر طبيب الأسنان أو الجراح أنك تتناوله."
+   },
+   "side_effects": [
+    "bleeding"
+   ],
+   "food": "any",
+   "alcohol": null,
+   "set_id": "edae8df1-caf9-ff72-1304-5ae8b355f8e7",
+   "label_warns": [
+    "stomach_bleeding"
+   ],
+   "effects_are": "common"
+  },
+  "aspirin": {
+   "name_ar": "أسبرين",
+   "uses": {
+    "en": "Low dose to help prevent heart attack and stroke.",
+    "ar": "جرعة صغيرة للمساعدة في الوقاية من الأزمة القلبية والسكتة الدماغية."
+   },
+   "warnings": {
+    "en": "Take after food. Can irritate the stomach and increase bleeding. Not for children under 16.",
+    "ar": "تناوله بعد الطعام. قد يهيّج المعدة ويزيد النزيف. لا يُعطى لمن هم أقل من 16 سنة."
+   },
+   "side_effects": [
+    "stomach_bleeding",
+    "ringing"
+   ],
+   "food": "after_meals",
+   "alcohol": "stomach",
+   "set_id": "2553d0cb-3f5c-7ea0-e063-6294a90a3cd4",
+   "label_warns": [
+    "bleeding"
+   ],
+   "effects_are": "warned"
+  },
+  "warfarin": {
+   "name_ar": "وارفارين",
+   "uses": {
+    "en": "Prevents and treats blood clots.",
+    "ar": "يمنع جلطات الدم ويعالجها."
+   },
+   "warnings": {
+    "en": "Needs regular INR blood tests. Many medicines and foods interact; report any unusual bleeding.",
+    "ar": "يحتاج إلى تحليل INR بانتظام. يتفاعل مع أدوية وأطعمة كثيرة؛ أبلغ طبيبك عن أي نزيف غير معتاد."
+   },
+   "side_effects": [
+    "bleeding"
+   ],
+   "food": "vitamin_k",
+   "alcohol": null,
+   "set_id": "694e258d-86bd-440c-870b-a7d27fb1c467",
+   "label_warns": [
+    "stomach_bleeding"
+   ],
+   "effects_are": "common"
+  },
+  "rivaroxaban": {
+   "name_ar": "ريفاروكسابان",
+   "uses": {
+    "en": "Prevents stroke in atrial fibrillation; treats and prevents blood clots.",
+    "ar": "يمنع السكتة الدماغية مع الرجفان الأذيني؛ يعالج جلطات الدم ويمنعها."
+   },
+   "warnings": {
+    "en": "Increases bleeding risk. Take with food. Do not stop without your doctor's advice.",
+    "ar": "يزيد خطر النزيف. تناوله مع الطعام. لا توقفه دون استشارة طبيبك."
+   },
+   "side_effects": [
+    "bleeding"
+   ],
+   "food": "with_meals",
+   "alcohol": null,
+   "set_id": "d0e105f6-28f3-45ee-83bd-7d458835242b",
+   "label_warns": [
+    "stomach_bleeding"
+   ],
+   "effects_are": "common"
+  },
+  "apixaban": {
+   "name_ar": "أبيكسابان",
+   "uses": {
+    "en": "Prevents stroke in atrial fibrillation; treats and prevents blood clots.",
+    "ar": "يمنع السكتة الدماغية مع الرجفان الأذيني؛ يعالج جلطات الدم ويمنعها."
+   },
+   "warnings": {
+    "en": "Increases bleeding risk. Do not stop without your doctor's advice.",
+    "ar": "يزيد خطر النزيف. لا توقفه دون استشارة طبيبك."
+   },
+   "side_effects": [
+    "bleeding"
+   ],
+   "food": null,
+   "alcohol": null,
+   "set_id": "7be1f4c1-bb2f-4ded-ae9a-515d2a22f93e",
+   "label_warns": [
+    "stomach_bleeding"
+   ],
+   "effects_are": "common"
+  },
+  "atorvastatin": {
+   "name_ar": "أتورفاستاتين",
+   "uses": {
+    "en": "High cholesterol; lowers the risk of heart attack and stroke.",
+    "ar": "ارتفاع الكوليسترول؛ يقلل خطر الأزمة القلبية والسكتة الدماغية."
+   },
+   "warnings": {
+    "en": "Report unexplained muscle pain or weakness. Avoid large amounts of grapefruit juice. Not for use in pregnancy.",
+    "ar": "أبلغ طبيبك عن أي ألم أو ضعف في العضلات بلا سبب. تجنب الكميات الكبيرة من عصير الجريب فروت. لا يُستخدم أثناء الحمل."
+   },
+   "side_effects": [
+    "cold",
+    "joint_pain",
+    "diarrhea",
+    "muscle_pain",
+    "urinary"
+   ],
+   "food": "any",
+   "alcohol": "liver",
+   "set_id": "20f820ba-9600-4b51-bf23-8c99e815674c",
+   "label_warns": [
+    "liver"
+   ],
+   "effects_are": "common"
+  },
+  "rosuvastatin": {
+   "name_ar": "روزوفاستاتين",
+   "uses": {
+    "en": "High cholesterol; lowers the risk of heart attack and stroke.",
+    "ar": "ارتفاع الكوليسترول؛ يقلل خطر الأزمة القلبية والسكتة الدماغية."
+   },
+   "warnings": {
+    "en": "Report unexplained muscle pain or weakness. Not for use in pregnancy.",
+    "ar": "أبلغ طبيبك عن أي ألم أو ضعف في العضلات بلا سبب. لا يُستخدم أثناء الحمل."
+   },
+   "side_effects": [
+    "headache",
+    "nausea",
+    "muscle_pain",
+    "weakness",
+    "constipation"
+   ],
+   "food": "any",
+   "alcohol": "liver",
+   "set_id": "67da041b-7ad5-4309-86b3-8c30a5f9465e",
+   "label_warns": [
+    "liver"
+   ],
+   "effects_are": "common"
+  },
+  "levothyroxine": {
+   "name_ar": "ليفوثيروكسين",
+   "uses": {
+    "en": "Underactive thyroid (hypothyroidism).",
+    "ar": "خمول الغدة الدرقية."
+   },
+   "warnings": {
+    "en": "Take on an empty stomach, 30-60 minutes before breakfast. Keep calcium and iron at least 4 hours apart.",
+    "ar": "تناوله على معدة فارغة قبل الإفطار بـ 30 إلى 60 دقيقة. اترك 4 ساعات على الأقل بينه وبين الكالسيوم والحديد."
+   },
+   "side_effects": [
+    "fatigue",
+    "weight_loss",
+    "headache",
+    "nervous",
+    "insomnia",
+    "tremor",
+    "palpitations",
+    "diarrhea",
+    "hair_loss"
+   ],
+   "food": "empty",
+   "alcohol": null,
+   "set_id": "412fc3f4-d9e0-49c5-b042-a6010aea7e5e",
+   "label_warns": [],
+   "effects_are": "high_dose"
+  },
+  "montelukast": {
+   "name_ar": "مونتيلوكاست",
+   "uses": {
+    "en": "Asthma prevention; allergic rhinitis.",
+    "ar": "الوقاية من الربو؛ حساسية الأنف."
+   },
+   "warnings": {
+    "en": "Tell your doctor about mood or sleep changes. Not for sudden asthma attacks.",
+    "ar": "أخبر طبيبك عن أي تغير في المزاج أو النوم. لا يُستخدم لأزمات الربو المفاجئة."
+   },
+   "side_effects": [
+    "cold",
+    "fever",
+    "headache",
+    "sore_throat",
+    "cough",
+    "stomach_pain",
+    "diarrhea"
+   ],
+   "food": "any",
+   "alcohol": null,
+   "set_id": "1ee9f233-1406-4c70-a9b0-e7432bff165e",
+   "label_warns": [
+    "depression"
+   ],
+   "effects_are": "common"
+  },
+  "paracetamol": {
+   "name_ar": "باراسيتامول",
+   "uses": {
+    "en": "Pain and fever.",
+    "ar": "الألم والحمى."
+   },
+   "warnings": {
+    "en": "Do not exceed the daily maximum on the pack. Do not take with other paracetamol products; overdose harms the liver.",
+    "ar": "لا تتجاوز الحد الأقصى اليومي المكتوب على العلبة. لا تتناوله مع أدوية أخرى بها باراسيتامول؛ فالجرعة الزائدة تضر الكبد."
+   },
+   "side_effects": [
+    "rash",
+    "liver"
+   ],
+   "food": null,
+   "alcohol": "liver",
+   "set_id": "115d0b4f-6f0f-79a9-e063-6394a90ab18a",
+   "label_warns": [],
+   "effects_are": "warned"
+  },
+  "ibuprofen": {
+   "name_ar": "إيبوبروفين",
+   "uses": {
+    "en": "Pain, inflammation and fever.",
+    "ar": "الألم والالتهاب والحمى."
+   },
+   "warnings": {
+    "en": "Take with food. Can cause stomach bleeding; ask your doctor if you have kidney or heart disease or asthma.",
+    "ar": "تناوله مع الطعام. قد يسبب نزيفًا في المعدة؛ اسأل طبيبك إذا كنت مصابًا بمرض في الكلى أو القلب أو بالربو."
+   },
+   "side_effects": [
+    "nausea",
+    "heartburn",
+    "stomach_pain",
+    "diarrhea",
+    "dizziness",
+    "headache",
+    "rash"
+   ],
+   "food": "with_meals",
+   "alcohol": "stomach",
+   "set_id": "0cb73c19-a7cb-4ad9-9aa5-c24afb80d6d8",
+   "label_warns": [
+    "high_pressure",
+    "stomach_bleeding",
+    "kidney",
+    "swelling"
+   ],
+   "effects_are": "common"
+  },
+  "diclofenac": {
+   "name_ar": "ديكلوفيناك",
+   "uses": {
+    "en": "Pain and inflammation.",
+    "ar": "الألم والالتهاب."
+   },
+   "warnings": {
+    "en": "Take with food. Can cause stomach bleeding; ask your doctor if you have kidney or heart disease.",
+    "ar": "تناوله مع الطعام. قد يسبب نزيفًا في المعدة؛ اسأل طبيبك إذا كنت مصابًا بمرض في الكلى أو القلب."
+   },
+   "side_effects": [
+    "stomach_pain",
+    "constipation",
+    "diarrhea",
+    "indigestion",
+    "nausea",
+    "vomiting",
+    "dizziness",
+    "headache",
+    "sleepy",
+    "itching",
+    "sweating"
+   ],
+   "food": "with_meals",
+   "alcohol": "stomach",
+   "set_id": "d64537c8-e397-4d17-b95c-3092668260aa",
+   "label_warns": [
+    "high_pressure",
+    "stomach_bleeding",
+    "kidney",
+    "swelling",
+    "liver"
+   ],
+   "effects_are": "common"
+  },
+  "allopurinol": {
+   "name_ar": "ألوبيورينول",
+   "uses": {
+    "en": "Prevents gout attacks; high uric acid.",
+    "ar": "يمنع نوبات النقرس؛ ارتفاع حمض اليوريك."
+   },
+   "warnings": {
+    "en": "Drink plenty of water. Stop and contact your doctor if a skin rash appears.",
+    "ar": "اشرب ماءً كثيرًا. أوقفه واتصل بطبيبك إذا ظهر طفح جلدي."
+   },
+   "side_effects": [
+    "rash",
+    "diarrhea",
+    "nausea",
+    "gout"
+   ],
+   "food": "after_meals",
+   "alcohol": "sleepy",
+   "set_id": "1ce96b87-323d-40b6-a40b-32821e00d94c",
+   "label_warns": [],
+   "effects_are": "common"
+  },
+  "pantoprazole": {
+   "name_ar": "بانتوبرازول",
+   "uses": {
+    "en": "Acid reflux; stomach ulcers; stomach protection.",
+    "ar": "ارتجاع الحمض؛ قرحة المعدة؛ حماية المعدة."
+   },
+   "warnings": {
+    "en": "Take before a meal and swallow whole. Long-term use should be reviewed by your doctor.",
+    "ar": "تناوله قبل الوجبة وابلعه كاملًا. يجب أن يراجع طبيبك الاستخدام الطويل."
+   },
+   "side_effects": [
+    "headache",
+    "diarrhea",
+    "nausea",
+    "stomach_pain",
+    "vomiting",
+    "gas",
+    "dizziness",
+    "joint_pain"
+   ],
+   "food": "before",
+   "alcohol": null,
+   "set_id": "03dea010-4bae-43ab-893e-9bbddb58062d",
+   "label_warns": [],
+   "effects_are": "common"
+  },
+  "carbamazepine": {
+   "name_ar": "كاربامازيبين",
+   "uses": {
+    "en": "Epilepsy; trigeminal nerve pain.",
+    "ar": "الصرع؛ ألم العصب الخامس."
+   },
+   "warnings": {
+    "en": "Do not stop suddenly. Interacts with many medicines. Tell your doctor at once about a skin rash.",
+    "ar": "لا توقفه فجأة. يتفاعل مع أدوية كثيرة. أخبر طبيبك فورًا إذا ظهر طفح جلدي."
+   },
+   "side_effects": [
+    "dizziness",
+    "sleepy",
+    "unsteady",
+    "nausea",
+    "vomiting"
+   ],
+   "food": "with_meals",
+   "alcohol": "sleepy",
+   "set_id": "62d38b93-7dd0-48e7-bd59-a434d52520f6",
+   "label_warns": [
+    "rash"
+   ],
+   "effects_are": "common"
+  },
+  "amoxicillin + clavulanate": {
+   "name_ar": "أموكسيسيلين مع كلافولانات",
+   "uses": {
+    "en": "Infections caused by bacteria. It does not work for colds or flu.",
+    "ar": "العدوى التي تسببها البكتيريا. لا يفيد مع نزلات البرد أو الإنفلونزا."
+   },
+   "warnings": {
+    "en": "Do not take it if you are allergic to penicillin.",
+    "ar": "لا تتناوله إذا كانت لديك حساسية من البنسلين."
+   },
+   "side_effects": [
+    "diarrhea",
+    "nausea",
+    "rash",
+    "vomiting"
+   ],
+   "food": "start_meal",
+   "alcohol": null,
+   "set_id": "36efc48d-f5cf-fdb4-e063-6294a90a720b",
+   "label_warns": [],
+   "effects_are": "common"
+  },
+  "amoxicillin": {
+   "name_ar": "أموكسيسيلين",
+   "uses": {
+    "en": "Infections caused by bacteria. It does not work for colds or flu.",
+    "ar": "العدوى التي تسببها البكتيريا. لا يفيد مع نزلات البرد أو الإنفلونزا."
+   },
+   "warnings": {
+    "en": "Do not take it if you are allergic to penicillin.",
+    "ar": "لا تتناوله إذا كانت لديك حساسية من البنسلين."
+   },
+   "side_effects": [
+    "diarrhea",
+    "rash",
+    "vomiting",
+    "nausea"
+   ],
+   "food": "start_meal",
+   "alcohol": null,
+   "set_id": "102c62ca-da20-4866-84a8-e3513824af4a",
+   "label_warns": [],
+   "effects_are": "common"
+  },
+  "omeprazole": {
+   "name_ar": "أوميبرازول",
+   "uses": {
+    "en": "Acid reflux; stomach ulcers; stomach protection.",
+    "ar": "ارتجاع الحمض؛ قرحة المعدة؛ حماية المعدة."
+   },
+   "warnings": {
+    "en": "Take before a meal and swallow whole. Long-term use should be reviewed by your doctor.",
+    "ar": "تناوله قبل الوجبة وابلعه كاملًا. يجب أن يراجع طبيبك الاستخدام الطويل."
+   },
+   "side_effects": [
+    "headache",
+    "stomach_pain",
+    "nausea",
+    "diarrhea",
+    "vomiting",
+    "gas"
+   ],
+   "food": "before",
+   "alcohol": null,
+   "set_id": "0fb314cb-6291-422c-98ff-24d8449992f6",
+   "label_warns": [],
+   "effects_are": "common"
+  },
+  "gliclazide": {
+   "name_ar": "جليكلازيد",
+   "uses": {
+    "en": "Type 2 diabetes.",
+    "ar": "السكري من النوع الثاني."
+   },
+   "warnings": {
+    "en": "Can cause low blood sugar. Swallow whole with breakfast; do not crush or chew.",
+    "ar": "قد يسبب انخفاض السكر. ابلعه كاملًا مع الإفطار، ولا تطحنه أو تمضغه."
+   },
+   "side_effects": [],
+   "food": "breakfast",
+   "alcohol": null,
+   "set_id": null,
+   "label_warns": [
+    "low_sugar"
+   ],
+   "effects_are": "common"
+  },
+  "vildagliptin + metformin": {
+   "name_ar": "فيلداجليبتين مع ميتفورمين",
+   "uses": {
+    "en": "Type 2 diabetes.",
+    "ar": "السكري من النوع الثاني."
+   },
+   "warnings": {
+    "en": "Take with food. Tell your doctor about liver or kidney problems.",
+    "ar": "تناوله مع الطعام. أخبر طبيبك عن أي مشاكل في الكبد أو الكلى."
+   },
+   "side_effects": [],
+   "food": "with_meals",
+   "alcohol": "lactic",
+   "set_id": null,
+   "label_warns": [],
+   "effects_are": "common"
+  },
+  "carbimazole": {
+   "name_ar": "كاربيمازول",
+   "uses": {
+    "en": "Overactive thyroid (hyperthyroidism).",
+    "ar": "زيادة نشاط الغدة الدرقية."
+   },
+   "warnings": {
+    "en": "Tell your doctor at once about a sore throat, fever or mouth ulcers.",
+    "ar": "أخبر طبيبك فورًا عند التهاب الحلق أو الحمى أو تقرحات الفم."
+   },
+   "side_effects": [],
+   "food": null,
+   "alcohol": null,
+   "set_id": null,
+   "label_warns": [],
+   "effects_are": "common"
+  },
+  "paracetamol + caffeine": {
+   "name_ar": "باراسيتامول مع كافيين",
+   "uses": {
+    "en": "Pain and fever.",
+    "ar": "الألم والحمى."
+   },
+   "warnings": {
+    "en": "Do not exceed the daily maximum on the pack. Do not take with other paracetamol products; overdose harms the liver.",
+    "ar": "لا تتجاوز الحد الأقصى اليومي المكتوب على العلبة. لا تتناوله مع أدوية أخرى بها باراسيتامول؛ فالجرعة الزائدة تضر الكبد."
+   },
+   "side_effects": [
+    "rash",
+    "liver"
+   ],
+   "food": null,
+   "alcohol": "liver",
+   "set_id": "115d0b4f-6f0f-79a9-e063-6394a90ab18a",
+   "label_warns": [],
+   "effects_are": "warned"
+  }
+ }
+}

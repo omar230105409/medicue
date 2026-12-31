@@ -164,7 +164,8 @@ class QuestionRouter:
                 f = re.escape(form)
                 own = [
                     rf"\bmy\s+(?:current\s+|daily\s+|regular\s+|prescribed\s+|usual\s+)?{f}\b",
-                    rf"\b{f}\s+(?:that\s+|which\s+)?i(?:'m|\s+am)?\s+(?:currently\s+)?(?:take|taking|on|use|using)\b",
+                    rf"\b{f}\s+(?:that\s+|which\s+)?i(?:'m|\s+am)?\s+(?:currently\s+)?(?:take|taking|on|"
+                    rf"use|using)\b",
                 ]
                 if _any(own, text):
                     refs.append(drug)
@@ -299,3 +300,171 @@ def route_label(route: str | None, status: str | None, mode: str | None = None) 
     if route == GENERAL:
         return "general", "📚 FDA drug labels"
     return "info", "ℹ️ MediAssist"
+
+
+# =========================================================================== MediCue app
+
+# Questions about the user's own record, answered by the MediCue server from its database.
+# Matched on language_support.fold(question).
+_AR_MEDS = r"(?:ال|ب|ل|لل)?(?:دوا\w*|ادوي\w*|علاج\w*|حبوب\w*|حباي\w*|حبه|برشام\w*|جرع\w*|اقراص\w*)"
+_AR_TOOK = r"(?:اخدت|اخذت|خدت|تناولت|شربت|واخده?)\w{0,2}"
+_OWN_DATA = (
+    (
+        "missed",
+        r"\b(?:did|have|has)\s+i\b.{0,20}\b(?:miss|missed|skip|skipped|forget|forgotten)\b(?!\s+(?:if|"
+        r"whether))|"
+        r"\b(?:missed|skipped)\s+(?:any\s+|my\s+)?(?:doses?|pills?|medic\w+|meds)\b|\b(?:doses?|"
+        r"pills?)\b.{0,15}\bmissed\b|"
+        r"\bhow\s+many\b.*\b(?:miss|missed|skipped)\b|"
+        r"\b(?:فاتتني|فاتني|فاتت|فوتت|فوت|نسيت|فايته|الفايته|فاتوني)\b",
+    ),
+    (
+        "pills_left",
+        r"\b(?:how\s+(?:many|much)|count|number|any)\b.*\b(?:left|remain\w*|in\s+(?:my|"
+        r"the)\s+(?:\w+\s+)?bottle|still\s+have)\b|"
+        r"\b(?:pills?|tablets?|capsules?|doses?|medicines?)\b.{0,12}\b(?:left|remaining)\b|\b(?:run|"
+        r"running|ran)\s+(?:out|low)\b|"
+        r"\brefill\w*\b|\b(?:enough)\s+(?:\w+\s+)?(?:pills?|tablets?|medicine)\b|"
+        r"\bhow\s+many\s+(?:pills?|tablets?)\s+do\s+i\s+have\b|"
+        r"\b(?:باقي\w*|فاضل\w*|متبقي\w*|المتبقي\w*|تبقي\w*|الباقي\w*|فضل(?:ت|ي)?)\b|\b(?:هيخلص|هتخلص|"
+        r"بيخلص|قرب\s+يخلص|قربت\s+تخلص|خلص|خلصت)\b|"
+        r"\b(?:كم|كام)\s+(?:حبه|حبايه|قرص|برشامه|حبوب)\s+(?:في|عندي)\b",
+    ),
+    (
+        "taken_today",
+        r"\b(?:did|have|has)\s+i\b.{0,20}\b(?:take|taken|have|had)\b|\bwhat\s+(?:\w+\s+){0,2}(?:did|"
+        r"have)\s+i\s+(?:already\s+)?(?:take|taken)\b|"
+        r"\b(?:remember|forgot|forget|sure|know)\s+(?:if|whether)\b|\b(?:doses?|pills?|"
+        r"medicines?)\b.{0,12}\btaken\b|\btaken\s+today\b|"
+        r"^\s*(?:i\s+(?:just\s+|already\s+|have\s+)*(?:took|taken|had))\b|"
+        rf"\b{_AR_TOOK}\b",
+    ),
+    (
+        "next_dose",
+        r"\b(?:next|upcoming)\b.{0,20}\b(?:doses?|pills?|medic\w+|meds|tablets?|one|reminder)\b|"
+        r"\bwhen\b.*\b(?:take|due|doses?|pills?|medic\w+|meds)\b|"
+        r"\bwhat\s+times?\b|\bwhat's\s+next\b|\bschedules?\b|\btimetable\b|\bhow\s+(?:often|"
+        r"many\s+times)\b.*\bi\b|\b(?:dose|pill|medicine)\s+times?\b|"
+        rf"\b(?:امتي|متي)\b|\b(?:ميعاد|مواعيد|موعد|معاد|جدول)\w*\b|\b(?:الجايه?|القادمه?|التاليه?|"
+        rf"اللي\s+جايه?)\b|\bالساعه\s+كام\b|\b(?:ايه|دوا|جرعه|حاجه)\b.*\bبعد\s+(?:كده|كدا|شويه)\b|"
+        rf"\bكام\s+مره\b|\bكم\s+مره\b|"
+        rf"\bكل\s+قد\s+ايه\b.*{_AR_MEDS}",
+    ),
+    (
+        "my_medicines",
+        r"\bmy\s+(?:\w+\s+)?(?:medic\w+|meds|pills?|tablets?|drugs|prescriptions?|treatment|doses?)\b|"
+        r"\b(?:what|which)\b.*\b(?:do|am|should|must)\s+i\s+(?:\w+\s+)?(?:take|taking|on|have)\b|"
+        r"\bam\s+i\s+(?:\w+\s+)?(?:taking|on|prescribed)\b|"
+        r"\bdo\s+i\s+(?:\w+\s+)?(?:take|have\s+to\s+take|use)\b|\b(?:medic\w+|meds|pills?|"
+        r"drugs)\s+(?:that\s+)?i(?:'m|\s+am)?\s+(?:on|take|taking|use)\b|\bmy\s+(?:\w+\s+){1,3}(?:dose|"
+        r"dosage)\b|\bhow\s+many\s+(?:medic\w+|meds|drugs)\b.*\bi\b|"
+        r"\b(?:ادويتي|دوايا|دوايي|علاجي|حبوبي|جرعتي|جرعاتي|ادويه\s+بتاعتي)\b|\b(?:ال)?(?:ادويه|دوا|"
+        r"علاج)\s+(?:بتاعتي|بتاعي|بتوعي|الخاصه\s+بي|(?:ال)?(?:مت|م)سجله?(?:\s+عندي)?)\b|"
+        rf"\b(?:باخد|باخذ|بتناول|اتناول|اخد|اخذ)\b.*\b(?:ايه|انهي|اي)\b|\b(?:ايه|انهي|اي|ما|"
+        rf"ماهي)\b.*{_AR_MEDS}.*\b(?:باخد\w*|اخدها|اخذها|اتناولها|عندي)\b|"
+        r"\bكام\s+دوا\b|\bكم\s+دوا\b",
+    ),
+)
+_OWN_DATA_COMPILED = tuple((intent, re.compile(pattern)) for intent, pattern in _OWN_DATA)
+
+
+def own_data_intent(folded: str) -> str | None:
+    """missed / pills_left / taken_today / next_dose / my_medicines, or None."""
+    return next((intent for intent, pattern in _OWN_DATA_COMPILED if pattern.search(folded)), None)
+
+
+# What a question wants to know about a medicine.
+_MEDICINE_TOPICS = (
+    (
+        "effects",
+        r"\bside[\s-]?effects?\b|\badverse\b|\b(?:ال|ل|لل)?(?:اعراض\w*|اثار\w*|اضرار\w*|"
+        r"عرض\s+جانبي)\b(?:\s+(?:ال)?(?:جانبي\w*|دوا))?",
+    ),
+    (
+        "pregnancy",
+        r"\bpregnan\w*|\bbreast\s?-?feed\w*|\b(?:ال|لل|ل)?(?:حامل|حمل|رضاع\w*|مرضع\w*)\b|\b(?:برضع|بترضع|"
+        r"ارضع)\b",
+    ),
+    ("alcohol", r"\balcohol\w*|\b(?:wine|beer|whisky|vodka)\b|\b(?:ال)?(?:كحول\w*|خمر\w*|خمره|بيره|بيرا)\b"),
+    (
+        "food",
+        r"\b(?:food|meals?|eat|eating|breakfast|lunch|dinner|empty\s+stomach|snack)\b|"
+        r"\b(?:ال|لل|ب|بال)?(?:اكل|طعام|فطار|افطار|غدا|عشا|وجبه|وجبات)\b|\bعلي\s+(?:ال)?ريق\b|"
+        r"\bمعده\s+(?:فاضيه|فارغه)\b",
+    ),
+    (
+        "drink",
+        r"\b(?:coffee|tea|milk|juice|grapefruit|cola|soda|dairy|cheese|banana)\b|"
+        r"\b(?:ال)?(?:قهوه|شاي|لبن|عصير|جريب\s?فروت|نسكافيه|زبادي|موز)\b",
+    ),
+    (
+        "storage",
+        r"\b(?:stor(?:e|ed|ing|age)|fridge|refrigerat\w*)\b|\b(?:احفظ\w*|تخزين\w*|حفظ|يتحفظ|بيتحفظ|"
+        r"اخزن\w*|تلاجه|التلاجه|الثلاجه)\b",
+    ),
+    (
+        "uses",
+        r"\b(?:used?\s+(?:for|to)|uses|used|treats?|treating|helps?\s+(?:with|for)|purpose|indications?|"
+        r"benefits?|good\s+for|prescribed\s+for)\b|"
+        r"\bwhat\s+(?:does|do|is|are)\b.*\b(?:do|for)\b\s*\W*$|\bwhy\b.*\b(?:take|taking|prescribed|need|"
+        r"on)\b|"
+        r"\b(?:بيعمل|بتعمل|يعمل|بيعالج|يعالج|بيستخدم|يستخدم|استخدام\w*|بيستعمل|استعمال\w*|دواعي|فايده|"
+        r"فوايد|فايدته|فايدتها|بتاع\s+ايه|"
+        r"بيتاخد\s+ل\w*|لازمته|لازمتها)\b|\bليه\b.*\b(?:باخد|اخد)\w*|\bلماذا\b",
+    ),
+    (
+        "warnings",
+        r"\b(?:warnings?|precautions?|careful|dangers?|dangerous|risks?|risky|contraindicat\w*|"
+        r"know\s+about|avoid|safe|who\s+should\s?n[o']t)\b|"
+        r"\b(?:ال)?(?:تحذير\w*|احتياط\w*|خطر|خطير|خطوره|امان|امن|موانع|ممنوع\w*|اخد\s+بالي)\b",
+    ),
+    (
+        "dosage",
+        r"\b(?:dos(?:e|es|age|ing)|how\s+(?:much|many\s+mg)|strength)\b|\b(?:ال)?(?:جرعه|جرعات|جرعته|"
+        r"جرعتها)\b|\bكام\s+(?:مجم|ملي|جرام)\b",
+    ),
+)
+_MEDICINE_TOPICS_COMPILED = tuple((topic, re.compile(p)) for topic, p in _MEDICINE_TOPICS)
+_CAUSE = re.compile(
+    r"\b(?:caus\w+|makes?|making|gives?|leads?\s+to|side[\s-]effect|trigger\w*|raise|increase|affects?|"
+    r"because\s+of|from)\b|"
+    r"\b(?:بيسبب\w*|بتسبب\w*|يسبب\w*|تسبب\w*|بيعمل\w*|بتعمل\w*|يعمل\w*|بيزود|يزود|بيرفع|يرفع|بيخلي\w*|من|"
+    r"بسبب|بيدوخ|يدوخ|بيتخن|بينيم|يتخن|يخسس|بيخسس|بياثر|يوثر)\b"
+)
+_ALL_MINE = re.compile(
+    r"\bmy\s+(?:\w+\s+)?(?:medic\w+|meds|pills?|tablets?|drugs|treatment)\b|\b(?:ال)?(?:ادويتي|دوايا|"
+    r"دوايي|علاجي|حبوبي)\b|"
+    r"\bل(?:ادويتي|علاجي|دوايا)\b|\b(?:ال)?(?:ادويه|دوا|علاج)\s+(?:بتاعتي|بتاعي|بتوعي)\b"
+)
+_INTERACT = re.compile(
+    r"\binteract\w*|\btogether\b|\bcombin\w*|\bmix\w*|\b(?:تتفاعل|يتفاعل|بيتفاعل\w*|بتتعارض|بيتعارض\w*|"
+    r"تتعارض|تعارض|تفاعل\w*|مع\s+بعض\w*)\b"
+)
+_COMPARE = re.compile(
+    r"\b(?:better|difference|versus|vs|stronger|compare)\b|\b(?:احسن|افضل|الفرق|فرق|اقوي)\b"
+)
+_MAY_I = re.compile(
+    r"\b(?:can|could|may|should)\s+(?:i|we)\s+(?:safely\s+)?(?:take|use|have)\b|\b(?:ok|okay|"
+    r"safe)\s+(?:for\s+me\s+)?to\s+(?:take|use)\b|"
+    r"\b(?:ينفع|ممكن|اقدر|هل\s+يمكن\w*|يجوز|عادي)\b.*\b(?:اخد|اخذ|اتناول|تناول|استخدم)\b"
+)
+
+
+def medicine_topic(folded: str, symptoms: bool = False) -> str | None:
+    """uses, effects, cause, food, alcohol, pregnancy, storage, warnings, dosage, interact, may_i or "
+    "None."""
+    if symptoms and _CAUSE.search(folded):
+        return "cause"
+    topic = next((t for t, p in _MEDICINE_TOPICS_COMPILED if p.search(folded)), None)
+    if _INTERACT.search(folded) and topic in (None, "warnings"):
+        return "interact"
+    if topic is None and _COMPARE.search(folded):
+        return "compare"
+    if topic is None and _MAY_I.search(folded):
+        return "may_i"
+    return topic
+
+
+def mentions_all_mine(folded: str) -> bool:
+    """ "my medicines", "أدويتي": the question is about every medicine the user has."""
+    return _ALL_MINE.search(folded) is not None
