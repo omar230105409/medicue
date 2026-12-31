@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import threading
-from dataclasses import dataclass, field
 
 import config
 from drug_catalog import DrugCatalog
@@ -12,37 +11,28 @@ from errors import EmptyKnowledgeBaseError, InvalidQuestionError
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
 from llm_services import collection_count, get_llm, open_vector_store, translate_ollama_exception
+from rag_types import (
+    ANSWERED,
+    NOT_FOUND,
+    SAFETY_REFUSAL,
+    SECTION_MISSING,
+    UNSUPPORTED_DRUG,
+    RAGResponse,
+    Source,
+)
 from safety import check_safety
 
-ANSWERED = "answered"
-NOT_FOUND = "not_found"
-UNSUPPORTED_DRUG = "unsupported_drug"
-SECTION_MISSING = "section_missing"
-SAFETY_REFUSAL = "safety_refusal"
-
-
-@dataclass
-class Source:
-    drug: str
-    section: str
-    url: str
-    label_type: str = ""
-    relevance: float = 0.0
-
-    @property
-    def title(self) -> str:
-        return f"{self.drug.title()} - {self.section}"
-
-
-@dataclass
-class RAGResponse:
-    answer: str
-    status: str
-    sources: list[Source] = field(default_factory=list)
-    drugs: list[str] = field(default_factory=list)
-    notes: list[str] = field(default_factory=list)
-    retrieved: list[tuple[Document, float]] = field(default_factory=list)
-    preview: str | None = None
+__all__ = [
+    "ANSWERED",
+    "NOT_FOUND",
+    "SAFETY_REFUSAL",
+    "SECTION_MISSING",
+    "UNSUPPORTED_DRUG",
+    "RAGPipeline",
+    "RAGResponse",
+    "Source",
+    "validate_question",
+]
 
 
 def validate_question(question: str) -> str:

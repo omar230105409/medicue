@@ -280,7 +280,8 @@ def profile_answer(assistant, q):
             ans.answer = "**Demo patient record (fictional).**\n\n" + ans.answer
         return ans
     name, kind = req
-    meds = [m for m in assistant.patient.patient.medications if normalize(m.name) == name]
+    wanted = pdb.plain_name(name)
+    meds = [m for m in assistant.patient.patient.medications if m.key == wanted]
 
     def result(msg, status=pdb.ANSWERED):
         return AssistantResponse(msg, PATIENT, status, used_patient_db=True, steps=["patient_db"])
@@ -425,7 +426,7 @@ def local_sections(pipeline, name, topic):
     import config
 
     allowed = acceptable(name)
-    groups = defaultdict(list)
+    groups = defaultdict(dict)
     titles = {**config.RX_SECTIONS, **config.OTC_SECTIONS}
     for key, info in pipeline.catalog.drugs.items():
         if (
@@ -448,6 +449,7 @@ def local_sections(pipeline, name, topic):
                 or not valid_generic(generic)
                 or fld not in TOPICS[topic]
                 or not _valid_id(sid)
+                or sid in config.EXCLUDED_LABELS
                 or typ not in ("Rx", "OTC")
                 or meta.get("source") != config.DAILYMED_SETID_URL.format(set_id=sid)
             ):
@@ -457,11 +459,14 @@ def local_sections(pipeline, name, topic):
             )
             idx = meta.get("chunk_index")
             if doc.startswith(prefix) and type(idx) is int and idx >= 0:
-                groups[(generic, sid, typ, key)].append((fld, idx, doc[len(prefix) :]))
+                # The same label can be stored under two names ("atorvastatin", "atorvastatin
+                # calcium"): keep one copy per name and use one of them, never a mix.
+                groups[(generic, sid, typ)].setdefault(key, []).append((fld, idx, doc[len(prefix) :]))
     # Do not combine distinct product labels. Only a unique matching label.
     if len(groups) != 1:
         return None
-    (generic, sid, typ, key), records = next(iter(groups.items()))
+    (generic, sid, typ), copies = next(iter(groups.items()))
+    records = max(copies.values(), key=len)
     byfield = defaultdict(dict)
     for fld, idx, doc in records:
         if idx in byfield[fld] and byfield[fld][idx] != doc:
@@ -485,7 +490,7 @@ def local_sections(pipeline, name, topic):
 
 def render_local(local, name, topic):
     import config
-    from rag_pipeline import ANSWERED, RAGResponse, Source
+    from rag_types import ANSWERED, RAGResponse, Source
 
     generic, sid, typ, sections = local
     url = config.DAILYMED_SETID_URL.format(set_id=sid)
@@ -516,7 +521,7 @@ def render_local(local, name, topic):
 
 def local_link(local, name):
     import config
-    from rag_pipeline import NOT_FOUND, RAGResponse, Source
+    from rag_types import NOT_FOUND, RAGResponse, Source
 
     generic, sid, typ, sections = local
     url = config.DAILYMED_SETID_URL.format(set_id=sid)
@@ -530,10 +535,16 @@ def local_link(local, name):
     )
 
 
-def fetch_label(pipeline, name):
-    from ingest_drugs import OpenFDAClient, select_best_label
+def _swallowed(labels):
+    """MediCue holds tablets and capsules: prefer labels of products that are swallowed over
+    injections, eye drops or creams with the same ingredient (their uses and warnings differ)."""
+    return [x for x in labels if x.get("openfda", {}).get("route") == ["ORAL"]] or labels
 
-    client = OpenFDAClient()
+
+def fetch_label(pipeline, name, client=None):
+    from openfda import OpenFDAClient, select_best_label
+
+    client = client or OpenFDAClient()
     cache = getattr(pipeline, "_smart_label_cache", None)
     if cache is None:
         cache = pipeline._smart_label_cache = {}
@@ -547,7 +558,7 @@ def fetch_label(pipeline, name):
         candidates = _exact_labels(data, candidate)
         if not candidates and candidate != name:
             candidates = _exact_labels(client.fetch_candidates(candidate), candidate)
-        label = select_best_label(candidates, candidate)
+        label = select_best_label(_swallowed(candidates), candidate)
         if label is not None:
             result = (candidate, label)
             cache[name] = (time.monotonic(), result)
@@ -557,7 +568,7 @@ def fetch_label(pipeline, name):
     forms = {g for g in acceptable(name) - {name} if _exact_labels(data, g)}
     if len(forms) == 1:
         candidate = next(iter(forms))
-        label = select_best_label(_exact_labels(data, candidate), candidate)
+        label = select_best_label(_swallowed(_exact_labels(data, candidate)), candidate)
         if label is not None:
             result = candidate, label
             cache[name] = (time.monotonic(), result)
@@ -584,7 +595,7 @@ def fetch_label(pipeline, name):
     if len(identities) != 1 or len(data) >= config.OPENFDA_CANDIDATE_LIMIT:
         return None
     generic = next(iter(identities))
-    label = select_best_label(matches, generic)
+    label = select_best_label(_swallowed(matches), generic)
     if label is None:
         return None
     result = generic, label
@@ -618,7 +629,7 @@ def cache_label(pipeline, generic, label):
 
 def render_live(pipeline, name, topic, generic, label):
     import config
-    from rag_pipeline import ANSWERED, NOT_FOUND, RAGResponse, Source
+    from rag_types import ANSWERED, NOT_FOUND, RAGResponse, Source
 
     meta = label["openfda"]
     product = ", ".join(meta.get("brand_name", [])[:3]) or generic
@@ -745,7 +756,8 @@ def model_parse(pipeline, question):
 
 
 def general_answer(pipeline, question, restrict_to=None, allow_dynamic=True):
-    from rag_pipeline import NOT_FOUND, SAFETY_REFUSAL, UNSUPPORTED_DRUG, RAGResponse
+    import config
+    from rag_types import NOT_FOUND, SAFETY_REFUSAL, UNSUPPORTED_DRUG, RAGResponse
     from safety import check_safety
 
     safety = check_safety(question)
@@ -775,6 +787,11 @@ def general_answer(pipeline, question, restrict_to=None, allow_dynamic=True):
     name, topic = req
     if restrict_to is not None and name not in {normalize(x) for x in restrict_to}:
         return RAGResponse("The requested drug is outside the allowed lookup.", NOT_FOUND)
+    if name in config.NO_LABEL_DRUGS:
+        return RAGResponse(
+            f"I have no reliable label for {name}, so I won't guess. Please ask your pharmacist.",
+            UNSUPPORTED_DRUG,
+        )
     local = None
     with contextlib.suppress(Exception):
         local = local_sections(pipeline, name, topic)

@@ -93,6 +93,21 @@ OPENFDA_REQUEST_DELAY = 0.3
 
 DAILYMED_SETID_URL = "https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid={set_id}"
 
+# Stored labels that must never be used for an answer (checked against OpenFDA, December 2026).
+# "melatonin" is GUNA-VIRUS, a product with 12 ingredients. The others are injections, eye drops or
+# a skin solution: their uses, doses and side effects are not those of the tablets.
+EXCLUDED_LABELS = {
+    "53e741c4-8897-71f3-e063-6394a90a751d",  # melatonin: multi-ingredient product
+    "1c8fef8f-2ff5-4bea-bccb-90c2c8544c21",  # acetaminophen: injection
+    "573770f6-b76e-f6ba-e063-6294a90aa54d",  # cetirizine: injection
+    "0230000a-7549-4547-bd73-4dd57fae9c6b",  # ciprofloxacin: eye drops
+    "31b56330-6870-48b7-a8c4-0639e0766b25",  # diclofenac: skin solution
+    "7ecaa5af-d186-4380-b105-e7e528f75cc7",  # furosemide: injection
+}
+
+# Sold as a food supplement: there is no single-ingredient US drug label to answer from.
+NO_LABEL_DRUGS = {"melatonin"}
+
 
 # ==================== Drug Knowledge Base ====================
 
@@ -136,7 +151,6 @@ DRUGS = [
     "rosuvastatin",
     "gabapentin",
     "pregabalin",
-    "melatonin",
     "vitamin d",
     "folic acid",
 ]
@@ -265,6 +279,7 @@ DRUG_CLASS_TERMS = {
 # ==================== Unsupported Drug Recognition ====================
 
 UNSUPPORTED_DRUG_LEXICON = {
+    "melatonin",
     "simvastatin",
     "rosuvastatin",
     "pravastatin",
