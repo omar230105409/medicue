@@ -67,6 +67,8 @@ class OnnxCounter:
             # bills memory by the minute, so give it back: a photo takes a few tenths of a second longer.
             options = onnxruntime.SessionOptions()
             options.enable_cpu_mem_arena = False
+            # One thread per core of a big shared host only costs memory: a photo has 4 small pictures.
+            options.intra_op_num_threads = 2
             session = onnxruntime.InferenceSession(
                 str(model_path), options, providers=["CPUExecutionProvider"]
             )
