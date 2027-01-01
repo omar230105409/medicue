@@ -10,8 +10,8 @@ Two programs run on **Railway**, and the database stays on **Supabase**:
 Both are built from the same `Dockerfile`; only their start command is different. Railway needs **no bank card**. If you
 have one, Heroku is the other way (section 12).
 
-> **Online on Railway since 31 December 2026.** Its trial ends **30 January 2027 at the latest**, and at
-> today's use the free $5 end about **24 January** (section 1). Section 13 says what was tested.
+> **Online on Railway since 31 December 2026.** Its trial ends **30 January 2027 at the latest**. With the
+> camera in use all the time, the free $5 end about **22 January** (section 1). Section 13 says what was tested.
 > Prices and pages were read on 31 December 2026 and can change.
 
 Words in `<...>` are for you to replace, without the `<` and `>`.
@@ -32,7 +32,7 @@ deploy, so be ready to continue on the same day. That leaves time to fix problem
 days. Railway allows [one account for each person](https://docs.railway.com/access/accounts), so a second trial is not a
 plan B.
 
-**Are $5 enough for a month? Not quite: for about 24 days.** Railway takes
+**Are $5 enough for a month? Yes without the camera, about three weeks with it.** Railway takes
 [$10 a month for 1 GB of memory and $20 for one processor](https://docs.railway.com/pricing/plans), by the minute:
 
 | Both programs, running all month | Memory `web` + `worker` | A month |
@@ -41,11 +41,17 @@ plan B.
 | One bottle calls every minute | 95 + 69 MB | $1.65 |
 | The same, after both have read photos and the chat was used | 149 + 117 MB | $2.67 |
 
-Measured in Linux on a laptop with a local database, one to two minutes each. **On Railway they use more:** 304 +
-323 MB, steady for hours after a photo was read and the chat was used (1 January 2027). That is about $0.21 a day or $6.40 a
-month, so $5 last about 24 days. The image now starts fewer helper threads, which saved about 12 % on the laptop; the saving
-on Railway isn't measured yet. Look at the real number every week: `railway usage`, or the Usage page in the browser. If it
-runs out before you are done, somebody must choose a paid plan. Building is free. Supabase stays on its free plan: $0.
+Measured in Linux on a laptop with a local database, one to two minutes each. **On Railway they use more**, because it also
+counts the files a program has read. The camera's libraries are big, and they count until the program starts again:
+
+| On Railway, 1 January 2027 | `web` + `worker` | A day | $5 last |
+|---|---|---|---|
+| Pages and chat only, steady for 20 minutes | 187 + 148 MB | about $0.12 | over 40 days (the trial ends after 30) |
+| After the Camera test page was opened and a photo was read | 353 + 308 MB | about $0.22 | about 22 days |
+
+**So start both programs again after a day of camera tests**, then they are small again. Nothing is lost, and it takes about a
+minute: `railway restart --service web --yes` and `railway restart --service worker --yes`. Look at the real number every
+week: `railway usage`, or the Usage page in the browser. If it runs out before you are done, somebody must choose a paid plan. Building is free. Supabase stays on its free plan: $0.
 
 ## 2. Before you start
 
@@ -239,7 +245,7 @@ remove a demo that has photos, because the photos would stay online for ever.
 |---|---|
 | **The $5 are used up:** [everything stops](https://docs.railway.com/pricing/free-plan) until the next month (Free) or for good (Trial) | Look at `railway usage` once a week and on the day before the discussion |
 | **The 30 days are over:** the services stop, also with money left | Choose **Free** on the [Plans page](https://railway.com/workspace/plans), then **Redeploy** both services. Check that the address is still the same. If not, the app and the bottle need the new one |
-| **Memory:** 1 GB (Trial) or [0.5 GB (Free)](https://docs.railway.com/pricing/plans) for each program | Enough. On Railway we measured 304 MB for `web` and 323 MB for `worker` (1 January 2027), and up to 353 MB for `web` on the first evening |
+| **Memory:** 1 GB (Trial) or [0.5 GB (Free)](https://docs.railway.com/pricing/plans) for each program | Enough. The highest steady values on Railway were 353 MB for `web` and 323 MB for `worker` (1 January 2027) |
 | **Sleeping, only on the Free plan:** after [5 to 10 minutes without sending anything](https://docs.railway.com/deployments/serverless). The next request wakes it; that first one can be slow or fail | `worker` never sleeps, it asks the database every 5 seconds. `web` stays awake while a bottle is on, because it answers it every minute. With no bottle and no phone it can sleep, and that saves money. So **open the app 10 minutes before you show it** |
 | Free plan: [1 project, 3 services](https://docs.railway.com/pricing/free-plan), no choice of region | We have 1 project and 2 services. The server may move farther from the database and get slower |
 | A crashed program is started again [at most 10 times](https://docs.railway.com/deployments/restart-policy) | Read the log, fix the reason, then **Restart** in the three-dot menu of the deployment |
