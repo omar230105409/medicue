@@ -10,7 +10,8 @@ Two programs run on **Railway**, and the database stays on **Supabase**:
 Both are built from the same `Dockerfile`; only their start command is different. Railway needs **no bank card**. If you
 have one, Heroku is the other way (section 12).
 
-> **Online on Railway since 31 December 2026.** Its trial ends about **30 January 2027**. Section 13 says what was tested.
+> **Online on Railway since 31 December 2026.** Its trial ends **30 January 2027 at the latest**, and at
+> today's use the free $5 end about **24 January** (section 1). Section 13 says what was tested.
 > Prices and pages were read on 31 December 2026 and can change.
 
 Words in `<...>` are for you to replace, without the `<` and `>`.
@@ -31,7 +32,7 @@ deploy, so be ready to continue on the same day. That leaves time to fix problem
 days. Railway allows [one account for each person](https://docs.railway.com/access/accounts), so a second trial is not a
 plan B.
 
-**Are $5 enough for a month? By our measurement yes.** Railway takes
+**Are $5 enough for a month? Not quite: for about 24 days.** Railway takes
 [$10 a month for 1 GB of memory and $20 for one processor](https://docs.railway.com/pricing/plans), by the minute:
 
 | Both programs, running all month | Memory `web` + `worker` | A month |
@@ -40,9 +41,11 @@ plan B.
 | One bottle calls every minute | 95 + 69 MB | $1.65 |
 | The same, after both have read photos and the chat was used | 149 + 117 MB | $2.67 |
 
-Measured in Linux on a laptop with a local database, one to two minutes each. **On Railway they used more on the first day:**
-192 + 151 MB, also after reading a photo, which is about $3.40 a month for the memory. Data traffic isn't in it (probably a
-few cents). Look at the real number after two days: `railway usage`, or the Usage page in the browser. Building is free. Supabase stays on its free plan: $0.
+Measured in Linux on a laptop with a local database, one to two minutes each. **On Railway they use more:** 304 +
+323 MB, steady for hours after a photo was read and the chat was used (1 January 2027). That is about $0.21 a day or $6.40 a
+month, so $5 last about 24 days. The image now starts fewer helper threads, which saved about 12 % on the laptop; the saving
+on Railway isn't measured yet. Look at the real number every week: `railway usage`, or the Usage page in the browser. If it
+runs out before you are done, somebody must choose a paid plan. Building is free. Supabase stays on its free plan: $0.
 
 ## 2. Before you start
 
@@ -188,10 +191,13 @@ can also deploy by itself after each push, but then the owner of the repository 
    flutter build apk --release --dart-define=API_BASE_URL=https://<address>/api/v1
    ```
 
-6. **Bottle:** in `settings.h` of **both** boards change only `SERVER` to `https://<address>` (no `:8000`, no `/` at the
-   end), and upload both. The serial and the secret stay the same if the bottle was already in the Supabase database.
-   **Test this early, the boards have never been tried with `https://`.** Look for:
-   - Serial Monitor of the main board: no "Can't reach the server".
+6. **Bottle:** upload the newest code from `firmware/`. Older code can't use the online server with the newest ESP32 package.
+   In `settings.h` of **both** boards change only `SERVER` to `https://<address>` (no `:8000`, no `/` at the end). The serial
+   and the secret stay the same if the bottle was already in the Supabase database. Secret lost? See step 3 in
+   `firmware/START_HERE.md`.
+   **Test this early, the boards have never been tried with `https://`.** The list "Test with the online server" in
+   `firmware/START_HERE.md` takes 15 minutes and says what to do if it fails. After it:
+   - Serial Monitor of the main board: "Server OK", and no "Can't reach the server".
    - The app shows the bottle as online, and a dose taken from the bottle appears.
    - A test photo (hold BOOT for 3 seconds) arrives on the Camera test page.
    - Both boards still work after an hour, and the buttons and the buzzer don't get stuck while data is sent.
@@ -203,10 +209,10 @@ can also deploy by itself after each push, but then the owner of the repository 
 but it turns a login or a message of the bottle into a different request, which fails, and the first request already
 sent its password in the open.
 
-What we know about the bottle and `https://` from reading the code: the ESP32 library accepts an `https://` address, but
-then it **doesn't check who the server is** (our code gives it no certificate). The data is encrypted, but somebody who
-controls the Wi-Fi could pretend to be our server. It also doesn't follow a redirect, so the address must be exactly
-right. Good enough for a demo, not for real patients.
+What we know about the bottle and `https://` from reading the code: our code tells the ESP32 library **not to check who the
+server is**, so a new certificate on Railway can't stop the bottle. The data is encrypted, but somebody who controls the
+Wi-Fi could pretend to be our server. It also doesn't follow a redirect, so the address must be exactly right. Good enough
+for a demo, not for real patients.
 
 **Invented data for the demo.** Run it on the server, because it has the right settings there. The first time,
 [`railway ssh`](https://docs.railway.com/cli/ssh) asks to register an SSH key (if you have none: `ssh-keygen -t ed25519`).
@@ -233,7 +239,7 @@ remove a demo that has photos, because the photos would stay online for ever.
 |---|---|
 | **The $5 are used up:** [everything stops](https://docs.railway.com/pricing/free-plan) until the next month (Free) or for good (Trial) | Look at `railway usage` once a week and on the day before the discussion |
 | **The 30 days are over:** the services stop, also with money left | Choose **Free** on the [Plans page](https://railway.com/workspace/plans), then **Redeploy** both services. Check that the address is still the same. If not, the app and the bottle need the new one |
-| **Memory:** 1 GB (Trial) or [0.5 GB (Free)](https://docs.railway.com/pricing/plans) for each program | Enough. The highest values we ever measured are 254 MB for `web` and 224 MB for `worker`, before we made them smaller |
+| **Memory:** 1 GB (Trial) or [0.5 GB (Free)](https://docs.railway.com/pricing/plans) for each program | Enough. On Railway we measured 304 MB for `web` and 323 MB for `worker` (1 January 2027), and up to 353 MB for `web` on the first evening |
 | **Sleeping, only on the Free plan:** after [5 to 10 minutes without sending anything](https://docs.railway.com/deployments/serverless). The next request wakes it; that first one can be slow or fail | `worker` never sleeps, it asks the database every 5 seconds. `web` stays awake while a bottle is on, because it answers it every minute. With no bottle and no phone it can sleep, and that saves money. So **open the app 10 minutes before you show it** |
 | Free plan: [1 project, 3 services](https://docs.railway.com/pricing/free-plan), no choice of region | We have 1 project and 2 services. The server may move farther from the database and get slower |
 | A crashed program is started again [at most 10 times](https://docs.railway.com/deployments/restart-policy) | Read the log, fix the reason, then **Restart** in the three-dot menu of the deployment |
@@ -299,8 +305,18 @@ every phone before the discussion.
 
 - Always do both services. The database is **not** changed back: the older version still starts, but a part that needs an old
   table can fail. Do the checks of section 5 again.
-- Only if data was damaged: restore the copy from section 2 with `pg_restore`. Everything that was added since is then
-  lost. Ask someone before you do this.
+- Only if data was damaged: restore the copy from section 2. **This deletes all tables and puts the old ones back**, so
+  everything that was added since is lost. Ask someone before you do this, make a fresh copy first, and stop both programs
+  (`railway down --service web`, `railway down --service worker`). Then, with PostgreSQL 18 on the laptop:
+
+  ```powershell
+  pg_restore --clean --if-exists --no-owner --dbname="<database-address>" medicue-backup.dump
+  ```
+
+  Errors about `schema public` and about `supabase_admin` are normal. Any other error is not: read it before you go on.
+  Send both programs again afterwards. Tried on 1 January 2027 with a copy of the real database, on a local PostgreSQL 16.16,
+  into an empty and into a damaged database: all 19 tables, their rows, links and row security came back. Not tried on
+  Supabase itself. A local PostgreSQL that is too old (16.6) refuses the copy **after** deleting the tables.
 
 ## 10. If the internet drops or the server sleeps
 
@@ -430,4 +446,4 @@ Good to know:
 - **Tested on one Android phone over Wi-Fi with the online server:** login as the demo patient, the main pages, the chat, a test
   notification, the camera test page and marking the slots.
 - **Not tested:** the real boards with `https://`, real photos of the printed drawer, emails and Google sign-in online, a
-  phone on mobile data, restoring a database copy, and Heroku.
+  phone on mobile data, restoring a database copy on Supabase itself (locally it works, section 9), and Heroku.
