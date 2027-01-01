@@ -19,6 +19,7 @@
 */
 
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <LittleFS.h>
 #include <Arduino_JSON.h>
@@ -34,12 +35,13 @@ const int LED_PINS[4] = {33, 25, 26, 27};   // slot 1, 2, 3, 4
 #define CONFIRM_BUTTON 19
 #define SNOOZE_BUTTON 18
 
-#define FIRMWARE_VERSION "1.0.0"
+#define FIRMWARE_VERSION "1.1.0"   // 1.1.0: works with the online server (https)
 #define API "/api/v1/device-api"
 
 const int BEEP_SECONDS = 60;         // how long one reminder beeps
 const int RINGING_CHECK_MS = 3000;   // while it beeps, ask the server this often: "Taken" in the app stops it
 const int DUE_CHECK_MS = 10000;      // while only the LED is on
+const int FAILED_CHECK_MS = 20000;   // the last try failed. One try can take up to about 20 seconds (usually much less), and the LEDs wait for it
 const int RECHECK_SECONDS = 240;     // after CONFIRM: still not recorded by the server? remind again
 
 struct Dose {
@@ -53,6 +55,7 @@ struct Dose {
   time_t lastReminder;
   bool ignoredSent;
   bool snoozed;          // SNOOZE was pressed: quiet until the next reminder
+  time_t appSnooze;      // snoozed in the app until this time, 0 = not
 };
 
 struct Button {
@@ -244,27 +247,94 @@ void loadEvents() {
 
 // ------------------------------------------------------------------ server
 
+// SERVER without a "/" at the end: "https://host/" would ask for "//api/..." and the answer is 404
+String serverAddress() {
+  String address = SERVER;
+  while (address.endsWith("/")) address.remove(address.length() - 1);
+  return address;
+}
+
+bool onlineServer() { return String(SERVER).startsWith("https://"); }
+
+// the usual mistakes in settings.h, shown once at the start
+void checkSettings() {
+  String address = serverAddress();
+  int nameAt = address.indexOf("://") + 3;
+  if (address.indexOf("YOUR_") >= 0) {
+    Serial.println("PROBLEM: SERVER in settings.h is still the example. Write the real address there");
+  } else if (!address.startsWith("https://") && !address.startsWith("http://")) {
+    Serial.println("PROBLEM: SERVER in settings.h must start with https:// (online server) or http:// (laptop), in small letters");
+  } else if (address.indexOf('/', nameAt) >= 0 || address.indexOf(' ') >= 0) {
+    Serial.println("PROBLEM: SERVER in settings.h must end after the name: no /api/v1, no /docs, no spaces");
+  } else if (onlineServer() && address.indexOf(':', nameAt) >= 0) {
+    Serial.println("PROBLEM: SERVER in settings.h: the online server has no :8000 at the end");
+  }
+  Serial.printf("Server: %s (%s)\n", address.c_str(), onlineServer() ? "online, https" : "laptop, http");
+}
+
+// setInsecure: the data is encrypted, but we don't check WHO the server is. Without this line the newest ESP32 library
+// (4.0.0) refuses every https:// address. Good enough for the demo, not for real patients: see START_HERE.md.
+void prepare(WiFiClientSecure& tls) {
+  tls.setInsecure();
+  tls.setHandshakeTimeout(10);             // seconds. Without this it can wait 2 minutes
+}
+
+// says in simple words why a request failed. status < 0 = no answer at all
+void explainProblem(int status, WiFiClientSecure& tls, uint32_t ms, const String& answer) {
+  if (status < 0) {
+    Serial.printf("Can't reach the server %s (%s, after %lu ms). ", serverAddress().c_str(),
+                  HTTPClient::errorToString(status).c_str(), (unsigned long)ms);
+    if (!onlineServer()) {
+      Serial.println("Is it running with --host 0.0.0.0? Is the laptop's address right?");
+      return;
+    }
+    char why[100] = "";
+    int error = tls.lastError(why, sizeof(why));
+    if (status != HTTPC_ERROR_CONNECTION_REFUSED) Serial.println("It connected, but the answer did not come. Trying again");
+    // one text for both: with package 3.3.12 a name that does not exist gives -1 too, the same as no internet
+    else if (error == 0 || error == -1) Serial.println("No connection: check the name in SERVER for typing mistakes, and that this Wi-Fi has internet");
+    else Serial.printf("https problem %d %s, free memory %u\n", error, why, (unsigned)ESP.getFreeHeap());
+  } else if (status == 401) {
+    Serial.println("The server refused the bottle: check BOTTLE_SERIAL and BOTTLE_SECRET in settings.h. "
+                   "The laptop and the online server can have different secrets");
+  } else if (status >= 300 && status < 400) {
+    Serial.printf("The server sent us to another address (answer %d). The online server needs https://, not http://\n", status);
+  } else if (status == 404) {
+    Serial.println("Nothing at this address (answer 404). Check the name in SERVER in settings.h");
+  } else {
+    Serial.printf("Server answer %d: %s\n", status, answer.substring(0, 300).c_str());
+    if (status >= 502) Serial.println("The server is starting or has a problem. Trying again");
+  }
+}
+
 // returns the HTTP status, or a negative number when the server can't be reached
 int request(const char* method, const String& path, const String& body, String& answer) {
   if (WiFi.status() != WL_CONNECTED) return -1;
+  static bool serverOk = false;
+  WiFiClient plain;                        // for http://, the laptop
+  WiFiClientSecure tls;                    // for https://, the online server
+  prepare(tls);
   HTTPClient http;
   http.setConnectTimeout(4000);
   http.setTimeout(6000);
-  if (!http.begin(String(SERVER) + API + path)) return -1;
+  http.setReuse(false);                    // the server closes the connection after its answer
+  if (!http.begin(onlineServer() ? tls : plain, serverAddress() + API + path)) {
+    checkSettings();                       // no http:// or https:// in front
+    return -1;
+  }
   http.addHeader("X-Device-Serial", BOTTLE_SERIAL);
   http.addHeader("X-Device-Secret", BOTTLE_SECRET);
   if (body.length()) http.addHeader("Content-Type", "application/json");
+  uint32_t started = millis();
   int status = http.sendRequest(method, body);
-  answer = status > 0 ? http.getString() : String("");
+  // 204 = "done, no text". Waiting for the text would hold loop() until the server hangs up (up to a minute)
+  answer = status > 0 && status != 204 ? http.getString() : String("");
+  uint32_t ms = millis() - started;
   http.end();
-  if (status < 0) {
-    Serial.printf("Can't reach the server %s (%s). Is it running with --host 0.0.0.0?\n", SERVER,
-                  HTTPClient::errorToString(status).c_str());
-  } else if (status == 401) {
-    Serial.println("The server refused the bottle: check BOTTLE_SERIAL and BOTTLE_SECRET in settings.h");
-  } else if (status >= 300) {
-    Serial.printf("Server answer %d on %s: %s\n", status, path.c_str(), answer.c_str());
-  }
+  bool ok = status >= 200 && status < 300;
+  if (!ok) explainProblem(status, tls, ms, answer);
+  else if (!serverOk) Serial.printf("Server OK, it answered in %lu ms\n", (unsigned long)ms);
+  serverOk = ok;
   return status;
 }
 
@@ -294,6 +364,7 @@ bool sendEvents() {
     saveEvents();
     lastEventSent = time(nullptr);
     Serial.printf("Sent %d events to the server\n", (int)count);
+    if (answer.indexOf("\"reason\"") >= 0) Serial.printf("NOTE: the server did not take all of them: %s\n", answer.c_str());
   }
   return true;
 }
@@ -359,6 +430,16 @@ bool downloadSchedule() {
       d.reminders = 0;
       d.lastReminder = 0;
       d.ignoredSent = false;
+    }
+    // snoozed in the app: stop the beep, and remind again at the time the app says (the LED stays on)
+    time_t until = JSON.typeof(list[i]["snoozed_until"]) == "string" ? parseTime((const char*)list[i]["snoozed_until"]) : 0;
+    if (until != d.appSnooze) {
+      d.appSnooze = until;
+      if (until > now) {
+        d.snoozed = true;
+        d.lastReminder = until - snoozeMinutes * 60;
+        Serial.printf("Slot %d: snoozed in the app until %s\n", d.slot, localTime(until).c_str());
+      }
     }
     fresh.push_back(d);
   }
@@ -436,7 +517,7 @@ bool isDue(const Dose& d, time_t now) { return d.at <= now && now < d.windowEnd 
 
 void pillTaken() {
   if (!timeKnown()) {
-    Serial.println("CONFIRM pressed, but the time is not known yet (no Wi-Fi since power-on). Not recorded");
+    Serial.println("CONFIRM pressed, but the time is not known yet (no internet and no server since power-on). Not recorded");
     return;
   }
   time_t now = time(nullptr);
@@ -478,7 +559,7 @@ void remind() {
     for (auto& d : doses) {
       if (!isDue(d, now)) continue;
       if (d.slot >= 1 && d.slot <= 4) led[d.slot - 1] = true;
-      bool next = d.reminders == 0 || now - d.lastReminder >= snoozeMinutes * 60;
+      bool next = d.reminders == 0 ? now >= d.appSnooze : now - d.lastReminder >= snoozeMinutes * 60;
       if (next && d.reminders <= maxSnoozes) {          // the first time, then maxSnoozes more
         d.reminders++;
         d.lastReminder = now;
@@ -509,6 +590,7 @@ void setup() {
   Serial.begin(115200);
   delay(500);
   Serial.println("\n\nMediCue bottle " FIRMWARE_VERSION);
+  checkSettings();
 
   if (!LittleFS.begin(true)) Serial.println("PROBLEM: the ESP32 memory for files did not open");
   loadSchedule();
@@ -524,7 +606,7 @@ void setup() {
 }
 
 void loop() {
-  static bool wasOnline = false;
+  static bool wasOnline = false, clockShown = false, reached = true;
   static uint32_t nextSchedule = 0, lastSchedule = 0, nextHeartbeat = 0, nextEvents = 0, nextWifiNote = 15000;
   uint32_t ms = millis();
 
@@ -544,9 +626,14 @@ void loop() {
     WiFi.reconnect();
   }
 
+  if (!clockShown && timeKnown()) {
+    clockShown = true;
+    Serial.printf("The clock is set: %s\n", localTime(time(nullptr)).c_str());
+  }
+
   if (shortPress) {
     pillTaken();
-    shortPress = false;
+    shortPress = false;              // only now: a second press while we send is an impatient one, not a new opening
     nextSchedule = millis() + 10000;
   }
   if (snoozePress) {
@@ -568,9 +655,10 @@ void loop() {
       sendEvents();
     }
     // Taken or skipped in the app: the server drops the dose, so the next download stops the alarm
-    bool checkAlarm = anyDue() && millis() - lastSchedule >= (uint32_t)(beeping ? RINGING_CHECK_MS : DUE_CHECK_MS);
+    int wait = !reached ? FAILED_CHECK_MS : beeping ? RINGING_CHECK_MS : DUE_CHECK_MS;
+    bool checkAlarm = anyDue() && millis() - lastSchedule >= (uint32_t)wait;
     if (checkAlarm || (int32_t)(ms - nextSchedule) >= 0) {
-      downloadSchedule();
+      reached = downloadSchedule();
       lastSchedule = millis();
       nextSchedule = millis() + ((int32_t)(fastRefreshUntil - millis()) > 0 ? 10000 : 60000);
     }
