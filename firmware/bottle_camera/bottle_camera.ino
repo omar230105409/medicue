@@ -13,6 +13,7 @@
 */
 
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <time.h>
 #include <sys/time.h>
@@ -170,24 +171,92 @@ void flash(int times) {
 
 // ------------------------------------------------------------------ server
 
+// SERVER without a "/" at the end: "https://host/" would ask for "//api/..." and the answer is 404
+String serverAddress() {
+  String address = SERVER;
+  while (address.endsWith("/")) address.remove(address.length() - 1);
+  return address;
+}
+
+bool onlineServer() { return String(SERVER).startsWith("https://"); }
+
+// the usual mistakes in settings.h, shown once at the start
+void checkSettings() {
+  String address = serverAddress();
+  int nameAt = address.indexOf("://") + 3;
+  if (address.indexOf("YOUR_") >= 0) {
+    Serial.println("PROBLEM: SERVER in settings.h is still the example. Write the real address there");
+  } else if (!address.startsWith("https://") && !address.startsWith("http://")) {
+    Serial.println("PROBLEM: SERVER in settings.h must start with https:// (online server) or http:// (laptop), in small letters");
+  } else if (address.indexOf('/', nameAt) >= 0 || address.indexOf(' ') >= 0) {
+    Serial.println("PROBLEM: SERVER in settings.h must end after the name: no /api/v1, no /docs, no spaces");
+  } else if (onlineServer() && address.indexOf(':', nameAt) >= 0) {
+    Serial.println("PROBLEM: SERVER in settings.h: the online server has no :8000 at the end");
+  }
+  Serial.printf("Server: %s (%s)\n", address.c_str(), onlineServer() ? "online, https" : "laptop, http");
+}
+
+// setInsecure: the data is encrypted, but we don't check WHO the server is. Without this line the newest ESP32 library
+// (4.0.0) refuses every https:// address. Good enough for the demo, not for real patients: see START_HERE.md.
+void prepare(WiFiClientSecure& tls) {
+  tls.setInsecure();
+  tls.setHandshakeTimeout(10);             // seconds. Without this it can wait 2 minutes
+}
+
+// says in simple words why a request failed. status < 0 = no answer at all
+void explainProblem(int status, WiFiClientSecure& tls, uint32_t ms, const String& answer) {
+  if (status < 0) {
+    Serial.printf("Can't reach the server %s (%s, after %lu ms). ", serverAddress().c_str(),
+                  HTTPClient::errorToString(status).c_str(), (unsigned long)ms);
+    if (!onlineServer()) {
+      Serial.println("Is it running with --host 0.0.0.0? Is the laptop's address right?");
+      return;
+    }
+    char why[100] = "";
+    int error = tls.lastError(why, sizeof(why));
+    if (status != HTTPC_ERROR_CONNECTION_REFUSED) Serial.println("It connected, but the answer did not come. Trying again");
+    // one text for both: with package 3.3.12 a name that does not exist gives -1 too, the same as no internet
+    else if (error == 0 || error == -1) Serial.println("No connection: check the name in SERVER for typing mistakes, and that this Wi-Fi has internet");
+    else Serial.printf("https problem %d %s, free memory %u\n", error, why, (unsigned)ESP.getFreeHeap());
+  } else if (status == 401) {
+    Serial.println("The server refused the bottle: check BOTTLE_SERIAL and BOTTLE_SECRET in settings.h. "
+                   "The laptop and the online server can have different secrets");
+  } else if (status >= 300 && status < 400) {
+    Serial.printf("The server sent us to another address (answer %d). The online server needs https://, not http://\n", status);
+  } else if (status == 404) {
+    Serial.println("Nothing at this address (answer 404). Check the name in SERVER in settings.h");
+  } else {
+    Serial.printf("Server answer %d: %s\n", status, answer.substring(0, 300).c_str());
+    if (status >= 502) Serial.println("The server is starting or has a problem. Trying again");
+  }
+}
+
 void addBottle(HTTPClient& http) {
   http.setConnectTimeout(4000);
   http.setTimeout(10000);
+  http.setReuse(false);                    // the server closes the connection after its answer
   http.addHeader("X-Device-Serial", BOTTLE_SERIAL);
   http.addHeader("X-Device-Secret", BOTTLE_SECRET);
 }
 
 // checks the settings, and takes the time from the server when there is no internet
 bool checkServer() {
+  WiFiClient plain;                        // for http://, the laptop
+  WiFiClientSecure tls;                    // for https://, the online server
+  prepare(tls);
   HTTPClient http;
-  if (!http.begin(String(SERVER) + API + "/schedule")) return false;
+  if (!http.begin(onlineServer() ? tls : plain, serverAddress() + API + "/schedule")) {
+    checkSettings();                       // no http:// or https:// in front
+    return false;
+  }
   addBottle(http);
+  uint32_t started = millis();
   int status = http.GET();
   String answer = status > 0 ? http.getString() : String("");
+  uint32_t ms = millis() - started;
   http.end();
   if (status != 200) {
-    if (status == 401) Serial.println("The server refused the bottle: check BOTTLE_SERIAL and BOTTLE_SECRET");
-    else Serial.printf("Can't use the server %s (answer %d). Is it running with --host 0.0.0.0?\n", SERVER, status);
+    explainProblem(status, tls, ms, answer);
     return false;
   }
   int at = answer.indexOf("\"server_time\":\"");
@@ -198,7 +267,7 @@ bool checkServer() {
       settimeofday(&tv, nullptr);
     }
   }
-  Serial.println("Server OK. Ready for photos");
+  Serial.printf("Server OK, it answered in %lu ms. Ready for photos\n", (unsigned long)ms);
   if (answer.indexOf("\"camera_active\":true") < 0) {
     Serial.println("NOTE: photos are off. Pair the bottle and allow photos in the app. On the server, CAMERA_MODE must be shadow, not off");
   }
@@ -210,13 +279,20 @@ void sendPhoto() {
   int status = -1;
   String answer;
   if (WiFi.status() == WL_CONNECTED) {
+    WiFiClient plain;
+    WiFiClientSecure tls;
+    prepare(tls);
     HTTPClient http;
-    if (http.begin(String(SERVER) + API + "/snapshots")) {
+    if (http.begin(onlineServer() ? tls : plain, serverAddress() + API + "/snapshots")) {
       addBottle(http);
       http.addHeader("Content-Type", "multipart/form-data; boundary=" BOUNDARY);
+      uint32_t started = millis();
       status = http.POST(body, bodySize);
       if (status > 0) answer = http.getString();
+      uint32_t ms = millis() - started;
       http.end();
+      if (status == 202) Serial.printf("The photo took %lu ms to send\n", (unsigned long)ms);
+      else if (status != 409) explainProblem(status, tls, ms, answer);
     }
   }
   bool sent = status == 202 || (status == 409 && answer.indexOf("DUPLICATE_SNAPSHOT") >= 0);
@@ -224,7 +300,10 @@ void sendPhoto() {
   if (sent) {
     Serial.println("Photo sent to the server");
   } else {
-    Serial.printf("Photo not sent (answer %d) %s\n", status, answer.c_str());
+    Serial.printf("Photo not sent (answer %d) %s\n", status, status == 409 ? answer.c_str() : "");
+    if (answer.indexOf("CAPTURED_AT_IN_FUTURE") >= 0) {
+      Serial.println("The clocks are more than 5 minutes apart. Set the laptop's clock right, then press RST on the camera");
+    }
     if (tryAgain && triesLeft > 0) {
       nextTry = millis() + 5000;             // same photo, same number: the server never stores it twice
       return;
@@ -259,6 +338,7 @@ void setup() {
   pinMode(TRIGGER_PIN, INPUT_PULLDOWN);
   Serial.begin(115200);
   Serial.println("\n\nMediCue camera");
+  checkSettings();
 
   cameraOk = startCamera();
 
